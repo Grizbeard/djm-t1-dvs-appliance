@@ -1,5 +1,7 @@
 # Build output
 build/
+# ...but pc/build holds the scripts that build the appliance's packages
+!pc/build/
 *.o
 *.ko
 *.mod
