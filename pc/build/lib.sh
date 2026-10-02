@@ -40,9 +40,32 @@ sync_source() {
     "${git[@]}" -C "$dst" log --oneline -1
 }
 
-# Parallel jobs for an emulated C++ build: every core, unless memory runs out
-# first. One job per GB available: the first full Mixxx build (2026-10-02, 9
-# jobs) never had more than about 1 GB in use.
+# The PC's side of a cross build: its aarch64 compiler, and native builds of
+# the programs that run during a build (Qt's moc, qmlcachegen and qsb, protoc).
+# Those must be the very versions the root's libraries are, so check.
+HOST_TOOLS=(g++-aarch64-linux-gnu cmake ninja-build ccache mold pkgconf git file
+    qt6-base-dev qt6-base-dev-tools qt6-declarative-dev qt6-declarative-dev-tools
+    qt6-shadertools-dev qt6-tools-dev qt6-tools-dev-tools qt6-svg-dev
+    qt6-5compat-dev protobuf-compiler)
+host_tools() {
+    # dpkg -s fails when any of them is missing.
+    if ! dpkg -s "${HOST_TOOLS[@]}" >/dev/null 2>&1; then
+        apt-get update -qq
+        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            "${HOST_TOOLS[@]}" >/dev/null
+    fi
+    local pkg host root
+    for pkg in qt6-base-dev qt6-declarative-dev qt6-shadertools-dev protobuf-compiler; do
+        host=$(dpkg-query -W -f='${Version}' "$pkg")
+        root=$(chroot "$ROOT" dpkg-query -W -f='${Version}' "${pkg/protobuf-compiler/libprotobuf-dev}")
+        [ "${host%%-*}" = "${root%%-*}" ] ||
+            { echo "$pkg is $host on the PC but $root in the root" >&2; return 1; }
+    done
+}
+
+# Parallel jobs for a C++ build: every core, unless memory runs out first.
+# One job per GB available: the first full Mixxx build (2026-10-02, 9 jobs,
+# emulated) never had more than about 1 GB in use.
 build_jobs() {
     local mem_gb
     mem_gb=$(awk '/MemAvailable/{print int($2/1024/1024)}' /proc/meminfo)

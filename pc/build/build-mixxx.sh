@@ -7,43 +7,51 @@
 #   wsl -d Debian -u root -- bash build-mixxx.sh
 #
 # REPO and BRANCH pick the source (default: the appliance branch of the Mixxx
-# checkout on the PC). Uses the root that setup-buildenv.sh made; ccache keeps
-# rebuilds after small changes short.
+# checkout on the PC). Uses the root that setup-buildenv.sh made, as the
+# sysroot: the PC's aarch64 compiler builds against its libraries
+# (pi-arm64.cmake), many times faster than compiling inside it under qemu.
+# ccache keeps rebuilds after small changes short.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 REPO=${REPO:-$PROJECTS/mixxx}
 BRANCH=${BRANCH:-appliance/integration-skin}
-SRC=/src/mixxx
-BUILD=/build/mixxx
+XBUILD=${XBUILD:-/srv/xbuild}
+SRC=$ROOT/src/mixxx
+BUILD=$XBUILD/mixxx
 STAGE=/stage/mixxx-appliance
 PREFIX=/opt/mixxx
-LOG=$ROOT/build/mixxx-build.log
+LOG=$XBUILD/mixxx-build.log
 
 [ -x "$ROOT/usr/bin/apt-get" ] || { echo "run setup-buildenv.sh first" >&2; exit 1; }
-mkdir -p "$ROOT/src" "$ROOT/build" "$ROOT/ccache" "$OUT"
+mkdir -p "$ROOT/src" "$ROOT/build" "$XBUILD/ccache" "$OUT"
 
 echo "==> source: $BRANCH"
 sync_source "$REPO" "$BRANCH" mixxx
 
 echo "==> build dependencies (Mixxx's own list, tools/debian_buildenv.sh)"
-inroot bash -c "cd $SRC && tools/debian_buildenv.sh setup" >"$LOG" 2>&1 ||
+inroot bash -c "cd /src/mixxx && tools/debian_buildenv.sh setup" >"$LOG" 2>&1 ||
     { tail -30 "$LOG"; exit 1; }
+
+echo "==> the PC's cross compiler and build tools"
+host_tools
 
 echo "==> configure"
 # Mixxx's CMakeLists stops when `uname -r` names a WSL kernel: that guards
-# against building a Windows Mixxx from WSL. This build is for the Pi, inside an
-# arm64 root, so configure sees the Pi's kernel name instead.
-install -Dm755 /dev/stdin "$ROOT/opt/build-shims/uname" <<'EOF'
+# against building a Windows Mixxx from WSL. This build is for the Pi, so
+# configure sees the Pi's kernel name instead.
+install -Dm755 /dev/stdin "$XBUILD/shims/uname" <<'EOF'
 #!/bin/sh
 [ "$1" = "-r" ] && { echo "6.18.50+rpt-rpi-2712"; exit 0; }
 exec /usr/bin/uname "$@"
 EOF
+export CCACHE_DIR=$XBUILD/ccache
 # The same feature set as the bench Pi's own build.
-inroot env PATH=/opt/build-shims:/usr/sbin:/usr/bin:/sbin:/bin cmake -S "$SRC" -B "$BUILD" -G Ninja \
+PATH=$XBUILD/shims:$PATH PI_ROOT=$ROOT cmake -S "$SRC" -B "$BUILD" -G Ninja \
+    -DCMAKE_TOOLCHAIN_FILE="$(cd "$(dirname "$0")" && pwd)/pi-arm64.cmake" \
     -DCMAKE_BUILD_TYPE=RelWithDebInfo \
     -DCMAKE_INSTALL_PREFIX="$PREFIX" \
     -DOPTIMIZE=portable \
-    -DBUILD_TESTING=OFF -DBUILD_BENCH=OFF \
+    -DBUILD_TESTING=OFF -DBUILD_BENCH=OFF -DMOLD_SUPPORT=ON \
     -DBATTERY=ON -DBULK=ON -DFFMPEG=ON -DHID=ON -DKEYFINDER=ON -DMODPLUG=ON \
     -DQML=ON -DQTKEYCHAIN=ON -DVINYLCONTROL=ON >>"$LOG" 2>&1 ||
     { tail -30 "$LOG"; exit 1; }
@@ -51,12 +59,12 @@ inroot env PATH=/opt/build-shims:/usr/sbin:/usr/bin:/sbin:/bin cmake -S "$SRC" -
 jobs=$(build_jobs)
 echo "==> build, $jobs jobs (log: $LOG)"
 start=$(date +%s)
-inroot cmake --build "$BUILD" -j "$jobs" >>"$LOG" 2>&1 || { tail -40 "$LOG"; exit 1; }
+cmake --build "$BUILD" -j "$jobs" >>"$LOG" 2>&1 || { tail -40 "$LOG"; exit 1; }
 echo "    built in $(( ($(date +%s) - start) / 60 )) min"
 
 echo "==> install into $STAGE"
 rm -rf "${ROOT:?}$STAGE"
-inroot env DESTDIR="$STAGE" cmake --install "$BUILD" --strip >>"$LOG" 2>&1 ||
+DESTDIR="$ROOT$STAGE" cmake --install "$BUILD" --strip >>"$LOG" 2>&1 ||
     { tail -30 "$LOG"; exit 1; }
 # Mixxx puts its controller udev rule under share/ when the prefix is not /usr.
 udev=$(find "$ROOT$STAGE$PREFIX" -name '*mixxx-usb-uaccess.rules' | head -1)
@@ -65,8 +73,8 @@ if [ -n "$udev" ]; then
 fi
 
 echo "==> package"
-hash=$(git -c safe.directory='*' -C "$ROOT$SRC" rev-parse --short=8 HEAD)
-base=$(awk -F= '/^CMAKE_PROJECT_VERSION:STATIC=/{print $2}' "$ROOT$BUILD/CMakeCache.txt")
+hash=$(git -c safe.directory='*' -C "$SRC" rev-parse --short=8 HEAD)
+base=$(awk -F= '/^CMAKE_PROJECT_VERSION:STATIC=/{print $2}' "$BUILD/CMakeCache.txt")
 version="${base}~appliance$(date -u +%Y%m%d%H%M)+g$hash"
 # Depends from the libraries the binaries actually link, plus the plugins Qt
 # loads at runtime without linking: the Wayland platform, the SQLite driver

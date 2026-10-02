@@ -1,9 +1,11 @@
 #!/bin/bash
 # The PC side of the lean build (docs/lean-build.md): an arm64 Raspberry Pi OS
-# trixie root filesystem inside WSL, in which the appliance's packages are
-# built. arm64 programs in it run under qemu's user-mode emulation, so the
-# build links against exactly the Debian and Raspberry Pi package versions the
-# card runs, with no cross-toolchain to keep in step.
+# trixie root filesystem inside WSL, against which the appliance's packages are
+# built, so they link against exactly the Debian and Raspberry Pi package
+# versions the card runs. arm64 programs in it (apt, dpkg-shlibdeps, the small
+# DJM-T1 builds) run under qemu's user-mode emulation; Mixxx is cross-compiled
+# with the PC's own compiler instead (build-mixxx.sh, pi-arm64.cmake), which
+# is many times faster.
 #
 #   wsl -d Debian -u root -- bash setup-buildenv.sh     # safe to re-run
 #
