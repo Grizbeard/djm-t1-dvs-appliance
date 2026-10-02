@@ -12,7 +12,8 @@
 #                 command becomes a touchscreen power switch.
 #   any other     a crash, or a signal (a stray `pkill mixxx`), so start Mixxx
 #                 again. Three crashes inside two minutes bring up the desktop
-#                 instead, so a broken build never leaves just a black screen.
+#                 instead (a text login on the lean card, which has no
+#                 desktop), so a broken build never leaves just a black screen.
 #
 # Mixxx opens its sound card and MIDI ports once, at startup, and never retries.
 # So it waits for the DJM-T1 card and the djm_midi bridge port before the first
@@ -32,7 +33,9 @@
 # sees Mixxx's window. The line under its logo is whatever this script last
 # wrote to the status file.
 
-MIXXX="$HOME/mixxx/build/mixxx"
+# The packaged build on the lean card, the one built in place on the desktop card.
+MIXXX=/opt/mixxx/bin/mixxx
+[ -x "$MIXXX" ] || MIXXX="$HOME/mixxx/build/mixxx"
 APP_ID="org.mixxx.Mixxx"
 TAG=mixxx-kiosk
 READY_TIMEOUT=30
@@ -69,10 +72,18 @@ show_splash() {
     "$SPLASH" >/dev/null 2>&1 &
 }
 
+# When Mixxx will not stay up: the Pi desktop where there is one, for
+# maintenance. The lean card has none, so there it ends the session instead,
+# and greetd puts a text login on the panel.
 show_desktop() {
     pkill -x kiosk-splash
-    lwrespawn /usr/bin/pcmanfm-pi &
-    lwrespawn /usr/bin/wf-panel-pi &
+    if [ -x /usr/bin/pcmanfm-pi ]; then
+        lwrespawn /usr/bin/pcmanfm-pi &
+        lwrespawn /usr/bin/wf-panel-pi &
+    else
+        log "no desktop installed; ending the session for a text login"
+        [ -n "${LABWC_PID:-}" ] && kill "$LABWC_PID"
+    fi
 }
 
 if [ "${1:-}" = restart ]; then

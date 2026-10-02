@@ -1,10 +1,14 @@
 #!/bin/sh
-# lightdm session for the appliance: labwc showing only Mixxx.
+# The appliance's session: labwc showing only Mixxx. lightdm starts it on the
+# desktop card, greetd on the lean one (docs/lean-build.md).
 #
 # Mirrors /usr/bin/labwc-pi, the stock Pi desktop session, except that labwc
 # gets its own config directory and runs without -m. With -m it would also run
 # the system autostart, which is what brings up the panel and the desktop.
-. /usr/bin/setup_env    # the Pi's XDG and Qt environment (QT_QPA_PLATFORMTHEME, ...)
+#
+# The Pi desktop's XDG and Qt environment (QT_QPA_PLATFORMTHEME, ...), where
+# there is one; Pi OS Lite has no setup_env.
+[ -r /usr/bin/setup_env ] && . /usr/bin/setup_env
 
 if raspi-config nonint is_pi ; then
     export WLR_DRM_FORCE_LIBLIFTOFF=1

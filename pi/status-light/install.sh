@@ -18,8 +18,10 @@ grep -q "Raspberry Pi 5" /proc/device-tree/model ||
     { echo "This needs a Raspberry Pi 5 (RP1's PIO and PWM)." >&2; exit 1; }
 
 echo "==> fan overlay: the Pi 5's fan control on GPIO18"
-dtc -@ -q -I dts -O dtb -o "$HOME/.cache/djm-fan.dtbo" djm-fan.dts
-sudo install -m 0644 "$HOME/.cache/djm-fan.dtbo" "$OVERLAYS/djm-fan.dtbo"
+dtbo=$(mktemp --suffix=.dtbo)
+dtc -@ -q -I dts -O dtb -o "$dtbo" djm-fan.dts
+sudo install -m 0644 "$dtbo" "$OVERLAYS/djm-fan.dtbo"
+rm -f "$dtbo"
 
 echo "==> $CONFIG_TXT"
 # Replace our block if it is there, then append it: at the end it is under the

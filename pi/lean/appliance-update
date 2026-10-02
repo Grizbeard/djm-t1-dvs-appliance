@@ -1,0 +1,70 @@
+#!/bin/bash
+# Change the appliance's read-only system (docs/lean-build.md).
+#
+#   appliance-update install PKG.deb ...   install packages built on the PC
+#   appliance-update run 'COMMAND'         run a shell command on the system
+#   appliance-update shell                 an interactive shell on the system
+#
+# The running root is the system partition under an overlay held in RAM, so a
+# change made in place is gone at the next boot. This makes it on the partition
+# itself: remounted writable, chrooted into with /proc, /sys, /dev, /run and the
+# (writable for the duration) boot partition, so packages can install kernels
+# and rebuild the initramfs. Then it puts everything back read-only and asks for
+# a reboot. /data is not involved; it is always writable.
+#
+# overlayroot ships overlayroot-chroot for this, but it binds only /proc, /run
+# and /sys: without /dev, package scripts fail on /dev/null.
+set -euo pipefail
+BOOT=/boot/firmware
+
+lower=$(awk '$1 == "overlayroot" && $2 == "/" {print $0}' /proc/mounts |
+    sed -n 's/.*lowerdir=\([^,]*\).*/\1/p')
+if [ -z "$lower" ] || ! mountpoint -q "$lower"; then
+    echo "the overlay is not active: change the system directly" >&2
+    exit 1
+fi
+[ $# -ge 1 ] || { sed -n '4,6p' "$0" | sed 's/^# //'; exit 2; }
+[ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+
+mounted=()
+cleanup() {
+    local i
+    for (( i=${#mounted[@]}-1; i>=0; i-- )); do umount "${mounted[$i]}" || true; done
+    mount -o remount,ro "$BOOT" 2>/dev/null || echo "$BOOT is still writable" >&2
+    mount -o remount,ro "$lower" 2>/dev/null || echo "$lower is still writable" >&2
+    rm -rf /run/appliance-update
+}
+trap cleanup EXIT
+
+mount -o remount,rw "$lower"
+mount -o remount,rw "$BOOT"
+for d in proc sys dev dev/pts run "${BOOT#/}"; do
+    mount --bind "/$d" "$lower/$d"
+    mounted+=("$lower/$d")
+done
+in_system() { chroot "$lower" /usr/bin/env -i HOME=/root TERM="${TERM:-dumb}" \
+    PATH=/usr/sbin:/usr/bin:/sbin:/bin DEBIAN_FRONTEND="${DEBIAN_FRONTEND:-noninteractive}" \
+    /bin/bash "$@"; }
+
+case "$1" in
+install)
+    shift
+    [ $# -ge 1 ] || { echo "install: no packages given" >&2; exit 2; }
+    # /run is shared with the chroot, so the packages are staged there.
+    mkdir -p /run/appliance-update
+    cp -- "$@" /run/appliance-update/
+    in_system -c 'apt-get install -y --no-install-recommends /run/appliance-update/*.deb'
+    ;;
+run)
+    shift
+    in_system -c "$*"
+    ;;
+shell)
+    DEBIAN_FRONTEND=dialog in_system -i
+    ;;
+*)
+    echo "unknown command: $1" >&2
+    exit 2
+    ;;
+esac
+echo "Done. Reboot to run the changed system."
