@@ -91,5 +91,12 @@ together with `appliance-update install`. The kernel packages are held, so
 nothing upgrades them by accident.
 
 If Mixxx crashes three times in two minutes, the session ends and the panel
-shows a text login. `sudo systemctl restart greetd` (over SSH, or at that
-login) brings the kiosk back.
+shows a text login. To bring the kiosk back (over SSH, or at that login):
+
+```sh
+sudo rm -f /run/greetd.run && sudo systemctl restart greetd
+```
+
+greetd logs straight into the kiosk only once per boot, and `/run/greetd.run`
+is how it remembers that it did: a plain restart shows the text login again.
+Rebooting also works.
