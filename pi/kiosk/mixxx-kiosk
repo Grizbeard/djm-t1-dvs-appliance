@@ -26,12 +26,19 @@
 #
 # Never power off while the system itself is shutting down: a reboot started
 # over SSH closes Mixxx too, and must stay a reboot.
+#
+# Until Mixxx's window is up the screen shows kiosk-splash, started here before
+# the first wait and again before every restart; it quits by itself once it
+# sees Mixxx's window. The line under its logo is whatever this script last
+# wrote to the status file.
 
 MIXXX="$HOME/mixxx/build/mixxx"
 APP_ID="org.mixxx.Mixxx"
 TAG=mixxx-kiosk
 READY_TIMEOUT=30
 RESTART_FLAG="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/mixxx-kiosk.restart"
+SPLASH="$HOME/.local/bin/kiosk-splash"
+SPLASH_STATUS="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/kiosk-splash.status"
 
 log() { logger -t "$TAG" -- "$*"; }
 
@@ -54,7 +61,16 @@ close_mixxx() {
     kill -KILL "$pid" 2>/dev/null
 }
 
+# The splash's line of text, and the splash itself. It refuses to run twice,
+# so starting it when it is already up is harmless.
+status() { printf '%s\n' "$*" >"$SPLASH_STATUS" 2>/dev/null; }
+show_splash() {
+    [ -x "$SPLASH" ] || return 0
+    "$SPLASH" >/dev/null 2>&1 &
+}
+
 show_desktop() {
+    pkill -x kiosk-splash
     lwrespawn /usr/bin/pcmanfm-pi &
     lwrespawn /usr/bin/wf-panel-pi &
 }
@@ -71,6 +87,9 @@ pgrep -x mixxx >/dev/null && { log "Mixxx already running; not supervising"; exi
 stopping=0
 trap 'stopping=1' TERM INT HUP
 
+status "starting"
+show_splash
+
 # kanshi rotates the panel to landscape just after the session starts. Starting
 # before that would lay the window out for a 480x1920 screen.
 for _ in $(seq 1 50); do
@@ -78,19 +97,23 @@ for _ in $(seq 1 50); do
     sleep 0.1
 done
 
+ready || status "waiting for the DJM-T1"
 for i in $(seq 1 "$READY_TIMEOUT"); do
     ready && break
     sleep 1
 done
 if ready; then
     log "DJM-T1 card and MIDI bridge ready after ${i}s"
+    status "starting Mixxx"
 else
     log "DJM-T1 not ready after ${READY_TIMEOUT}s; starting Mixxx without it"
+    status "starting Mixxx without the DJM-T1"
 fi
 
 crashes=()
 while :; do
     rm -f "$RESTART_FLAG"
+    show_splash
     started_with=$(bridge_pid)
     [ -e /proc/asound/DJMT1Audio ] || started_with=""
     "$MIXXX" --full-screen &
@@ -105,6 +128,7 @@ while :; do
         if ready && [ "$(bridge_pid)" != "$started_with" ]; then
             sleep 3      # let the bridge finish its startup dump before Mixxx subscribes
             log "DJM-T1 (re)appeared (bridge pid $(bridge_pid), was ${started_with:-absent}); restarting Mixxx"
+            status "DJM-T1 connected, restarting Mixxx"
             touch "$RESTART_FLAG"
             # Started without the mixer, Mixxx sits in its modal "No Output
             # Devices" dialog with nothing worth saving, so don't wait long.
@@ -121,6 +145,7 @@ while :; do
     fi
     if [ -e "$RESTART_FLAG" ]; then
         log "restarting Mixxx as requested"
+        grep -q DJM-T1 "$SPLASH_STATUS" 2>/dev/null || status "restarting Mixxx"
         continue
     fi
     if [ "$rc" = 0 ]; then
@@ -139,5 +164,6 @@ while :; do
         show_desktop
         exit 1
     fi
+    status "Mixxx stopped unexpectedly, restarting"
     sleep 2
 done

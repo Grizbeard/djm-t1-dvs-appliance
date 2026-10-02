@@ -1,7 +1,8 @@
 # Kiosk boot
 
-Power on and you get a scrolling boot log, then Mixxx's loading screen, then
-Mixxx, fullscreen. The desktop never appears. Quitting Mixxx powers the Pi off.
+Power on and you get a scrolling boot log, then the Sooboont Sound logo
+animating in the skin's green, then Mixxx's loading screen, then Mixxx,
+fullscreen. The desktop never appears. Quitting Mixxx powers the Pi off.
 
 ```sh
 ./install.sh      # on the Pi, from this directory, with Mixxx stopped; then reboot
@@ -35,12 +36,30 @@ copy next to it.
    Mixxx supervisor. There is no panel, no desktop and no XDG autostart. labwc
    runs without `-m`: with it, it would also run the system autostart, which is
    what brings up the desktop.
-4. **Mixxx starts fullscreen.** `[Config] StartInFullscreen` makes Mixxx save its
+4. **A splash covers the wait.** `kiosk-splash` (GTK 3 and cairo, Python)
+   draws the logo in `splash-logo.svg` from its paths in the Terminal-wide
+   Btop green (`#93d64a`): the four strokes fade in one after another, then
+   the logo dims and a bright sweep circles it until Mixxx's window appears.
+   Without it the screen showed swaybg's black and a cursor for as long as
+   the supervisor waited, up to 30 s with no mixer. The supervisor starts it
+   before its first wait and again before every restart, and writes the line
+   under the logo (`waiting for the DJM-T1`, `starting Mixxx`, ...) to
+   `$XDG_RUNTIME_DIR/kiosk-splash.status`. It hides the cursor over itself,
+   quits 1.5 s after it sees Mixxx's window (so Mixxx's loading screen has
+   painted), after 5 minutes regardless, or when the supervisor falls back to
+   the desktop. Only one runs at a time. To use another logo, replace
+   `~/.local/share/kiosk-splash/logo.svg`: every `<path>` in it is one stroke
+   of the fade-in, and its fill colours are ignored.
+5. **Mixxx starts fullscreen.** `[Config] StartInFullscreen` makes Mixxx save its
    geometry as fullscreen and restore it before its first frame, so the loading
    screen is fullscreen too, not a window that grows part-way through.
 
 Measured 2026-09-25: Mixxx starts 11.4 s after the kernel boots, with the bridge
-armed 1.7 s before it.
+armed 1.7 s before it. Measured 2026-10-01, from screenshots taken every 0.6 s
+through a boot with the mixer unplugged: the session's first frame (black, with
+a cursor) at 11.1 s, the splash fading in by 11.7 s, Mixxx started at 41.2 s
+after the supervisor's 30 s wait, and the splash handing over to Mixxx's
+loading screen between one frame and the next.
 
 ## The supervisor, `mixxx-kiosk`
 

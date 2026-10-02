@@ -4,6 +4,7 @@
 #   - verbose boot: kernel and systemd messages on the console instead of the
 #     splash, rotated to match the panel, in Terminus 16x32
 #   - lightdm autologins into a labwc session that shows only Mixxx
+#   - a splash (the Sooboont Sound logo, animated) until Mixxx's window is up
 #   - Mixxx starts fullscreen under the mixxx-kiosk supervisor
 #
 # Run it from this directory, on the Pi, as the appliance user (sudo is used
@@ -74,6 +75,14 @@ sudo install -m755 mixxx-kiosk-session /usr/local/bin/mixxx-kiosk-session
 sudo install -m755 appliance-mode      /usr/local/bin/appliance-mode
 sudo install -m644 mixxx-kiosk.desktop /usr/share/wayland-sessions/mixxx-kiosk.desktop
 install -Dm755 mixxx-kiosk "$HOME/.local/bin/mixxx-kiosk"
+
+echo "==> Splash: kiosk-splash and its logo"
+# GTK 3 and pycairo are on Pi OS already; the bridge between them, which hands
+# a GTK draw handler its cairo context, is not.
+dpkg-query -W -f='${Status}' python3-gi-cairo 2>/dev/null | grep -q "ok installed" ||
+    sudo apt-get install -y --no-install-recommends python3-gi-cairo
+install -Dm755 kiosk-splash "$HOME/.local/bin/kiosk-splash"
+install -Dm644 splash-logo.svg "$HOME/.local/share/kiosk-splash/logo.svg"
 install -d "$HOME/.config/labwc-kiosk"
 install -m644 labwc/autostart labwc/rc.xml labwc/environment "$HOME/.config/labwc-kiosk/"
 
