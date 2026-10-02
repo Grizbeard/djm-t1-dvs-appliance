@@ -43,7 +43,22 @@ RESTART_FLAG="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/mixxx-kiosk.restart"
 SPLASH="$HOME/.local/bin/kiosk-splash"
 SPLASH_STATUS="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/kiosk-splash.status"
 
+SOUND="$HOME/.mixxx/soundconfig.xml"
+SOUND_KEEP="$HOME/.mixxx/soundconfig.kiosk.xml"
+
 log() { logger -t "$TAG" -- "$*"; }
+
+# Mixxx drops a sound card it cannot find from its settings for good, so one
+# start with the mixer switched off loses the DJM-T1 setup. Keep the last setup
+# that had a card in it, and put it back once the mixer is here again.
+keep_sound_config() {
+    if grep -q '<SoundDevice' "$SOUND" 2>/dev/null; then
+        cmp -s "$SOUND" "$SOUND_KEEP" || cp -f "$SOUND" "$SOUND_KEEP"
+    elif [ -e /proc/asound/DJMT1Audio ] && [ -s "$SOUND_KEEP" ]; then
+        cp -f "$SOUND_KEEP" "$SOUND"
+        log "Mixxx had dropped the sound card from its settings; put the saved setup back"
+    fi
+}
 
 bridge_pid() {
     aconnect -l 2>/dev/null |
@@ -127,6 +142,7 @@ while :; do
     show_splash
     started_with=$(bridge_pid)
     [ -e /proc/asound/DJMT1Audio ] || started_with=""
+    keep_sound_config
     "$MIXXX" --full-screen &
     pid=$!
     log "started Mixxx (pid $pid, bridge ${started_with:-absent})"
