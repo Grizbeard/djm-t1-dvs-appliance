@@ -116,6 +116,13 @@ sudo systemctl disable --now apt-daily.timer apt-daily-upgrade.timer man-db.time
     2>/dev/null || true
 sudo systemctl disable --now bluetooth.service hciuart.service 2>/dev/null || true
 sudo systemctl disable NetworkManager-wait-online.service 2>/dev/null || true
+# Wi-Fi power saving off: with it, SSH over Wi-Fi is slow to answer and
+# djm-t1.local lookups go missing. The box runs on mains power.
+sudo install -Dm644 /dev/stdin /etc/NetworkManager/conf.d/wifi-powersave-off.conf <<'EOF'
+[connection]
+# 2 = off
+wifi.powersave = 2
+EOF
 sudo install -m644 /dev/stdin /etc/systemd/system/cpu-governor.service <<'EOF'
 [Unit]
 Description=Pin CPU governor to performance
