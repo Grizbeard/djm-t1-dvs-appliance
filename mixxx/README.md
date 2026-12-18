@@ -1,72 +1,62 @@
-# Mixxx configuration
+# Mixxx on the box
 
-## Controller mapping — external mixing variant
+## The build
 
-Per [ADR-003](../docs/decisions.md), this build uses **external mixing**: the DJM-T1 does
-EQ, faders, crossfader and headphone cueing in analogue.
+The box runs Mixxx 2.7 from the fork's appliance branch, packaged as
+`mixxx-appliance` and installed under `/opt/mixxx` (so it never collides with
+Debian's own `mixxx`).
 
-The upstream mapping (`external/djm-t1-linux/mixxx/Pioneer-DJM-T1.midi.xml`) is built for
-*internal* mixing and maps the mixer section to Mixxx's software mixer. Using it here
-would double-attenuate every channel — once in Mixxx, once in the analogue path.
-
-`controllers/Pioneer-DJM-T1-DVS.midi.xml` is that variant. It keeps:
-
-- browse encoder (rotate + push), plus the Deck A/C auto-loop encoder as a fast
-  page-scroll
-- LOAD buttons
-- deck transport: play, cue, sync
-- **digital-vinyl mode switching** — vinyl on/off, ABS/REL/CONST, passthrough
-- **library focus cycling and the track context menu**, on hardware buttons
-
-and drops:
-
-- trim, 3-band EQ, volume faders, crossfader — analogue
-- CUE / PFL buttons — headphone cueing is analogue and local to the mixer
-
-Two design notes. The DVS controls are on hardware rather than on screen because they
-are set-once mode switches and the deck info row has no horizontal room for them at
-1024px; the skin shows the resulting *state* instead. And `[Library] show_track_menu`
-is bound to SNAP/QUANTIZE because Mixxx has no touchscreen mode and much of the library
-lives behind a right-click menu that a Pi touch panel cannot reliably summon — other Pi
-builders hit the same wall and solved it the same way.
-
-Control numbers come from the full-panel calibration in
-`external/djm-t1-linux/docs/midi-map.md`. Button assignments for the DVS controls are
-proposals — they use buttons that send MIDI but have no analogue function here, and can
-be moved freely.
-
-**Unverified on hardware:** the script has not been run in Mixxx, and the LED `<output>`
-blocks are proposed rather than confirmed (only the CUE-button LEDs are known-good
-upstream).
-
-## Skin
-
-`skins/Pioneered-DVS/` — see its [README](skins/Pioneered-DVS/README.DVS.md).
-
-## Sound hardware
-
-Blocked on the channel-map bench test ([docs/bench/channel-map.md](../docs/bench/channel-map.md)).
-Once the map is known, set in Preferences → Sound Hardware:
-
-| Mixxx assignment | DJM-T1 channel pair |
+| | |
 |---|---|
-| Deck 1 output | TBD |
-| Deck 2 output | TBD |
-| Vinyl Control In 1 | TBD |
-| Vinyl Control In 2 | TBD |
+| Repository | [`Grizbeard/mixxx`](https://github.com/Grizbeard/mixxx) |
+| Branch | `appliance/integration-skin` |
+| On the box (2026-12-18) | `278740decb`, package `2.7.0~appliance202612181704+g278740de` |
+| DJM-T1 packages on the box | `djm-midi` and `djmt1-audio-6.18.50+rpt-rpi-2712`, from djm-t1-linux `29ba626f` (now part of its `appliance` branch) |
 
-## Vinyl control
+What the branch adds over Mixxx's `main`, one commit or so each: the skin
+widgets and controls the Terminal-wide skin needs (each is one of the patches
+in [`../skin/patches/`](../skin/patches/), whose README says what breaks
+without it), the Remix and Filter Echo / Filter Reverb effects, and fixes to
+the Serato library import: 56 commits. In a clone of the fork, with Mixxx
+itself added as a remote (`git remote add upstream
+https://github.com/mixxxdj/mixxx.git`), `git log --oneline
+upstream/main..appliance/integration-skin` lists them.
 
-Preferences → Vinyl Control:
+`dpkg-query -W mixxx-appliance` on the Pi gives the commit the box runs: the
+`+g` suffix of the version.
 
-- **Timecode type:** the DJM-T1 is a Traktor Scratch-era mixer, so the control vinyl is
-  most likely Traktor MK1 or MK2. Mixxx's xwax decodes `traktor_a`/`traktor_b`,
-  `traktor_mk2_a`/`traktor_mk2_b`/`traktor_mk2_cd`, Serato 2nd Ed. A/B/CD, MixVibes, and
-  Pioneer RekordBox side A.
-- Set lead-in, and choose absolute (position) or relative (scratch-only) mode.
-- Vinyl control is compiled in by default (`VINYLCONTROL` in Mixxx's CMake).
+## Settings that live only in `~/.mixxx`
 
-## Mixxx build
+Neither the skin nor the mapping carries these; they are Mixxx's own settings
+on the Pi, and a new card needs them set again (or `~/.mixxx` copied over).
 
-Building from source on the Pi for a current release. Record the configure line, the
-version, and any aarch64-specific notes here once established.
+**Sound hardware** (Preferences → Sound Hardware, ALSA, 48 kHz, `hw:` device
+"Pioneer DJM-T1"):
+
+| Mixxx | DJM-T1 channels |
+|---|---|
+| Deck 1 output | 1–2 (CH1, input selector on USB) |
+| Deck 2 output | 3–4 (CH2, input selector on USB) |
+| Main output | 5–6 (the master return, after the channel faders: carries the samplers only) |
+| Vinyl Control 1 / 2 inputs | 1–2 / 3–4 (CH1 / CH2's phono, whatever the input selector says) |
+
+The mapping sets `[Channel1]` and `[Channel2]` `main_mix` to 0 at startup, so
+the decks reach the master only through the channel strips. If that ever
+fails, the decks double up through 5/6 and the channel faders stop closing
+them: check that first if a fader seems not to work.
+
+Mixxx forgets a sound card it cannot find at startup. The kiosk keeps a copy
+of the last setup that had the mixer in it (`~/.mixxx/soundconfig.kiosk.xml`)
+and puts it back, so starting the box with the mixer off does not lose it.
+
+**Vinyl control** (Preferences → Vinyl Control): decks 1 and 2 are set to
+Serato CD timecode, 33⅓, relative mode. Set the type to the control vinyl in
+use; Mixxx reads Serato, Traktor, MixVibes and Rekordbox timecodes.
+
+**Library:** `KeyNotation` is Lancelot (Camelot-style keys, patch 0019), and
+`[Library] HonorExternalMetadata` 1 (patch 0017) lets Serato and Rekordbox
+data win over Mixxx's own analysis.
+
+**Controller:** "DJM-T1 MIDI 1" uses `DJM-T1_Custom.midi.xml` from
+`~/.mixxx/controllers/`. The stock `Pioneer-DJM-T1` mapping is there too, for
+comparison; only one should be enabled.

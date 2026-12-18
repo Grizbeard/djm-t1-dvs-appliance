@@ -1,108 +1,77 @@
 # DJM-T1 DVS Appliance
 
-A Pioneer DJM-T1 with a Raspberry Pi 5 embedded in the chassis, running Mixxx as a
-standalone digital-vinyl system. Plug in two turntables with control vinyl and it is a
-self-contained DVS rig — no laptop.
+A Pioneer DJM-T1 with a Raspberry Pi 5 and an 8.8" 1920×480 touch panel built
+into it, running Mixxx as a standalone digital-vinyl system. Plug in two
+turntables with control vinyl and it is a self-contained DVS rig: no laptop.
+Power it on and it boots straight into Mixxx; the shut down button on Mixxx's
+options page powers it off.
 
-This repository is the **appliance**: the Pi image, boot and service configuration,
-Mixxx configuration and mapping, and the bench notes for this specific build.
+**New here? Read [HANDOVER.md](HANDOVER.md) first.** The button-by-button
+manual is in [docs/manual/](docs/manual/).
 
-The **driver** work — the ALSA/audio driver, the MIDI bridge, the USB interface
-specification — lives upstream in [`tek-cat/djm-t1-linux`][upstream], consumed here as a
-submodule at `external/djm-t1-linux`. Anything another DJM-T1 owner would want belongs
-there, not here. Keeping the split clean is what makes the driver work upstreamable.
-
-[upstream]: https://github.com/tek-cat/djm-t1-linux
-
-## Status
-
-Nothing is built yet. This is the project skeleton and the plan.
-
-| Milestone | State |
-|---|---|
-| Channel-to-deck map measured | ⬜ **blocks everything** — see [docs/bench/channel-map.md](docs/bench/channel-map.md) |
-| Userspace path running on the Pi 5 (USB/iso sanity check) | ⬜ |
-| Kernel ALSA driver validated on hardware | ⬜ |
-| Re-arm behaviour across PCM open/close resolved | ⬜ |
-| External-mixing Mixxx mapping | ⬜ |
-| Mixxx built for aarch64 | ⬜ |
-| Headless boot / kiosk autostart | ✅ verbose boot straight into fullscreen Mixxx; quit = power off |
-| Enclosure, power and thermal | ⬜ |
-
-## Architecture
-
-Two decisions shape the whole build. Both are recorded with their reasoning in
-[docs/decisions.md](docs/decisions.md).
-
-**Kernel ALSA driver, not the userspace PipeWire bridge.** The DJM-T1 free-runs at
-48 kHz with no feedback endpoint, so there is no mechanism to correct clock drift.
-Bridging it into a separately-clocked sound-server graph reintroduces a drift problem
-the vendor's own driver does not have, and every drift reconciliation is a
-discontinuity that costs timecode lock. A kernel driver puts Mixxx on `hw:` directly.
-The userspace path is still the bring-up route — it works today and proves the USB
-path — but it is not the end state.
-
-**External mixing.** The DJM-T1 does EQ, faders and crossfader in analogue. Mixxx sends
-each deck to its own USB output pair and does not touch its software mixer. This means
-the upstream Mixxx mapping is wrong for this build — mapping EQ and faders on top of
-analogue ones double-attenuates. The variant in [`mixxx/`](mixxx/) keeps browse, load
-and transport and drops the mixer section.
+## How it works
 
 ```
- control vinyl ──> turntable ──> DJM-T1 phono in ──> ADC ──> USB in ──┐
+ control vinyl ─ turntable ─ phono in ─ DJM-T1 ADC ─ USB in 1/2, 3/4 ─┐
                                                                       │
-                                      Mixxx vinyl control (xwax) <────┘
-                                      decodes timecode -> deck position
+                               Mixxx vinyl control decodes timecode <─┘
 
- Mixxx deck 1 audio ──> USB out pair A ──> DJM-T1 ch1 (source: USB) ──┐
- Mixxx deck 2 audio ──> USB out pair B ──> DJM-T1 ch2 (source: USB) ──┴─> analogue mix
-                                                                          -> master out
+ Mixxx deck 1 ─ USB out 1/2 ─ CH1 (input selector: USB) ─┐ analogue EQ, faders,
+ Mixxx deck 2 ─ USB out 3/4 ─ CH2 (input selector: USB) ─┴ crossfader → MASTER
+ Mixxx Main (samplers only) ─ USB out 5/6 ─ master return, after the faders
 ```
 
-Which USB pair is which is **not yet known** — that is the channel-map bench test, and
-it blocks the audio routing on both sides.
+The mixer mixes; Mixxx plays the decks. Mixxx's own faders and EQ are never
+touched, and the mapping takes both decks out of Mixxx's Main mix at startup,
+so the only thing on Main (USB 5/6) is the samplers. The mixer's controls that
+have no analogue job (browse, hot cues, loops, FX, the SELECT pads) are a MIDI
+controller for Mixxx, through the DJM-T1_Custom mapping. The effects are
+Mixxx's, pre-fader on each deck.
+
+## Three repositories
+
+| Repository | Branch | What |
+|---|---|---|
+| **this one**, `Grizbeard/djm-t1-dvs-appliance` | `main` | The Pi: kiosk, provisioning, status light, USB media; the PC build scripts; the Terminal-wide skin (`skin/`); the docs and manual |
+| [`Grizbeard/djm-t1-linux`](https://github.com/Grizbeard/djm-t1-linux), submodule at `external/djm-t1-linux` | `appliance` | The kernel audio driver, the MIDI bridge (`djm_midi`), the DJM-T1_Custom mapping and the mapping studio that generates it. A fork of [`tek-cat/djm-t1-linux`](https://github.com/tek-cat/djm-t1-linux) |
+| [`Grizbeard/mixxx`](https://github.com/Grizbeard/mixxx) | `appliance/integration-skin` | Mixxx 2.7 with the changes the skin needs (Wi-Fi panel, sampler strip, search keyboard, Camelot keys, Serato fixes and more), cross-built into the `mixxx-appliance` package |
+
+The skin's Mixxx changes also live as a patch series in
+[`skin/patches/`](skin/patches/), which applies to a plain Mixxx commit; the
+Mixxx branch is what gets built. Which commit of each the box runs:
+[mixxx/README.md](mixxx/README.md).
+
+Clone with the submodule:
+
+```sh
+git clone --recurse-submodules https://github.com/Grizbeard/djm-t1-dvs-appliance.git
+```
 
 ## Layout
 
 | Path | Contents |
 |---|---|
-| `external/djm-t1-linux` | Submodule: the driver, MIDI bridge and interface spec |
-| `docs/decisions.md` | Architecture decision log — why kernel driver, why external mixing |
-| `docs/bench/` | Bench procedures and their results |
-| `docs/hardware.md` | Enclosure, power, USB wiring, thermal |
-| `mixxx/` | External-mixing controller mapping and Mixxx config |
-| `pi/config/` | Boot config, kernel cmdline, CPU governor, tuning |
-| `pi/systemd/` | System-level units for a headless/kiosk box |
-| `scripts/` | Build and provisioning scripts |
-
-## Submodule
-
-The submodule currently points at upstream. After forking, re-point it at your fork so
-appliance changes and driver changes can be developed together:
-
-```bash
-git submodule set-url external/djm-t1-linux https://github.com/<you>/djm-t1-linux.git
-git submodule sync
-```
-
-Clone this repo with its submodule:
-
-```bash
-git clone --recurse-submodules <this repo>
-```
-
-## Hardware notes
-
-- The mixer is mains-powered, so the Pi does not draw from it over USB.
-- The Pi 5 has no EHCI controller — all four ports are on the RP1's xHCI. Upstream's
-  "use a rear USB 2.0 port" advice reflects EHCI-era testing and does not translate.
-  High-speed isochronous on xHCI needs verifying early, not at integration time.
-- Any USB re-enumeration clears the mixer's armed state. A short, strain-relieved
-  internal cable removes the failure mode that upstream hit repeatedly with a marginal
-  external one.
-- A Pi 5 sealed in a mixer chassis will thermally throttle. Airflow or a heatsink-to-
-  chassis path is required, not optional.
+| `HANDOVER.md` | Start here: access, the PC setup, the change-and-deploy loop, what is unfinished |
+| `AGENTS.md` | Instructions for a coding agent (Claude Code reads it through `CLAUDE.md`) |
+| `docs/manual/` | The printable button manual and its source |
+| `docs/decisions.md` | Why a kernel driver, why external mixing |
+| `docs/lean-build.md` | Why Pi OS Lite, Mixxx built on the PC, and a read-only root |
+| `docs/hardware.md` | Power, USB, thermal |
+| `docs/history/` | Plans and surveys from the build, kept for their reasoning |
+| `skin/` | Terminal-wide: the skin, its palette generator, its Mixxx patches |
+| `mixxx/` | The Mixxx build the box runs, and settings outside the skin and mapping |
+| `pc/build/` | Cross-building Mixxx and the DJM-T1 packages in WSL |
+| `pc/deploy.sh` | Skin, mapping and packages onto the Pi, then restart Mixxx |
+| `pc/prep-card.ps1`, `pc/backup-card.ps1` | Preparing and imaging SD cards |
+| `pi/lean/` | Turning a blank Pi OS Lite card into the appliance |
+| `pi/kiosk/` | Boot straight into Mixxx; the splash; quit = power off |
+| `pi/status-light/` | The power light and the fan |
+| `pi/usb-media/` | USB sticks mounted for Mixxx's library |
+| `pi/systemd/` | Why the services are user services |
 
 ## License
 
-MIT, matching upstream. Copyright (c) 2026 Justin Morken. See [LICENSE](LICENSE).
+MIT for this repository's own files, Copyright (c) 2026 Justin Morken: see
+[LICENSE](LICENSE). The skin in `skin/` is CC BY-SA 3.0, as the Mixxx skins it
+derives from are: see [skin/LICENSE](skin/LICENSE). The patches in
+`skin/patches/` are changes to Mixxx and carry Mixxx's GPL-2.0-or-later.
