@@ -14,6 +14,10 @@
     the control in showEvent. So changing deck width or overview height from
     here applies the moment you go back to the decks page, which is the only
     moment it could be seen anyway.
+
+    The wi-fi row swaps the page for the Wi-Fi panel (<WifiSettings>, patch
+    0022) until its back button is tapped: [TerminalWide],wifi_panel, which
+    is not persisted, so the options page always opens on its settings.
 -->
 <Template>
   <WidgetGroup>
@@ -31,6 +35,11 @@
         <ObjectName>OptionsBody</ObjectName>
         <Layout>horizontal</Layout>
         <SizePolicy>me,me</SizePolicy>
+        <Connection>
+          <ConfigKey>[TerminalWide],wifi_panel</ConfigKey>
+          <Transform><Not/></Transform>
+          <BindProperty>visible</BindProperty>
+        </Connection>
         <Children>
 
       <WidgetGroup>
@@ -124,6 +133,42 @@
                 </State>
                 <Connection>
                   <ConfigKey>[App],shutdown</ConfigKey>
+                  <ButtonState>LeftButton</ButtonState>
+                </Connection>
+              </PushButton>
+
+            </Children>
+          </WidgetGroup>
+
+          <!-- Opens the Wi-Fi panel, which takes over the page. Without patch
+               0022 Mixxx does not know <WifiSettings>, and the panel is an
+               empty page with a back button. -->
+          <WidgetGroup>
+            <ObjectName>OptionRow</ObjectName>
+            <Layout>horizontal</Layout>
+            <Size>0me,56f</Size>
+            <Children>
+
+              <Label>
+                <ObjectName>OptionCaption</ObjectName>
+                <Size>0me,54f</Size>
+                <Text>wi-fi</Text>
+              </Label>
+
+              <PushButton>
+                <ObjectName>OptWifi</ObjectName>
+                <Size>220f,54f</Size>
+                <NumberStates>2</NumberStates>
+                <State>
+                  <Number>0</Number>
+                  <Text>networks</Text>
+                </State>
+                <State>
+                  <Number>1</Number>
+                  <Text>networks</Text>
+                </State>
+                <Connection>
+                  <ConfigKey>[TerminalWide],wifi_panel</ConfigKey>
                   <ButtonState>LeftButton</ButtonState>
                 </Connection>
               </PushButton>
@@ -235,6 +280,59 @@
         <SizePolicy>me,me</SizePolicy>
         <Children/>
       </WidgetGroup>
+
+        </Children>
+      </WidgetGroup>
+
+      <!-- The Wi-Fi panel: back, then the panel itself, which lists the
+           networks in range and takes a password on its own keyboard. -->
+      <WidgetGroup>
+        <ObjectName>WifiPage</ObjectName>
+        <Layout>vertical</Layout>
+        <SizePolicy>me,me</SizePolicy>
+        <Connection>
+          <ConfigKey>[TerminalWide],wifi_panel</ConfigKey>
+          <BindProperty>visible</BindProperty>
+        </Connection>
+        <Children>
+
+          <WidgetGroup>
+            <ObjectName>WifiHeader</ObjectName>
+            <Layout>horizontal</Layout>
+            <Size>0me,56f</Size>
+            <Children>
+
+              <PushButton>
+                <ObjectName>WifiBack</ObjectName>
+                <Size>160f,54f</Size>
+                <NumberStates>2</NumberStates>
+                <State>
+                  <Number>0</Number>
+                  <Text>&lt; back</Text>
+                </State>
+                <State>
+                  <Number>1</Number>
+                  <Text>&lt; back</Text>
+                </State>
+                <Connection>
+                  <ConfigKey>[TerminalWide],wifi_panel</ConfigKey>
+                  <ButtonState>LeftButton</ButtonState>
+                </Connection>
+              </PushButton>
+
+              <Label>
+                <ObjectName>WifiTitle</ObjectName>
+                <Size>0me,54f</Size>
+                <Text>wi-fi</Text>
+              </Label>
+
+            </Children>
+          </WidgetGroup>
+
+          <WifiSettings>
+            <ObjectName>WifiSettings</ObjectName>
+            <SizePolicy>me,me</SizePolicy>
+          </WifiSettings>
 
         </Children>
       </WidgetGroup>

@@ -956,3 +956,99 @@ QProgressBar::chunk {
 #SearchKeyboard QPushButton#KeyboardSpace:pressed {
   color: #000000;
 }
+
+/* ------------------------------------------------------------ wi-fi panel -- */
+/* The same vocabulary as the rest of the page: dim blocks at rest, the accent
+   under the finger, the muted selection colour for the network picked, and
+   the record colour for the one thing that can cut the connection (forget). */
+#WifiPage,
+#WifiSettings,
+#WifiJoin,
+#WifiKeyboard {
+  background-color: #000000;
+}
+
+#Mixxx #WifiHeader WPushButton#WifiBack {
+  background-color: #323d2b;
+  color: #ddf0d1;
+  border: none;
+}
+
+#WifiTitle {
+  color: #93d64a;
+  background: transparent;
+}
+
+#WifiStatus,
+#WifiPrompt {
+  color: #ddf0d1;
+  background: transparent;
+}
+
+#WifiMessage {
+  color: #929e8a;
+  background: transparent;
+}
+
+#WifiNetworks {
+  background-color: #000000;
+  color: #b7c7ad;
+  border: 1px solid #3b4037;
+}
+
+#WifiNetworks::item:selected {
+  background-color: #323d2b;
+  color: #ddf0d1;
+}
+
+#WifiNetworks:disabled {
+  color: #929e8a;
+}
+
+#WifiPassword {
+  background-color: #000000;
+  color: #ddf0d1;
+  border: 1px solid #596154;
+}
+
+#WifiPassword:disabled {
+  background-color: #000000;
+  border: 1px solid #3b4037;
+}
+
+#WifiSettings QPushButton,
+#WifiKeyboard QPushButton {
+  background-color: #181a16;
+  color: #ddf0d1;
+  border: none;
+}
+
+#WifiSettings QPushButton:pressed,
+#WifiSettings QPushButton:checked,
+#WifiKeyboard QPushButton:pressed,
+#WifiKeyboard QPushButton:checked {
+  background-color: #93d64a;
+  color: #000000;
+}
+
+#WifiSettings QPushButton:disabled,
+#WifiKeyboard QPushButton:disabled {
+  background-color: #000000;
+  color: #6c7566;
+}
+
+#WifiKeyboard QPushButton#KeyboardAction,
+#WifiKeyboard QPushButton#KeyboardSpace {
+  color: #929e8a;
+}
+
+#WifiSettings QPushButton#WifiForget {
+  background-color: #000000;
+  border: 1px solid #ea3c96;
+  color: #ea3c96;
+}
+
+#WifiSettings QPushButton#WifiForget:disabled {
+  border: 1px solid #3b4037;
+  color: #6c7566;
+}

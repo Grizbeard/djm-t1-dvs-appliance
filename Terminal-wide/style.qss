@@ -605,3 +605,93 @@ QMenu QCheckBox::indicator {
 #SearchKeyboard QPushButton[text="⌫"] {
   font-size: 56px;
 }
+
+/************** options page: the wi-fi panel ********************************/
+
+/* <WifiSettings> (patch 0022) builds plain Qt widgets, so they need rules of
+   their own. Left: the address line, the networks in range and scan /
+   connect / forget. Right, 760px like the search keyboard: what to do next,
+   the password and the full keyboard (shift and symbols). Everything is set
+   in the panel's monospace, so the network list lines up in columns. */
+#WifiHeader WPushButton#WifiBack {
+  font-size: 24px;
+  font-weight: bold;
+  margin: 1px;
+  padding: 0px;
+}
+
+#WifiTitle {
+  font-size: 24px;
+  font-weight: bold;
+  margin-left: 16px;
+  qproperty-alignment: 'AlignLeft | AlignVCenter';
+}
+
+#WifiSettings QLabel,
+#WifiSettings QListWidget,
+#WifiSettings QLineEdit,
+#WifiSettings QPushButton {
+  font-family: "Cascadia Mono", "Consolas", "DejaVu Sans Mono", "Menlo", monospace;
+}
+
+#WifiStatus {
+  font-size: 22px;
+  min-height: 40px;
+  padding-left: 4px;
+}
+
+#WifiNetworks {
+  font-size: 24px;
+  outline: none;
+}
+
+#WifiNetworks::item {
+  min-height: 46px;
+  padding-left: 8px;
+}
+
+#WifiScan,
+#WifiConnect,
+#WifiForget,
+#WifiShowPassword {
+  font-size: 24px;
+  font-weight: bold;
+  min-height: 52px;
+  min-width: 150px;
+  margin: 1px;
+  padding: 0px;
+}
+
+#WifiJoin {
+  min-width: 760px;
+  max-width: 760px;
+  margin-left: 12px;
+}
+
+#WifiPrompt {
+  font-size: 22px;
+  min-height: 36px;
+}
+
+#WifiPassword {
+  font-size: 26px;
+  min-height: 48px;
+  padding: 0px 8px;
+  margin: 1px;
+}
+
+#WifiMessage {
+  font-size: 20px;
+  min-height: 28px;
+}
+
+#WifiKeyboard QPushButton {
+  font-size: 28px;
+  font-weight: bold;
+  margin: 1px;
+  padding: 0px;
+}
+
+#WifiKeyboard QPushButton[text="⌫"] {
+  font-size: 48px;
+}

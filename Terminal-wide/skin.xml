@@ -87,6 +87,9 @@
       <!-- The browse page's sample strip: 0 hidden, 1 shown. -->
       <attribute persist="true" config_key="[TerminalWide],show_samplers">0</attribute>
 
+      <!-- The options page shows the Wi-Fi panel while this is 1. -->
+      <attribute config_key="[TerminalWide],wifi_panel">0</attribute>
+
       <attribute persist="true" config_key="[Skin],show_intro_outro_cues">1</attribute>
       <attribute persist="true" config_key="[Skin],show_library_coverart">0</attribute>
       <attribute persist="true" config_key="[Microphone],show_microphone">0</attribute>

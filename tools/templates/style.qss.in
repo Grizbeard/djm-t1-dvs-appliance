@@ -956,3 +956,99 @@ QProgressBar::chunk {
 #SearchKeyboard QPushButton#KeyboardSpace:pressed {
   color: {{bg}};
 }
+
+/* ------------------------------------------------------------ wi-fi panel -- */
+/* The same vocabulary as the rest of the page: dim blocks at rest, the accent
+   under the finger, the muted selection colour for the network picked, and
+   the record colour for the one thing that can cut the connection (forget). */
+#WifiPage,
+#WifiSettings,
+#WifiJoin,
+#WifiKeyboard {
+  background-color: {{bg}};
+}
+
+#Mixxx #WifiHeader WPushButton#WifiBack {
+  background-color: {{select}};
+  color: {{select_text}};
+  border: none;
+}
+
+#WifiTitle {
+  color: {{accent}};
+  background: transparent;
+}
+
+#WifiStatus,
+#WifiPrompt {
+  color: {{fg_hi}};
+  background: transparent;
+}
+
+#WifiMessage {
+  color: {{fg_dim}};
+  background: transparent;
+}
+
+#WifiNetworks {
+  background-color: {{bg}};
+  color: {{fg}};
+  border: 1px solid {{border}};
+}
+
+#WifiNetworks::item:selected {
+  background-color: {{select}};
+  color: {{select_text}};
+}
+
+#WifiNetworks:disabled {
+  color: {{fg_dim}};
+}
+
+#WifiPassword {
+  background-color: {{sunken}};
+  color: {{fg_hi}};
+  border: 1px solid {{border_lit}};
+}
+
+#WifiPassword:disabled {
+  background-color: {{bg}};
+  border: 1px solid {{border}};
+}
+
+#WifiSettings QPushButton,
+#WifiKeyboard QPushButton {
+  background-color: {{block}};
+  color: {{fg_hi}};
+  border: none;
+}
+
+#WifiSettings QPushButton:pressed,
+#WifiSettings QPushButton:checked,
+#WifiKeyboard QPushButton:pressed,
+#WifiKeyboard QPushButton:checked {
+  background-color: {{accent}};
+  color: {{bg}};
+}
+
+#WifiSettings QPushButton:disabled,
+#WifiKeyboard QPushButton:disabled {
+  background-color: {{bg}};
+  color: {{fg_faint}};
+}
+
+#WifiKeyboard QPushButton#KeyboardAction,
+#WifiKeyboard QPushButton#KeyboardSpace {
+  color: {{fg_dim}};
+}
+
+#WifiSettings QPushButton#WifiForget {
+  background-color: {{bg}};
+  border: 1px solid {{rec}};
+  color: {{rec}};
+}
+
+#WifiSettings QPushButton#WifiForget:disabled {
+  border: 1px solid {{border}};
+  color: {{fg_faint}};
+}
