@@ -14,9 +14,15 @@
   --gold: #c9a24a;
   --ink: #1d2420;
 }
-body { margin: 0; background: var(--cream); color: var(--ink);
+html, body { margin: 0; background: #fff; }
+body { color: var(--ink);
        font-family: "Segoe UI", Arial, sans-serif; font-size: 10.4pt; line-height: 1.38; }
-.sheet { width: 8.5in; height: 11in; position: relative; overflow: hidden; padding: 0.42in; }
+/* Home printers cannot print the outer ~0.25in, so the whole design is shrunk
+   to leave at least 0.3in of plain paper on every side. */
+.page { width: 8.5in; height: 11in; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+.sheet { width: 8.5in; height: 11in; flex: none; position: relative; overflow: hidden; padding: 0.42in;
+         background: var(--cream); transform: scale(0.905); border-radius: 12px;
+         -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .frame { position: absolute; inset: 0.22in; border: 3px solid var(--green); border-radius: 10px; }
 .frame::after { content: ""; position: absolute; inset: 5px; border: 1.2px solid var(--red); border-radius: 7px; }
 .deco { position: absolute; inset: 0; pointer-events: none; }
@@ -65,7 +71,7 @@ footer .off { font-size: 9pt; color: #4a524d; margin-top: 2px; }
 </style>
 </head>
 <body>
-<div class="sheet">
+<div class="page"><div class="sheet">
   <div class="frame"></div>
 
   <!-- decorations: hanging record ornament, snowflakes, holly -->
@@ -172,6 +178,6 @@ ssh -t griz@djm-t1.local passwd</pre></li>
       <div class="off">To switch off: <b>options → power → shut down</b>, wait for the light to turn red, then power off.</div>
     </footer>
   </div>
-</div>
+</div></div>
 </body>
 </html>
