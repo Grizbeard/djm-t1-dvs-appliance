@@ -1,0 +1,184 @@
+# The button manual's words. build.py draws the panel from the faceplate model
+# (faceplate/model/panel_mixxx.yaml), places the callouts given here, and
+# prints the pages. Edit this file when the mapping changes; the source of
+# truth for what each control does is the mapping-studio profile and the
+# doc generated from it (external/djm-t1-linux/docs/mixxx-mapping-custom.md).
+#
+# Coordinates are plate millimetres: origin at the plate's top-left corner,
+# x to the right, y toward the front edge. crop is [x0, y0, x1, y1].
+# A callout's target is the point its leader line ends at; side is l or r;
+# y moves the box up or down when two would collide.
+# In text, [WORD] is a name printed on the panel and is set in bold.
+
+title: DJM-T1 · Mixxx
+subtitle: Operating Instructions — controls
+edition: DJM-T1_Custom mapping · Terminal-wide skin · December 2026
+
+reading:
+  - "[WORD] is a name printed on the panel. A name in small type under a button is what it does with [SHIFT] held."
+  - "Press: a short press. Hold: keep it pressed. [SHIFT] + press: press it while holding [SHIFT]."
+  - "Controls left of the centre are deck A (Mixxx deck 1), right of it deck B (deck 2). Only deck A is described where the two are the same."
+  - "Everything not listed here (trim, EQ, channel faders, crossfader, headphones, master, booth, mic) is the mixer's own analogue circuit and works as in Pioneer's manual. Mixxx never touches it."
+
+overview:
+  sections:
+    - {n: 1, name: Browse section, page: browse, target: [140, 35], side: r, y: 36, via: [[150, 36]]}
+    - {n: 2, name: Transport section, page: browse, target: [78.7, 40.5], side: l, y: 40.5}
+    - {n: 3, name: Effect section, page: effects, target: [14.9, 115], side: l, y: 115}
+    - {n: 4, name: Hot cue / pad section, page: pads, target: [19.4, 281.1], side: l, y: 281.1}
+    - {n: 5, name: Global section, page: global, target: [28.4, 52.5], side: l, y: 52.5}
+    - {n: 6, name: Mixer section (analogue), page: global, target: [176, 300], side: r, y: 315.5, via: [[190, 315.5]]}
+    - {n: 7, name: SHIFT, page: global, target: [141.1, 229.8], side: r, y: 231.6, via: [[150, 231.6]]}
+
+pages:
+  - id: browse
+    title: Browse and transport sections
+    crop: [62, 2, 203, 74]
+    callouts:
+      - {n: 1, target: [84.95, 20.5], side: l, y: 20.5}
+      - {n: 2, target: [120.4, 29.6], side: l, y: 29.6}
+      - {n: 3, target: [78.7, 40.5], side: l, y: 40.5}
+      - {n: 4, target: [186.3, 40.5], side: r, y: 40.5}
+      - {n: 5, target: [78.7, 63.5], side: l, y: 63.5}
+      - {n: 6, target: [143.24, 58.97], side: r, y: 53.5, via: [[143.24, 53.5]]}
+    items:
+      - n: 1
+        name: LOAD (CLONE) button
+        entries:
+          - [Press, "Loads the track under the cursor into the deck. Once the deck has it, the screen goes back to the decks."]
+          - ["[SHIFT] + press", "Clones the other deck: same track, same position, playing if it plays."]
+      - n: 2
+        name: Rotary selector
+        entries:
+          - [Turn, "Moves the cursor in the library: tracks, or the sidebar when it has focus."]
+          - ["[SHIFT] + turn", "Moves through the sidebar (crates, playlists, drives)."]
+          - [Press, "From the decks, opens the library. In the track list, goes back to the decks. In the sidebar, opens or closes a folder."]
+          - ["[SHIFT] + press", "Opens the library on the sidebar, or swaps focus between the sidebar and the track list."]
+      - n: 3
+        name: ▶/❚❚ (REL.) button
+        entries:
+          - [Press, "Play / pause."]
+          - ["[SHIFT] + press", "Vinyl control: relative mode. The record moves the track; needle drops are ignored."]
+      - n: 4
+        name: CUE (ABS.) button
+        entries:
+          - [Press, "Cue, as set in Mixxx's preferences."]
+          - ["[SHIFT] + press", "Vinyl control: absolute mode. The needle's place on the record is the place in the track."]
+      - n: 5
+        name: FX UNIT buttons — UNIT 1 / UNIT 2 (BEND)
+        entries:
+          - [Press, "Picks which of this deck's two effect units the effect section controls: deck A has units 1 and 2, deck B units 3 and 4. The lit one is selected. Both units keep running as they were."]
+          - ["[SHIFT] + hold", "Bends the tempo down (left button) or up (right) while held, to nudge the beat into place."]
+      - n: 6
+        name: SYNC (LEADER) button
+        entries:
+          - [Press, "Beat sync on / off."]
+          - ["[SHIFT] + press", "Makes this deck the sync leader."]
+
+  - id: effects
+    title: Effect section
+    crop: [4, 70, 74, 190]
+    callouts:
+      - {n: 1, target: [56.5, 86], side: r, y: 86}
+      - {n: 2, target: [15, 86], side: l, y: 86}
+      - {n: 3, target: [56.5, 115], side: r, y: 115}
+      - {n: 4, target: [15, 115], side: l, y: 115}
+    note: "FX DECK A works deck A's effect units 1 and 2; FX DECK B works deck B's units 3 and 4. Each controls the unit picked with that deck's FX UNIT buttons. The effects themselves are chosen on the screen's fx page. The knobs take over a unit's settings where they stand: after a switch a knob does nothing until it passes the unit's own value."
+    items:
+      - n: 1
+        name: FX AMOUNT knob
+        entries:
+          - [Turn, "The selected unit's super knob, which moves all three effects at once. Each unit's 'knob' button on the fx page switches it to the unit's dry/wet mix instead. The centre detent is exactly the middle."]
+      - n: 2
+        name: ON (NEXT CHAIN) button
+        entries:
+          - [Press, "The selected unit on / off. Lit while on."]
+          - ["[SHIFT] + press", "Loads the unit's next chain preset."]
+      - n: 3
+        name: Effect knobs 1, 2, 3
+        entries:
+          - [Turn, "Each effect's own amount (its meta knob)."]
+      - n: 4
+        name: Effect buttons 1, 2, 3 (FAV 1–6)
+        entries:
+          - [Press, "That effect on / off. Lit while on."]
+          - ["[SHIFT] + press", "Library favourite 1–3 (deck A) or 4–6 (deck B): jumps to the sidebar item stored on it, from any page."]
+          - ["[SHIFT] + hold 1 s", "Stores the selected sidebar item (crate, playlist, Serato crate, folder) on it. The button flashes and QUANTIZE blinks three times; let go of the button before [SHIFT]."]
+
+  - id: pads
+    title: Hot cue / pad section
+    crop: [4, 186, 74, 366]
+    callouts:
+      - {n: 1, target: [27, 202], side: r, y: 202}
+      - {n: 2, target: [28.5, 225.2], side: l, y: 225.2}
+      - {n: 3, target: [36.5, 258.1], side: r, y: 258.1}
+      - {n: 4, target: [32, 357.2], side: r, y: 361.5, via: [[32, 361.5]]}
+    items:
+      - n: 1
+        name: AUTO LOOP encoder
+        entries:
+          - [Turn, "Loop length: halves or doubles it."]
+          - [Press, "Loop on, from here, as long as the loop length. Press again: loop off."]
+          - ["[SHIFT] + turn", "BEAT JUMP: back or forward by the jump size, one jump a click."]
+          - ["[SHIFT] + press", "JUMP SIZE: steps it through 1, 2, 4, 8, 16, 32 beats."]
+      - n: 2
+        name: PAD MODE button
+        entries:
+          - [Press, "Switches the pads between their two layers; the HOT CUE or SAMPLER lamp shows which. The second layer is the sampler, cue loop or loop roll, as chosen on the screen: options → controller → select: hot cues and."]
+      - n: 3
+        name: Pads 1–4
+        entries:
+          - ["", "See the table below."]
+      - n: 4
+        name: BANK button
+        entries:
+          - ["", "See the table below."]
+    table:
+      caption: The pads and BANK in each layer
+      head: ["", HOT CUE, SAMPLER, CUE LOOP, LOOP ROLL]
+      rows:
+        - ["Pad: press", "Set: jumps to the cue. Paused, it plays while held and goes back when let go. Empty: sets a cue here.", "Plays / stops sampler 1–4 (deck A) or 5–8 (deck B). Empty: loads the selected track.", "Loops from that hot cue, at the loop length. Again: leaves the loop. Empty: sets the cue first.", "Hold: rolls 1/8, 1/4, 1/2, 1 beat. Let go: the track carries on where it would have been."]
+        - ["[SHIFT] + pad", "CLEAR: deletes the cue.", "EJECT: empties the sampler.", "Deletes the cue.", "—"]
+        - ["BANK", "Pads switch between cues 1–4 and 5–8 (lit: 5–8). The screen's cue row follows.", "Play while held / play on press.", "As in HOT CUE.", "Lit: rolls are 1/32, 1/16, 1/8, 1/4."]
+        - ["[SHIFT] + BANK", "—", "Repeat on / off.", "—", "—"]
+        - ["Pad lamp", "Cue set.", "Sampler loaded.", "Cue set.", "Roll running."]
+
+  - id: global
+    title: Global, mixer and SHIFT
+    figures:
+      - crop: [3, 14, 66, 62]
+        width: 72
+        callouts:
+          - {n: 1, target: [28.5, 52.5], side: l, y: 52.5}
+          - {n: 4, target: [13.4, 28.2], side: l, y: 28.2}
+      - crop: [72, 214, 152, 236]
+        width: 84
+        callouts:
+          - {n: 2, target: [84.9, 225.2], side: l, y: 225.2}
+          - {n: 3, target: [141.1, 225.2], side: r, y: 225.2}
+    items:
+      - n: 1
+        name: QUANTIZE (SLIP) button
+        entries:
+          - [Press, "Quantize on / off, both decks: cues, loops and jumps snap to the beat."]
+          - ["[SHIFT] + press", "Slip on / off, both decks: after a loop, roll or scratch the track carries on where it would have been."]
+      - n: 2
+        name: CUE (TAP) button
+        entries:
+          - [Press, "Headphone cue for the channel, as on the factory mixer."]
+          - ["[SHIFT] + press", "TAP: tap along to the beat to set the track's BPM."]
+      - n: 3
+        name: SHIFT (LOCK) button
+        entries:
+          - [Hold, "Gives the other buttons their second function (small type)."]
+      - n: 4
+        name: MIDI CH1 / CH2 buttons, UTILITY
+        entries:
+          - ["", "The mixer's own settings. CH1 and CH2 MIDI can stay off: the mapping ignores the mixer section's MIDI."]
+    notes:
+      - head: Mixer section
+        text: "Trim, EQ, channel faders, crossfader, headphones, master, booth and mic/aux are the DJM-T1's analogue mixer and work as Pioneer's manual describes. Set each channel's input selector to USB: deck A plays on channel 1, deck B on channel 2. The turntables' timecode reaches Mixxx whatever the selector says."
+      - head: Samplers
+        text: "The samplers play through the mixer's master return, after the channel faders and crossfader: they are not on a channel and the faders do not reach them."
+      - head: The screen
+        text: "Four pages: decks, browse, fx, options. Browse has the search keyboard and the sampler strip; fx picks each unit's effects; options sets the layout, the second pad layer, Wi-Fi, and shut down."
