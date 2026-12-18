@@ -187,8 +187,6 @@ Known open ends at the handover, roughly in order of how much they matter:
   read-only (settings and music move to `/data`), so pulling the power is
   safe. Written and ready, never run: run it once the box is set up the way
   you want, after reading the script.
-- **The Wi-Fi panel** lists networks and takes a password, but joining a new
-  network from it was only tried with a phone hotspot at the handover.
 - **To check by ear and hand:** the sampler level against the decks, loop roll
   and cue loop on the SELECT pads, and the Filter Echo / Filter Reverb effects.
 - **Bar markers:** the waveform can move its downbeat (`beats_downbeat_earlier`

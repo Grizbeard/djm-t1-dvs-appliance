@@ -26,8 +26,8 @@ ASCII. The search layout is unchanged.
 
 Tested on Windows: new tests for nmcli's output and for every character of
 the full keyboard pass with the existing keyboard tests. On the appliance
-the panel lists the networks in range and takes a typed password; joining
-a network from it was not tested at the time of writing.
+the panel lists the networks in range, and joined a phone's hotspot and
+then the home network again with passwords typed on its keyboard.
 
 [End of AI-generated text.]
 
