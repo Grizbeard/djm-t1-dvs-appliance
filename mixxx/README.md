@@ -50,8 +50,12 @@ of the last setup that had the mixer in it (`~/.mixxx/soundconfig.kiosk.xml`)
 and puts it back, so starting the box with the mixer off does not lose it.
 
 **Vinyl control** (Preferences → Vinyl Control): decks 1 and 2 are set to
-Serato CD timecode, 33⅓, relative mode. Set the type to the control vinyl in
-use; Mixxx reads Serato, Traktor, MixVibes and Rekordbox timecodes.
+Serato control vinyl ("Serato CV02 Vinyl, Side A"), 33⅓, relative mode. Mixxx
+also reads Serato CD, Traktor, MixVibes and Rekordbox timecodes. The kiosk
+has no easy way into the preferences window, so change it in
+`~/.mixxx/mixxx.cfg` (`vinylcontrol_vinyl_type` and `vinylcontrol_speed_type`
+under `[Channel1]` and `[Channel2]`), with Mixxx stopped: it writes the file
+when it quits.
 
 **Library:** `KeyNotation` is Lancelot (Camelot-style keys, patch 0019), and
 `[Library] HonorExternalMetadata` 1 (patch 0017) lets Serato and Rekordbox

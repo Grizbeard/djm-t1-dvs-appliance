@@ -59,9 +59,8 @@ The button manual is [docs/manual/DJM-T1-Mixxx-Manual.pdf](docs/manual/).
    also finds Serato's library on a mounted drive and shows its crates, with
    their cues, grids and keys.
 6. **Turntables.** Phono into CH1 and CH2, input selectors on **USB**. Mixxx is
-   set for Serato CD timecode; if your control vinyl is something else, set it
-   in Mixxx's preferences (see [mixxx/README.md](mixxx/README.md), which also
-   has the sound routing).
+   set for Serato control vinyl (CV02, side A, 33⅓). For other timecode, see
+   [mixxx/README.md](mixxx/README.md), which also has the sound routing.
 
 ## GitHub
 
