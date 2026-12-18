@@ -3,10 +3,26 @@
 # SPDX-License-Identifier: MIT
 
 ROOT=${ROOT:-/srv/pi-arm64}
-# Where finished packages land: a Windows folder, so they can be copied to the
-# Pi from there. Outside every repository; packages are never committed.
-OUT=${OUT:-/mnt/c/Users/jmorken/projects/appliance-debs}
-PROJECTS=${PROJECTS:-/mnt/c/Users/jmorken/projects}
+# PROJECTS is the folder this repository was cloned into, next to the Mixxx
+# and djm-t1-linux checkouts when there are any (see the HANDOVER). Run from a
+# Windows checkout through WSL it is a /mnt/c/... path, which is what makes the
+# packages reachable from Windows for copying to the Pi.
+APPLIANCE=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+PROJECTS=${PROJECTS:-$(dirname "$APPLIANCE")}
+# Where finished packages land. Outside every repository; packages are never
+# committed.
+OUT=${OUT:-$PROJECTS/appliance-debs}
+
+# A local checkout when there is one, which builds unpushed work; else the
+# fork on GitHub.
+source_repo() {
+    local local_checkout=$1 url=$2
+    if [ -d "$local_checkout/.git" ] || [ -f "$local_checkout/.git" ]; then
+        echo "$local_checkout"
+    else
+        echo "$url"
+    fi
+}
 
 # Run a command inside the arm64 root, with the kernel filesystems it needs.
 inroot() {

@@ -6,7 +6,7 @@
 #     and cloud-init's growpart and resize_rootfs are switched off;
 #   - put the SSH key line of user-data in single quotes. Raspberry Pi Imager
 #     double-quotes it, and a key comment with a backslash (a Windows domain
-#     login such as hlc\jmorken@...) is then an invalid YAML escape: cloud-init
+#     login such as DOMAIN\user@host) is then an invalid YAML escape: cloud-init
 #     reads nothing, so there is no user, no Wi-Fi and no SSH;
 #   - give the user passwordless sudo, which provisioning over SSH needs;
 #   - check user-data and network-config parse, with the YAML parser cloud-init

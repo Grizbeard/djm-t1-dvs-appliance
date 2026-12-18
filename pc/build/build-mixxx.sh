@@ -6,14 +6,15 @@
 #
 #   wsl -d Debian -u root -- bash build-mixxx.sh
 #
-# REPO and BRANCH pick the source (default: the appliance branch of the Mixxx
-# checkout on the PC). Uses the root that setup-buildenv.sh made, as the
+# REPO and BRANCH pick the source (default: the appliance branch of a Mixxx
+# checkout next to this repository, else of the fork on GitHub; mixxx/README.md
+# says which commit the box runs). Uses the root that setup-buildenv.sh made, as the
 # sysroot: the PC's aarch64 compiler builds against its libraries
 # (pi-arm64.cmake), many times faster than compiling inside it under qemu.
 # ccache keeps rebuilds after small changes short.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
-REPO=${REPO:-$PROJECTS/mixxx}
+REPO=${REPO:-$(source_repo "$PROJECTS/mixxx" https://github.com/Grizbeard/mixxx.git)}
 BRANCH=${BRANCH:-appliance/integration-skin}
 XBUILD=${XBUILD:-/srv/xbuild}
 SRC=$ROOT/src/mixxx

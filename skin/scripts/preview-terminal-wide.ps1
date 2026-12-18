@@ -33,10 +33,12 @@ param(
     [int]$Width = 1920,
     [int]$Height = 480,
     # Point MIXXX_EXE and MIXXX_RES at your own build, or pass -Exe / -ResourcePath.
+    # The default is a Windows build of the Mixxx fork's appliance branch, in a
+    # mixxx checkout next to the djm-t1-dvs-appliance folder.
     [string]$Exe = $(if ($env:MIXXX_EXE) { $env:MIXXX_EXE }
-                     else { "C:\Users\jmorken\projects\mixxx-terminal-skin\build\x64_relwithdebinfo\mixxx.exe" }),
+                     else { Join-Path $PSScriptRoot "..\..\..\mixxx\build\x64_relwithdebinfo\mixxx.exe" }),
     [string]$ResourcePath = $(if ($env:MIXXX_RES) { $env:MIXXX_RES }
-                              else { "C:\Users\jmorken\projects\mixxx-terminal-skin\res" }),
+                              else { Join-Path $PSScriptRoot "..\..\..\mixxx\res" }),
     [string]$SettingsPath = "$env:LOCALAPPDATA\Mixxx-terminal-wide-preview",
     [string[]]$Tracks = @(),
     [switch]$ShowMenuBar

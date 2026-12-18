@@ -32,7 +32,7 @@ being unplugged. Why, and what was decided: [`docs/lean-build.md`](../../docs/le
 
    Also check the SSH key line in `user-data`. Imager writes it in double
    quotes, and a key comment with a backslash in it (a Windows domain login,
-   `hlc\jmorken@...`) is then an invalid YAML escape: cloud-init cannot read the
+   `DOMAIN\user@host`) is then an invalid YAML escape: cloud-init cannot read the
    file at all, so the first boot creates no user, sets up no Wi-Fi and never
    turns SSH on. Put that line in single quotes instead. If a card has already
    booted with the broken file, also change its instance ID (`meta-data`, and
@@ -45,19 +45,19 @@ being unplugged. Why, and what was decided: [`docs/lean-build.md`](../../docs/le
    bash pc/build/build-mixxx.sh       # 10 minutes from scratch
    ```
 
-   They land in `C:\Users\jmorken\projects\appliance-debs`. Mixxx is
+   They land in `appliance-debs`, next to this repository's folder. Mixxx is
    cross-compiled by the PC's own aarch64 compiler against the arm64 root
    (`pc/build/pi-arm64.cmake`): a full build compiles in 10 minutes with 22
    jobs (it took 2.5 hours compiled inside the root under emulation), and
    ccache makes small changes take a minute or two. The steps that still run
    in the root (checking build dependencies, working out the package's
    dependencies) add about 10 minutes. WSL needs the memory for the jobs:
-   `C:\Users\jmorken\.wslconfig` gives it `memory=24GB`, as the default of
-   half the PC's 32 GB holds the build to 14 jobs. Start a build detached from
+   `%USERPROFILE%\.wslconfig` with `[wsl2]` / `memory=24GB` gives it that; the
+   default of half a 32 GB PC holds the build to 14 jobs. Start a build detached from
    Windows, so closing the terminal that started it does not kill it:
 
    ```powershell
-   Start-Process wsl.exe -WindowStyle Hidden -ArgumentList '-d','Debian','-u','root','--','bash','-c','"bash /mnt/c/Users/jmorken/projects/djm-t1-dvs-appliance/pc/build/build-mixxx.sh > /root/build-mixxx.out 2>&1"'
+   Start-Process wsl.exe -WindowStyle Hidden -ArgumentList '-d','Debian','-u','root','--','bash','-c','"bash /mnt/c/<path to>/djm-t1-dvs-appliance/pc/build/build-mixxx.sh > /root/build-mixxx.out 2>&1"'
    ```
 4. **Boot the card**, copy this repository and the packages to it, then:
 
