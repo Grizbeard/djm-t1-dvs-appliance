@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+# Made from Pioneer's manual, whose artwork is not ours to publish; rebuild
+# them locally (README, "Not in the repository").
+ref/
+model/reference_art.svg
+model/coverage.npy
+out/*
+!out/faceplate.dxf
+!out/faceplate_mixxx.dxf
+!out/faceplate_mixxx_print.svg
+!out/faceplate_mixxx_1to1.pdf

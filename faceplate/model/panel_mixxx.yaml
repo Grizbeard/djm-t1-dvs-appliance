@@ -1,0 +1,1558 @@
+meta:
+  title: Pioneer DJM-T1 top plate - Mixxx (DJM-T1_Custom)
+  units: mm
+  origin: top-left of plate; +x right, +y toward the front edge
+  sources:
+  - 'geometry: DJM_T1_DRB1610_manual.pdf p.13 vector art (CAD-derived)'
+  - 'apertures/screws: 4 flatbed scans of the original plate registered to the manual (mean centre agreement
+    0.05 mm, scatter 0.27 mm)'
+  - 'pot spec: Alps RK09L1240019, M9x0.75 bushing, 2 mm lug at R6'
+  verify_before_cutting:
+  - params.fader_slot_width - the dust skirt masks the true opening in both the manual and the scan; measure
+    the plate with calipers
+  - params.pot_trim_hole_dia and params.encoder_hole_dia
+  - plate.corner_radius
+  - features.meter_window - confirm the lens insert size
+  notes:
+  - Meter segments, indicator lamps and AUTO LOOP marks are translucent printed windows on the original,
+    NOT openings (scan brightness 80-150 vs 200+ for a confirmed hole). They live in engrave.marks. An
+    opaque plate cannot reproduce them by cutting - drill them, or use frosted acrylic and engrave.
+  - Labels rewritten for the DJM-T1_Custom Mixxx mapping; source of truth is djm-t1-linux/docs/mixxx-mapping-custom.md.
+    Geometry is identical to panel.yaml. Analog controls (TRIM, EQ, faders, crossfader, MASTER, BOOTH,
+    PHONES, MIC/AUX) keep their original wording because the mixer still does them in hardware and the
+    mapping leaves them unbound.
+plate:
+  width: 265.0
+  depth: 376.7
+  corner_radius: 2.0
+  thickness: 2.0
+params:
+  pot_hole_dia: 9.5
+  pot_lug_width: 2.2
+  pot_lug_r_outer: 7.1
+  pot_trim_hole_dia: 8.9
+  encoder_hole_dia: 10.9
+  screw_hole_dia: 3.4
+  screw_csk_dia: 6.0
+  button_corner_radius: 1.0
+  fader_slot_width: 3.02
+  kerf_compensation: 0.0
+  include_reference: true
+  reference_opacity: 0.45
+features:
+  rotary:
+  - x: 132.5
+    y: 27.522
+    type: encoder
+    measured_dia: 10.75
+  - x: 228.99
+    y: 22.32
+    type: pot_keyed
+    measured_dia: 9.18
+    lug_deg: 0
+    lug_deg_measured: 346.5
+  - x: 228.99
+    y: 52.225
+    type: pot_keyed
+    measured_dia: 9.32
+    lug_deg: 0
+    lug_deg_measured: 349.0
+  - x: 49.5
+    y: 86.017
+    type: pot_keyed
+    measured_dia: 9.62
+    lug_deg: 0
+    lug_deg_measured: 353.0
+  - x: 215.49
+    y: 86.017
+    type: pot_keyed
+    measured_dia: 9.47
+    lug_deg: 0
+    lug_deg_measured: 353.2
+  - x: 49.5
+    y: 115.016
+    type: pot_keyed
+    measured_dia: 9.52
+    lug_deg: 0
+    lug_deg_measured: 352.2
+  - x: 92.5
+    y: 115.016
+    type: pot_trim
+    measured_dia: 8.85
+  - x: 172.51
+    y: 115.016
+    type: pot_trim
+    measured_dia: 8.9
+  - x: 215.49
+    y: 115.016
+    type: pot_keyed
+    measured_dia: 9.51
+    lug_deg: 0
+    lug_deg_measured: 353.0
+  - x: 49.5
+    y: 144.014
+    type: pot_keyed
+    measured_dia: 9.53
+    lug_deg: 0
+    lug_deg_measured: 352.2
+  - x: 92.5
+    y: 144.014
+    type: pot_keyed
+    measured_dia: 9.46
+    lug_deg: 0
+    lug_deg_measured: 352.0
+  - x: 172.51
+    y: 144.014
+    type: pot_keyed
+    measured_dia: 9.51
+    lug_deg: 0
+    lug_deg_measured: 351.8
+  - x: 215.49
+    y: 144.014
+    type: pot_keyed
+    measured_dia: 9.51
+    lug_deg: 0
+    lug_deg_measured: 351.8
+  - x: 49.5
+    y: 172.863
+    type: pot_keyed
+    measured_dia: 9.51
+    lug_deg: 0
+    lug_deg_measured: 352.5
+  - x: 92.5
+    y: 172.916
+    type: pot_keyed
+    measured_dia: 9.46
+    lug_deg: 0
+    lug_deg_measured: 352.5
+  - x: 132.5
+    y: 173.013
+    type: pot_keyed
+    measured_dia: 9.45
+    lug_deg: 90
+    lug_deg_measured: 81.8
+  - x: 172.51
+    y: 172.916
+    type: pot_keyed
+    measured_dia: 9.53
+    lug_deg: 0
+    lug_deg_measured: 352.5
+  - x: 215.49
+    y: 172.863
+    type: pot_keyed
+    measured_dia: 9.53
+    lug_deg: 0
+    lug_deg_measured: 352.2
+  - x: 36.01
+    y: 202.009
+    type: encoder
+    measured_dia: 10.89
+  - x: 92.5
+    y: 201.914
+    type: pot_keyed
+    measured_dia: 9.51
+    lug_deg: 0
+    lug_deg_measured: 352.2
+  - x: 132.5
+    y: 201.924
+    type: pot_keyed
+    measured_dia: 9.0
+    lug_deg: 90
+    lug_deg_measured: 81.2
+  - x: 172.51
+    y: 201.914
+    type: pot_keyed
+    measured_dia: 9.5
+    lug_deg: 0
+    lug_deg_measured: 352.8
+  - x: 229.0
+    y: 202.009
+    type: encoder
+    measured_dia: 10.95
+  button:
+  - x: 92.5
+    y: 20.518
+    w: 15.1
+    h: 9.1
+  - x: 172.5
+    y: 20.518
+    w: 15.1
+    h: 9.1
+  - x: 19.0
+    y: 28.208
+    w: 11.11
+    h: 9.1
+  - x: 36.0
+    y: 28.208
+    w: 11.11
+    h: 9.1
+  - x: 53.01
+    y: 28.208
+    w: 11.11
+    h: 9.1
+  - x: 84.26
+    y: 40.519
+    w: 11.11
+    h: 9.1
+  - x: 100.73
+    y: 40.519
+    w: 11.11
+    h: 9.1
+  - x: 164.27
+    y: 40.519
+    w: 11.11
+    h: 9.1
+  - x: 180.74
+    y: 40.519
+    w: 11.11
+    h: 9.1
+  - x: 36.0
+    y: 52.513
+    w: 15.13
+    h: 9.1
+  - x: 84.26
+    y: 63.519
+    w: 11.11
+    h: 9.1
+  - x: 100.73
+    y: 63.519
+    w: 11.11
+    h: 9.1
+  - x: 121.76
+    y: 63.519
+    w: 13.09
+    h: 9.1
+  - x: 143.24
+    y: 63.519
+    w: 13.09
+    h: 9.1
+  - x: 164.26
+    y: 63.519
+    w: 11.11
+    h: 9.1
+  - x: 180.74
+    y: 63.519
+    w: 11.11
+    h: 9.1
+  - x: 22.51
+    y: 86.025
+    w: 15.1
+    h: 9.1
+  - x: 242.49
+    y: 86.025
+    w: 15.1
+    h: 9.1
+  - x: 22.51
+    y: 115.022
+    w: 15.1
+    h: 9.1
+  - x: 242.49
+    y: 115.022
+    w: 15.1
+    h: 9.1
+  - x: 22.51
+    y: 144.018
+    w: 15.1
+    h: 9.1
+  - x: 242.49
+    y: 144.018
+    w: 15.1
+    h: 9.1
+  - x: 22.51
+    y: 173.015
+    w: 15.1
+    h: 9.1
+  - x: 242.49
+    y: 173.015
+    w: 15.1
+    h: 9.1
+  - x: 132.5
+    y: 225.219
+    w: 17.1
+    h: 11.08
+  - x: 132.5
+    y: 225.219
+    w: 17.1
+    h: 11.08
+  - x: 36.02
+    y: 225.223
+    w: 13.12
+    h: 9.1
+  - x: 92.5
+    y: 225.223
+    w: 15.1
+    h: 9.1
+  - x: 132.5
+    y: 225.223
+    w: 15.1
+    h: 9.1
+  - x: 172.5
+    y: 225.223
+    w: 15.1
+    h: 9.1
+  - x: 229.01
+    y: 225.223
+    w: 13.12
+    h: 9.1
+  - x: 27.99
+    y: 258.1
+    w: 17.11
+    h: 10.09
+  - x: 236.97
+    y: 258.1
+    w: 17.11
+    h: 10.09
+  - x: 27.99
+    y: 281.1
+    w: 17.11
+    h: 10.09
+  - x: 236.97
+    y: 281.1
+    w: 17.11
+    h: 10.09
+  - x: 27.99
+    y: 304.099
+    w: 17.11
+    h: 10.09
+  - x: 236.97
+    y: 304.306
+    w: 17.11
+    h: 10.09
+  - x: 27.99
+    y: 327.099
+    w: 17.11
+    h: 10.09
+  - x: 236.97
+    y: 327.099
+    w: 17.11
+    h: 10.09
+  - x: 28.01
+    y: 350.1
+    w: 11.08
+    h: 9.1
+  - x: 236.99
+    y: 350.1
+    w: 11.08
+    h: 9.1
+  - x: 28.01
+    y: 350.116
+    w: 16.02
+    h: 14.0
+  - x: 236.99
+    y: 350.116
+    w: 16.02
+    h: 14.0
+  slot:
+  - id: ch1_fader
+    x: 92.5
+    y: 277.47
+    w: 3.02
+    h: 47.5
+  - id: ch2_fader
+    x: 172.47
+    y: 277.47
+    w: 3.02
+    h: 47.5
+  - id: crossfader
+    x: 132.5
+    y: 350.13
+    w: 53.0
+    h: 3.02
+  screw:
+  - x: 10.9
+    y: 8.38
+  - x: 254.1
+    y: 8.38
+  - x: 11.01
+    y: 225.77
+  - x: 253.99
+    y: 225.77
+  - x: 73.78
+    y: 246.03
+  - x: 191.22
+    y: 246.03
+  - x: 10.81
+    y: 362.36
+  - x: 254.19
+    y: 362.36
+  meter_window:
+    id: level_meter
+    x: 132.5
+    y: 114.51
+    w: 42.47
+    h: 73.48
+    corner_radius: 2.0
+engrave:
+  labels:
+  - text: POWER
+    x: 200.3
+    y: 3.073
+    size: 3.53
+  - text: MASTER
+    x: 220.31
+    y: 9.253
+    size: 4.23
+  - text: MIDI
+    x: 24.51
+    y: 9.367
+    size: 4.23
+  - text: LOAD
+    x: 88.61
+    y: 10.605
+    size: 2.82
+  - text: LOAD
+    x: 168.62
+    y: 10.606
+    size: 2.82
+  - text: CLONE
+    x: 92.97
+    y: 14.149
+    size: 2.82
+    anchor: middle
+  - text: CLONE
+    x: 172.98
+    y: 14.15
+    size: 2.82
+    anchor: middle
+  - text: CLONE
+    x: 92.97
+    y: 14.151
+    size: 2.82
+    anchor: middle
+  - text: UTILITY
+    x: 47.84
+    y: 22.031
+    size: 2.82
+  - text: ON/OFF
+    x: 21.92
+    y: 22.073
+    size: 2.82
+  - text: A
+    x: 90.76
+    y: 22.277
+    size: 4.94
+  - text: B
+    x: 170.77
+    y: 22.277
+    size: 4.94
+  - text: CH1
+    x: 15.29
+    y: 29.396
+    size: 3.53
+  - text: CH2
+    x: 32.33
+    y: 29.396
+    size: 3.53
+  - text: DECK A
+    x: 85.84
+    y: 32.829
+    size: 3.53
+  - text: DECK B
+    x: 165.81
+    y: 32.829
+    size: 3.53
+  - text: '0'
+    x: 235.88
+    y: 33.039
+    size: 2.82
+  - text: WAKE UP
+    x: 46.53
+    y: 37.158
+    size: 2.82
+  - text: BOOTH MONITOR
+    x: 211.32
+    y: 38.639
+    size: 4.23
+  - text: PUSH
+    x: 142.78
+    y: 41.157
+    size: 2.12
+  - text: CUE
+    x: 97.41
+    y: 41.753
+    size: 3.53
+  - text: CUE
+    x: 177.41
+    y: 41.753
+    size: 3.53
+  - text: BROWSE
+    x: 115.76
+    y: 44.85
+    size: 2.82
+  - text: VIEW
+    x: 140.17
+    y: 44.85
+    size: 2.82
+  - text: REL.
+    x: 81.15
+    y: 48.933
+    size: 2.82
+  - text: ABS.
+    x: 97.5
+    y: 48.933
+    size: 2.82
+  - text: TREE
+    x: 118.89
+    y: 48.933
+    size: 2.82
+  - text: FOCUS
+    x: 143.95
+    y: 48.933
+    size: 2.82
+    anchor: middle
+  - text: REL.
+    x: 161.15
+    y: 48.933
+    size: 2.82
+  - text: ABS.
+    x: 177.5
+    y: 48.933
+    size: 2.82
+  - text: QUANTIZE
+    x: 36.08
+    y: 53.724
+    size: 2.76
+    anchor: middle
+  - text: FX UNIT
+    x: 92.7
+    y: 57.346
+    size: 2.82
+    anchor: middle
+  - text: FX UNIT
+    x: 172.7
+    y: 57.346
+    size: 2.82
+    anchor: middle
+  - text: SLIP
+    x: 36.25
+    y: 61.094
+    size: 2.82
+    anchor: middle
+  - text: '0'
+    x: 235.88
+    y: 62.943
+    size: 2.82
+  - text: UNIT 1
+    x: 84.66
+    y: 64.754
+    size: 3.19
+    anchor: middle
+  - text: UNIT 2
+    x: 100.65
+    y: 64.754
+    size: 3.19
+    anchor: middle
+  - text: SYNC
+    x: 117.17
+    y: 64.754
+    size: 3.53
+  - text: SYNC
+    x: 138.66
+    y: 64.754
+    size: 3.53
+  - text: UNIT 3
+    x: 164.66
+    y: 64.754
+    size: 3.19
+    anchor: middle
+  - text: UNIT 4
+    x: 180.66
+    y: 64.754
+    size: 3.19
+    anchor: middle
+  - text: FX  DECK A
+    x: 36.13
+    y: 69.099
+    size: 4.23
+    anchor: middle
+  - text: FX  DECK B
+    x: 229.12
+    y: 69.099
+    size: 4.23
+    anchor: middle
+  - text: BEND
+    x: 88.66
+    y: 71.933
+    size: 2.82
+  - text: LEADER
+    x: 121.89
+    y: 71.933
+    size: 2.82
+    anchor: middle
+  - text: LEADER
+    x: 143.37
+    y: 71.933
+    size: 2.82
+    anchor: middle
+  - text: BEND
+    x: 168.66
+    y: 71.933
+    size: 2.82
+  - text: FX AMOUNT
+    x: 49.61
+    y: 74.368
+    size: 3.53
+    anchor: middle
+  - text: FX AMOUNT
+    x: 215.6
+    y: 74.368
+    size: 3.53
+    anchor: middle
+  - text: '2'
+    x: 146.03
+    y: 81.228
+    size: 2.82
+  - text: '1'
+    x: 117.34
+    y: 81.229
+    size: 2.82
+  - text: MASTER
+    x: 126.61
+    y: 81.229
+    size: 2.82
+  - text: OVER
+    x: 136.15
+    y: 85.813
+    size: 2.82
+  - text: OVER
+    x: 121.34
+    y: 85.815
+    size: 2.82
+  - text: 'ON'
+    x: 18.91
+    y: 87.784
+    size: 4.94
+  - text: 'ON'
+    x: 238.88
+    y: 87.784
+    size: 4.94
+  - text: '9'
+    x: 139.12
+    y: 91.311
+    size: 2.82
+  - text: '9'
+    x: 124.31
+    y: 91.312
+    size: 2.82
+  - text: CD
+    x: 161.85
+    y: 93.517
+    size: 2.82
+  - text: USB
+    x: 179.1
+    y: 93.517
+    size: 2.82
+  - text: CD
+    x: 81.85
+    y: 93.518
+    size: 2.82
+  - text: USB
+    x: 99.09
+    y: 93.518
+    size: 2.82
+  - text: NEXT
+    x: 21.94
+    y: 94.689
+    size: 2.82
+    anchor: middle
+  - text: NEXT
+    x: 241.92
+    y: 94.689
+    size: 2.82
+    anchor: middle
+  - text: PHONO
+    x: 167.45
+    y: 96.062
+    size: 2.82
+  - text: PHONO
+    x: 87.44
+    y: 96.063
+    size: 2.82
+  - text: '5'
+    x: 139.13
+    y: 96.808
+    size: 2.82
+  - text: '5'
+    x: 124.32
+    y: 96.81
+    size: 2.82
+  - text: CHAIN
+    x: 22.8
+    y: 97.158
+    size: 2.82
+    anchor: middle
+  - text: CHAIN
+    x: 242.78
+    y: 97.158
+    size: 2.82
+    anchor: middle
+  - text: '3'
+    x: 139.13
+    y: 102.305
+    size: 2.82
+  - text: '3'
+    x: 124.32
+    y: 102.307
+    size: 2.82
+  - text: '1'
+    x: 48.52
+    y: 103.311
+    size: 3.53
+  - text: '1'
+    x: 214.52
+    y: 103.311
+    size: 3.53
+  - text: TRIM
+    x: 88.16
+    y: 104.625
+    size: 3.53
+  - text: TRIM
+    x: 168.16
+    y: 104.625
+    size: 3.53
+  - text: '1'
+    x: 139.16
+    y: 107.806
+    size: 2.82
+  - text: '1'
+    x: 124.34
+    y: 107.807
+    size: 2.82
+  - text: '0'
+    x: 139.12
+    y: 113.303
+    size: 2.82
+  - text: '0'
+    x: 124.3
+    y: 113.305
+    size: 2.82
+  - text: '1'
+    x: 21.19
+    y: 116.779
+    size: 4.94
+  - text: '1'
+    x: 241.16
+    y: 116.779
+    size: 4.94
+  - text: '-'
+    x: 123.66
+    y: 118.553
+    size: 3.09
+  - text: '-'
+    x: 138.48
+    y: 118.553
+    size: 3.09
+  - text: '1'
+    x: 124.52
+    y: 118.8
+    size: 2.82
+  - text: '1'
+    x: 139.33
+    y: 118.8
+    size: 2.82
+  - text: FAV 1
+    x: 22.52
+    y: 123.592
+    size: 2.82
+    anchor: middle
+  - text: FAV 4
+    x: 242.51
+    y: 123.592
+    size: 2.82
+    anchor: middle
+  - text: '-'
+    x: 123.61
+    y: 124.052
+    size: 3.09
+  - text: '-'
+    x: 138.42
+    y: 124.052
+    size: 3.09
+  - text: '3'
+    x: 124.46
+    y: 124.299
+    size: 2.82
+  - text: '3'
+    x: 139.28
+    y: 124.299
+    size: 2.82
+  - text: '9'
+    x: 99.91
+    y: 125.037
+    size: 2.82
+  - text: '9'
+    x: 179.92
+    y: 125.037
+    size: 2.82
+  - text: '-'
+    x: 123.6
+    y: 129.55
+    size: 3.09
+  - text: '-'
+    x: 138.42
+    y: 129.55
+    size: 3.09
+  - text: '6'
+    x: 124.46
+    y: 129.797
+    size: 2.82
+  - text: '6'
+    x: 139.27
+    y: 129.797
+    size: 2.82
+  - text: HI
+    x: 90.74
+    y: 132.026
+    size: 3.53
+  - text: HI
+    x: 170.75
+    y: 132.026
+    size: 3.53
+  - text: '2'
+    x: 48.52
+    y: 132.308
+    size: 3.53
+  - text: '2'
+    x: 214.52
+    y: 132.308
+    size: 3.53
+  - text: '-'
+    x: 123.6
+    y: 135.046
+    size: 3.09
+  - text: '-'
+    x: 138.41
+    y: 135.046
+    size: 3.09
+  - text: '9'
+    x: 124.46
+    y: 135.293
+    size: 2.82
+  - text: '9'
+    x: 139.27
+    y: 135.293
+    size: 2.82
+  - text: '-'
+    x: 122.93
+    y: 140.545
+    size: 3.09
+  - text: '-'
+    x: 137.75
+    y: 140.545
+    size: 3.09
+  - text: '15'
+    x: 123.79
+    y: 140.792
+    size: 2.82
+  - text: '15'
+    x: 138.61
+    y: 140.792
+    size: 2.82
+  - text: '2'
+    x: 21.19
+    y: 145.777
+    size: 4.94
+  - text: '2'
+    x: 241.16
+    y: 145.777
+    size: 4.94
+  - text: '-'
+    x: 122.77
+    y: 146.043
+    size: 3.09
+  - text: '-'
+    x: 137.58
+    y: 146.043
+    size: 3.09
+  - text: '24'
+    x: 123.62
+    y: 146.29
+    size: 2.82
+  - text: '24'
+    x: 138.44
+    y: 146.29
+    size: 2.82
+  - text: dB
+    x: 123.33
+    y: 149.812
+    size: 2.82
+  - text: dB
+    x: 138.14
+    y: 149.812
+    size: 2.82
+  - text: FAV 2
+    x: 22.52
+    y: 152.592
+    size: 2.82
+    anchor: middle
+  - text: FAV 5
+    x: 242.51
+    y: 152.592
+    size: 2.82
+    anchor: middle
+  - text: '6'
+    x: 100.55
+    y: 155.797
+    size: 2.82
+  - text: '6'
+    x: 180.56
+    y: 155.797
+    size: 2.82
+  - text: HEADPHONES
+    x: 117.91
+    y: 156.971
+    size: 4.23
+  - text: MID
+    x: 89.27
+    y: 160.928
+    size: 3.53
+  - text: MID
+    x: 169.28
+    y: 160.928
+    size: 3.53
+  - text: '3'
+    x: 48.52
+    y: 161.307
+    size: 3.53
+  - text: '3'
+    x: 214.52
+    y: 161.307
+    size: 3.53
+  - text: MIXING
+    x: 126.19
+    y: 161.432
+    size: 3.53
+  - text: '3'
+    x: 21.19
+    y: 174.774
+    size: 4.94
+  - text: '3'
+    x: 241.16
+    y: 174.774
+    size: 4.94
+  - text: FAV 3
+    x: 22.52
+    y: 181.588
+    size: 2.82
+    anchor: middle
+  - text: FAV 6
+    x: 242.51
+    y: 181.588
+    size: 2.82
+    anchor: middle
+  - text: '6'
+    x: 100.55
+    y: 184.7
+    size: 2.82
+  - text: '6'
+    x: 180.56
+    y: 184.7
+    size: 2.82
+  - text: CUE
+    x: 120.35
+    y: 185.025
+    size: 2.82
+  - text: MASTER
+    x: 138.66
+    y: 185.025
+    size: 2.82
+  - text: DECK A
+    x: 36.38
+    y: 189.62
+    size: 4.23
+    anchor: middle
+  - text: DECK B
+    x: 229.45
+    y: 189.62
+    size: 4.23
+    anchor: middle
+  - text: LOW
+    x: 88.39
+    y: 189.926
+    size: 3.53
+  - text: LOW
+    x: 168.39
+    y: 189.926
+    size: 3.53
+  - text: LEVEL
+    x: 126.78
+    y: 190.343
+    size: 3.53
+  - text: BEAT
+    x: 16.51
+    y: 211.498
+    size: 2.82
+    anchor: middle
+  - text: JUMP
+    x: 55.51
+    y: 211.498
+    size: 2.82
+    anchor: middle
+  - text: JUMP
+    x: 209.5
+    y: 211.498
+    size: 2.82
+    anchor: middle
+  - text: BEAT
+    x: 248.5
+    y: 211.498
+    size: 2.82
+    anchor: middle
+  - text: '6'
+    x: 100.55
+    y: 213.697
+    size: 2.82
+  - text: '6'
+    x: 180.56
+    y: 213.697
+    size: 2.82
+  - text: '0'
+    x: 138.66
+    y: 213.935
+    size: 2.82
+  - text: JUMP
+    x: 16.51
+    y: 213.967
+    size: 2.82
+    anchor: middle
+  - text: SIZE
+    x: 55.5
+    y: 213.967
+    size: 2.82
+    anchor: middle
+  - text: SIZE
+    x: 209.49
+    y: 213.967
+    size: 2.82
+    anchor: middle
+  - text: JUMP
+    x: 248.49
+    y: 213.967
+    size: 2.82
+    anchor: middle
+  - text: AUTO LOOP
+    x: 25.52
+    y: 214.545
+    size: 3.53
+  - text: AUTO LOOP
+    x: 218.51
+    y: 214.545
+    size: 3.53
+  - text: PAD MODE
+    x: 36.31
+    y: 226.195
+    size: 2.25
+    anchor: middle
+  - text: PAD MODE
+    x: 229.3
+    y: 226.195
+    size: 2.25
+    anchor: middle
+  - text: CUE
+    x: 88.89
+    y: 226.537
+    size: 3.53
+  - text: SHIFT
+    x: 127.6
+    y: 226.537
+    size: 3.53
+  - text: CUE
+    x: 168.9
+    y: 226.537
+    size: 3.53
+  - text: TAP
+    x: 89.7
+    y: 233.785
+    size: 2.82
+  - text: TAP
+    x: 169.7
+    y: 233.785
+    size: 2.82
+  - text: LOCK
+    x: 130.27
+    y: 233.867
+    size: 2.82
+  - text: HOT CUE
+    x: 18.18
+    y: 244.113
+    size: 3.53
+  - text: SAMPLER
+    x: 35.95
+    y: 244.113
+    size: 3.53
+  - text: SAMPLER
+    x: 212.37
+    y: 244.113
+    size: 3.53
+  - text: HOT CUE
+    x: 231.41
+    y: 244.113
+    size: 3.53
+  - text: CLEAR
+    x: 28.08
+    y: 248.072
+    size: 2.82
+    anchor: middle
+  - text: EJECT
+    x: 44.33
+    y: 248.072
+    size: 2.82
+    anchor: middle
+  - text: EJECT
+    x: 221.07
+    y: 248.072
+    size: 2.82
+    anchor: middle
+  - text: CLEAR
+    x: 237.32
+    y: 248.072
+    size: 2.82
+    anchor: middle
+  - text: MIXXX
+    x: 132.51
+    y: 248.56
+    size: 7.0
+    anchor: middle
+  - text: '10'
+    x: 73.5
+    y: 258.145
+    size: 2.82
+  - text: '10'
+    x: 188.5
+    y: 258.145
+    size: 2.82
+  - text: '1'
+    x: 26.84
+    y: 259.864
+    size: 4.94
+  - text: '1'
+    x: 235.81
+    y: 259.864
+    size: 4.94
+  - text: '9'
+    x: 74.2
+    y: 262.547
+    size: 2.82
+  - text: '9'
+    x: 189.2
+    y: 262.547
+    size: 2.82
+  - text: '8'
+    x: 74.2
+    y: 266.95
+    size: 2.82
+  - text: '8'
+    x: 189.2
+    y: 266.95
+    size: 2.82
+  - text: '7'
+    x: 74.2
+    y: 271.352
+    size: 2.82
+  - text: '7'
+    x: 189.2
+    y: 271.352
+    size: 2.82
+  - text: '6'
+    x: 74.2
+    y: 275.755
+    size: 2.82
+  - text: '6'
+    x: 189.2
+    y: 275.755
+    size: 2.82
+  - text: '5'
+    x: 74.2
+    y: 280.157
+    size: 2.82
+  - text: '5'
+    x: 189.2
+    y: 280.157
+    size: 2.82
+  - text: '2'
+    x: 26.84
+    y: 282.865
+    size: 4.94
+  - text: '2'
+    x: 235.81
+    y: 282.865
+    size: 4.94
+  - text: '4'
+    x: 74.2
+    y: 284.559
+    size: 2.82
+  - text: '4'
+    x: 189.2
+    y: 284.559
+    size: 2.82
+  - text: '3'
+    x: 74.2
+    y: 288.962
+    size: 2.82
+  - text: '3'
+    x: 189.2
+    y: 288.962
+    size: 2.82
+  - text: '2'
+    x: 74.2
+    y: 293.364
+    size: 2.82
+  - text: '2'
+    x: 189.2
+    y: 293.364
+    size: 2.82
+  - text: '1'
+    x: 74.2
+    y: 297.767
+    size: 2.82
+  - text: '1'
+    x: 189.2
+    y: 297.767
+    size: 2.82
+  - text: '0'
+    x: 74.2
+    y: 302.169
+    size: 2.82
+  - text: '0'
+    x: 189.2
+    y: 302.169
+    size: 2.82
+  - text: '3'
+    x: 26.84
+    y: 305.865
+    size: 4.94
+  - text: '3'
+    x: 235.81
+    y: 306.07
+    size: 4.94
+  - text: 2 CHANNEL MIXXX MIXER
+    x: 132.52
+    y: 310.963
+    size: 2.82
+    anchor: middle
+  - text: '-'
+    x: 135.33
+    y: 317.878
+    size: 8.5
+  - text: CH 1
+    x: 85.81
+    y: 318.583
+    size: 6.35
+  - text: DJM
+    x: 117.72
+    y: 318.583
+    size: 7.76
+  - text: T1
+    x: 139.17
+    y: 318.583
+    size: 7.76
+  - text: CH 2
+    x: 165.77
+    y: 318.583
+    size: 6.35
+  - text: '4'
+    x: 26.84
+    y: 328.864
+    size: 4.94
+  - text: '4'
+    x: 235.81
+    y: 328.864
+    size: 4.94
+  - text: FEELING ADJ.
+    x: 168.42
+    y: 339.481
+    size: 2.82
+  - text: BANK
+    x: 28.6
+    y: 351.077
+    size: 2.44
+    anchor: middle
+  - text: BANK
+    x: 237.58
+    y: 351.077
+    size: 2.44
+    anchor: middle
+  - text: PLAY MODE
+    x: 38.87
+    y: 351.297
+    size: 3.53
+  - text: PLAY MODE
+    x: 205.25
+    y: 351.297
+    size: 3.53
+  - text: CROSS  F.
+    x: 205.8
+    y: 364.485
+    size: 2.82
+  - text: REVERSE
+    x: 205.8
+    y: 367.448
+    size: 2.82
+  - text: PHONES
+    x: 21.32
+    y: 375.535
+    size: 3.53
+  marks:
+    rects:
+    - x: 118.35
+      y: 84.773
+      w: 1.48
+      h: 3.49
+    - x: 131.6
+      y: 84.773
+      w: 1.3
+      h: 3.49
+    - x: 133.4
+      y: 84.773
+      w: 1.3
+      h: 3.49
+    - x: 146.64
+      y: 84.773
+      w: 1.48
+      h: 3.49
+    - x: 118.35
+      y: 90.276
+      w: 1.48
+      h: 3.49
+    - x: 131.6
+      y: 90.276
+      w: 1.3
+      h: 3.49
+    - x: 133.4
+      y: 90.276
+      w: 1.3
+      h: 3.49
+    - x: 146.64
+      y: 90.276
+      w: 1.48
+      h: 3.49
+    - x: 118.35
+      y: 95.778
+      w: 1.48
+      h: 3.49
+    - x: 131.6
+      y: 95.778
+      w: 1.3
+      h: 3.49
+    - x: 133.4
+      y: 95.778
+      w: 1.3
+      h: 3.49
+    - x: 146.64
+      y: 95.778
+      w: 1.48
+      h: 3.49
+    - x: 118.35
+      y: 101.281
+      w: 1.48
+      h: 3.49
+    - x: 131.6
+      y: 101.281
+      w: 1.3
+      h: 3.49
+    - x: 133.4
+      y: 101.281
+      w: 1.3
+      h: 3.49
+    - x: 146.64
+      y: 101.281
+      w: 1.48
+      h: 3.49
+    - x: 118.35
+      y: 106.784
+      w: 1.48
+      h: 3.49
+    - x: 131.6
+      y: 106.784
+      w: 1.3
+      h: 3.49
+    - x: 133.4
+      y: 106.784
+      w: 1.3
+      h: 3.49
+    - x: 146.64
+      y: 106.784
+      w: 1.48
+      h: 3.49
+    - x: 118.35
+      y: 112.288
+      w: 1.48
+      h: 3.49
+    - x: 131.6
+      y: 112.288
+      w: 1.3
+      h: 3.49
+    - x: 133.4
+      y: 112.288
+      w: 1.3
+      h: 3.49
+    - x: 146.64
+      y: 112.288
+      w: 1.48
+      h: 3.49
+    - x: 118.35
+      y: 117.756
+      w: 1.48
+      h: 3.49
+    - x: 131.6
+      y: 117.756
+      w: 1.3
+      h: 3.49
+    - x: 133.4
+      y: 117.756
+      w: 1.3
+      h: 3.49
+    - x: 146.64
+      y: 117.756
+      w: 1.48
+      h: 3.49
+    - x: 118.35
+      y: 123.258
+      w: 1.48
+      h: 3.49
+    - x: 131.6
+      y: 123.258
+      w: 1.3
+      h: 3.49
+    - x: 133.4
+      y: 123.258
+      w: 1.3
+      h: 3.49
+    - x: 146.64
+      y: 123.258
+      w: 1.48
+      h: 3.49
+    - x: 118.35
+      y: 128.761
+      w: 1.48
+      h: 3.49
+    - x: 131.6
+      y: 128.761
+      w: 1.3
+      h: 3.49
+    - x: 133.4
+      y: 128.761
+      w: 1.3
+      h: 3.49
+    - x: 146.64
+      y: 128.761
+      w: 1.48
+      h: 3.49
+    - x: 118.35
+      y: 134.264
+      w: 1.48
+      h: 3.49
+    - x: 131.6
+      y: 134.264
+      w: 1.3
+      h: 3.49
+    - x: 133.4
+      y: 134.264
+      w: 1.3
+      h: 3.49
+    - x: 146.64
+      y: 134.264
+      w: 1.48
+      h: 3.49
+    - x: 118.35
+      y: 139.767
+      w: 1.48
+      h: 3.49
+    - x: 131.6
+      y: 139.767
+      w: 1.3
+      h: 3.49
+    - x: 133.4
+      y: 139.767
+      w: 1.3
+      h: 3.49
+    - x: 146.64
+      y: 139.767
+      w: 1.48
+      h: 3.49
+    - x: 118.35
+      y: 145.271
+      w: 1.48
+      h: 3.49
+    - x: 131.6
+      y: 145.271
+      w: 1.3
+      h: 3.49
+    - x: 133.4
+      y: 145.271
+      w: 1.3
+      h: 3.49
+    - x: 146.64
+      y: 145.271
+      w: 1.48
+      h: 3.49
+    - x: 31.44
+      y: 199.406
+      w: 1.95
+      h: 2.22
+    - x: 224.43
+      y: 199.406
+      w: 1.95
+      h: 2.22
+    - x: 40.57
+      y: 199.407
+      w: 1.95
+      h: 2.23
+    - x: 233.56
+      y: 199.407
+      w: 1.95
+      h: 2.23
+    - x: 30.72
+      y: 202.008
+      w: 1.65
+      h: 2.02
+    - x: 223.71
+      y: 202.008
+      w: 1.65
+      h: 2.02
+    - x: 41.29
+      y: 202.009
+      w: 1.65
+      h: 2.02
+    - x: 234.28
+      y: 202.009
+      w: 1.65
+      h: 2.02
+    - x: 31.44
+      y: 204.61
+      w: 1.95
+      h: 2.23
+    - x: 224.43
+      y: 204.61
+      w: 1.94
+      h: 2.23
+    - x: 40.57
+      y: 204.611
+      w: 1.95
+      h: 2.22
+    - x: 233.56
+      y: 204.611
+      w: 1.95
+      h: 2.22
+    circles:
+    - x: 203.12
+      y: 15.822
+      dia: 3.23
+    - x: 237.23
+      y: 236.687
+      dia: 3.11
+    - x: 212.1
+      y: 359.391
+      dia: 3.1
+    - x: 27.76
+      y: 236.687
+      dia: 3.1
+    - x: 44.24
+      y: 236.687
+      dia: 3.1
+    - x: 220.75
+      y: 236.687
+      dia: 3.1
+    - x: 140.8
+      y: 40.359
+      dia: 2.45
