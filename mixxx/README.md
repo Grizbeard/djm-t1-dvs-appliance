@@ -10,8 +10,8 @@ Debian's own `mixxx`).
 |---|---|
 | Repository | [`Grizbeard/mixxx`](https://github.com/Grizbeard/mixxx) |
 | Branch | `appliance/integration-skin` |
-| On the box (2026-12-18) | `278740decb`, package `2.7.0~appliance202612181704+g278740de` |
-| DJM-T1 packages on the box | `djm-midi` and `djmt1-audio-6.18.50+rpt-rpi-2712`, from djm-t1-linux `29ba626f` (now part of its `appliance` branch) |
+| On the box (2026-12-18) | `df107afef0`, package `2.7.0~appliance202612182231+gdf107afe` |
+| DJM-T1 packages on the box | `djm-midi` and `djmt1-audio-6.18.50+rpt-rpi-2712`, from djm-t1-linux: `djm-midi` from `5e10abf1` (`appliance`, sends PHONO to the computer), the kernel driver from `29ba626f` |
 
 What the branch adds over Mixxx's `main`, one commit or so each: the skin
 widgets and controls the Terminal-wide skin needs (each is one of the patches
@@ -37,13 +37,19 @@ on the Pi, and a new card needs them set again (or `~/.mixxx` copied over).
 |---|---|
 | Deck 1 output | 1–2 (CH1, input selector on USB) |
 | Deck 2 output | 3–4 (CH2, input selector on USB) |
-| Main output | 5–6 (the master return, after the channel faders: carries the samplers only) |
-| Vinyl Control 1 / 2 inputs | 1–2 / 3–4 (CH1 / CH2's phono, whatever the input selector says) |
+| Main output | none (unassigned) |
+| Bus output, centre | 5–6 (the master return, after the channel faders): the samplers and the library preview, which sit in the centre of Mixxx's crossfader |
+| Vinyl Control 1 / 2 inputs | 1–2 / 3–4 (CH1 / CH2's phono; the MIDI bridge sets the mixer to send PHONO, so the input selectors can stay on USB) |
 
-The mapping sets `[Channel1]` and `[Channel2]` `main_mix` to 0 at startup, so
-the decks reach the master only through the channel strips. If that ever
-fails, the decks double up through 5/6 and the channel faders stop closing
-them: check that first if a fader seems not to work.
+The decks stay in Mixxx's main mix (`[ChannelN],main_mix` 1, set by the
+mapping at startup) because Mixxx applies effect units only to channels in
+it: with `main_mix` 0 every effect on a deck is silent. Main itself is
+unassigned, so the decks are not heard twice; deck 1 sits left and deck 2
+right on Mixxx's crossfader, so the centre bus carries neither. If Main is
+ever assigned to 5–6 again, the decks double up through the master return and
+the channel faders stop closing them. Mixxx's own crossfader is unmapped and
+stays centred, where its additive curve passes both decks at full level; the
+DJM's crossfader does the real work.
 
 Mixxx forgets a sound card it cannot find at startup. The kiosk keeps a copy
 of the last setup that had the mixer in it (`~/.mixxx/soundconfig.kiosk.xml`)

@@ -51,8 +51,9 @@ do not want and the rest still apply.
 | 0020 key colours from key text | a Serato or Rekordbox crate's keys have no colour bar beside them |
 | 0021 Serato track lengths | no track in a Serato crate shows its length (not a skin feature) |
 | 0022 `<WifiSettings>` and a full keyboard | the options page's *wi-fi → networks* opens an empty page, so a panel with no keyboard has no way to join a new Wi-Fi network |
+| 0023 sample rate published before vinyl decoders start | on a 48 kHz interface such as the DJM-T1, control records play tracks 8% slow (not a skin feature) |
 
-0007, 0013 to 0022 cost features. The rest are cosmetic, and the skin is built to
+0007, 0013 to 0023 cost features. The rest are cosmetic, and the skin is built to
 degrade quietly without them.
 
 There is no 0012 here. It was wet-only effect units, for post-fader effects
