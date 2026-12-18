@@ -18,7 +18,9 @@ record the decision here.
   link — but this is the hardware assumption most worth verifying early rather than at
   integration time. If it misbehaves, an intermediate USB 2.0 hub is the usual
   workaround.
-- **Any USB re-enumeration clears the mixer's armed state**, and a marginal cable that
+- **Any USB re-enumeration clears the mixer's armed state** (including the setting that
+  sends the turntables' phono signal to the computer; `djm_midi` sends it again when it
+  restarts), and a marginal cable that
   keeps dropping the link keeps it gated shut. Upstream hit this repeatedly and it can
   wedge the device until a power cycle. A short, strain-relieved, internal cable turns
   their worst failure mode into a non-issue — one of the few ways this build is *easier*

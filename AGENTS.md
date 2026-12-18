@@ -18,7 +18,16 @@ each cost hours the first time.
 - The hardware does the mixing (see the README's diagram). Never map the
   mixer's faders, EQ or crossfader to Mixxx's: the deck outputs are taken after
   Mixxx's own fader, so that would double up. The mapping keeps
-  `[ChannelN],main_mix` at 0; Main (USB 5/6) carries only the samplers.
+  `[ChannelN],main_mix` at 1 (Mixxx applies effect units only to channels in
+  Main: at 0 every deck effect is silent), and Main is unassigned in Sound
+  Hardware, so the decks are not heard twice; the samplers reach USB 5/6 on the
+  centre bus output (`type="Bus" index="1"` in `soundconfig.xml`).
+- The turntables reach the computer because `djm_midi` sets the mixer's
+  register `0x8002` to PHONO at every start (`0x1103`, `0x2203`;
+  djm-t1-linux `docs/protocol.md`). Never write guessed values to that
+  register: one stalled the mixer and rebooted the Pi. For DVS faults, start
+  with djm-t1-linux `tools/dvs-check/`: it tells a mixer that sends no
+  timecode from a computer that does not read it.
 
 ## Never
 
@@ -56,6 +65,11 @@ each cost hours the first time.
   paths to `scp.exe` through `cygpath -w`.
 - `~/.mixxx/mixxx.log` is written in bursts and is only complete after Mixxx
   exits. For live state, read controls or take a screenshot instead.
+- The system journal lives in memory until `readonly.sh` has run: after a
+  reboot the previous boot's log is gone. Mixxx's own logs (`mixxx.log.1` and
+  on, one per session) survive.
+- On the friend's network the Pi is `griz@djm-t1.local`; an `ssh djm-t1` alias
+  may still point at the old bench address.
 - A `REMOTE HOST IDENTIFICATION HAS CHANGED` error means a different SD card
   is in the Pi. Ask before replacing the known host key.
 

@@ -49,9 +49,11 @@ The button manual is [docs/manual/DJM-T1-Mixxx-Manual.pdf](docs/manual/).
 
    Then change the password: `passwd`. `griz` has passwordless `sudo`.
 4. **Remote access from anywhere** (optional): Raspberry Pi Connect is
-   installed and signed out. `rpi-connect signin` on the Pi links it to your
-   own Raspberry Pi ID; then connect.raspberrypi.com gives you its screen and a
-   shell from a browser.
+   installed and turned on, with screen sharing (wayvnc; the stand-alone
+   `wayvnc.service` that came with it is disabled, as Pi Connect runs its own).
+   `rpi-connect status` says whether it is signed in; if not, `rpi-connect
+   signin` on the Pi links it to your own Raspberry Pi ID, and then
+   connect.raspberrypi.com gives you its screen and a shell from a browser.
 5. **Music.** Copy music to `~/Music` over the network
    (`scp -r folder griz@djm-t1.local:Music/`), or plug in a USB stick: it
    appears under **Computer → Removable Devices** in the library while it is
@@ -60,7 +62,11 @@ The button manual is [docs/manual/DJM-T1-Mixxx-Manual.pdf](docs/manual/).
    their cues, grids and keys.
 6. **Turntables.** Phono into CH1 and CH2, input selectors on **USB**. Mixxx is
    set for Serato control vinyl (CV02, side A, 33⅓). For other timecode, see
-   [mixxx/README.md](mixxx/README.md), which also has the sound routing.
+   [mixxx/README.md](mixxx/README.md), which also has the sound routing. The
+   MIDI bridge tells the mixer, at every start, to send the turntables' phono
+   signal to the computer whatever the selectors say. With a selector on PHONO
+   vinyl control still works, but the channel plays the timecode itself. If
+   vinyl control stops on USB, see *Not finished* below.
 
 ## GitHub
 
@@ -169,8 +175,12 @@ update` first, which takes care of it.
   login. Over SSH: `sudo rm -f /run/greetd.run && sudo systemctl restart
   greetd`, or reboot.
 - **Logs:** `~/.mixxx/mixxx.log` (Mixxx writes it in bursts; it is complete
-  once Mixxx has quit), `journalctl --user -t mixxx-kiosk`, and
-  `journalctl --user -u djm-midi-kernel` for the MIDI bridge.
+  once Mixxx has quit; earlier sessions are `mixxx.log.1` and on),
+  `journalctl --user -t mixxx-kiosk`, and `journalctl --user -u
+  djm-midi-kernel` for the MIDI bridge. The system journal is lost at each
+  reboot until `readonly.sh` has run.
+- **Vinyl control trouble:** djm-t1-linux `tools/dvs-check/` records what the
+  mixer sends and runs Mixxx's decoder over it.
 - **Screenshots of the panel** over SSH: `grim /tmp/screen.png` with the two
   variables above set. `wlrctl pointer move X Y` and `wlrctl pointer click left`
   tap it.
@@ -181,6 +191,17 @@ update` first, which takes care of it.
 ## Not finished
 
 Known open ends at the handover, roughly in order of how much they matter:
+
+- **DVS sometimes stops following the records with the selectors on USB**
+  (seen on 18 December, at the handover). After a fresh boot it works; more
+  than once a deck stopped after a while. PHONO has always worked. Restarting
+  the MIDI bridge (`systemctl --user restart djm-midi-kernel`, which also
+  restarts Mixxx) or rebooting brings it back. What is known, the suspects
+  and the tools to catch it are in djm-t1-linux `docs/dvs-timecode.md`, *Open:
+  DVS stopping on USB*. At the handover the Pi's mapping script still had the
+  vinyl-state logger appended (`VCDBG` lines in `~/.mixxx/mixxx.log`); the
+  original is in `~/.cache/before-vcdebug/`, and `pc/deploy.sh
+  --mapping-only` also puts the clean one back.
 
 - **The root filesystem is still writable.** `pi/lean/readonly.sh` makes it
   read-only (settings and music move to `/data`), so pulling the power is

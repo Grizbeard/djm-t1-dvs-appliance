@@ -18,12 +18,15 @@ manual is in [docs/manual/](docs/manual/).
 
  Mixxx deck 1 ─ USB out 1/2 ─ CH1 (input selector: USB) ─┐ analogue EQ, faders,
  Mixxx deck 2 ─ USB out 3/4 ─ CH2 (input selector: USB) ─┴ crossfader → MASTER
- Mixxx Main (samplers only) ─ USB out 5/6 ─ master return, after the faders
+ Mixxx centre bus (samplers) ─ USB out 5/6 ─ master return, after the faders
 ```
 
 The mixer mixes; Mixxx plays the decks. Mixxx's own faders and EQ are never
-touched, and the mapping takes both decks out of Mixxx's Main mix at startup,
-so the only thing on Main (USB 5/6) is the samplers. The mixer's controls that
+touched. The decks stay in Mixxx's Main mix, because Mixxx applies its effects
+only to channels in it, but Main itself goes to no output; the samplers reach
+USB 5/6 on Mixxx's centre crossfader bus. The MIDI bridge sets the mixer to
+send the turntables' phono signal to the computer, so the input selectors stay
+on USB. The mixer's controls that
 have no analogue job (browse, hot cues, loops, FX, the SELECT pads) are a MIDI
 controller for Mixxx, through the DJM-T1_Custom mapping. The effects are
 Mixxx's, pre-fader on each deck.
