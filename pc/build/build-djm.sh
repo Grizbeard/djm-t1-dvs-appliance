@@ -13,8 +13,10 @@
 # Raspberry Pi archive); the provisioning script installs the same one.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
-REPO=${REPO:-$PROJECTS/djm-t1-linux}
-BRANCH=${BRANCH:-kernel/duplex-streams}
+# The appliance branch: the driver and bridge, with the mapping that rides on
+# them. The submodule in external/ pins the same branch.
+REPO=${REPO:-$(source_repo "$PROJECTS/djm-t1-linux" https://github.com/Grizbeard/djm-t1-linux.git)}
+BRANCH=${BRANCH:-appliance}
 SRC=/src/djm-t1-linux
 LOG=$ROOT/build/djm-build.log
 
