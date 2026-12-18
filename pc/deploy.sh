@@ -53,6 +53,14 @@ done
 
 stamp=$(date +%Y%m%d-%H%M%S)
 remote() { "$SSH" -n "$PI" "$@"; }
+# A Windows scp.exe wants Windows paths for local files; Git Bash's /c/...
+# means nothing to it.
+local_path() {
+    case $SCP in
+    *.exe) cygpath -w "$1" ;;
+    *) echo "$1" ;;
+    esac
+}
 
 echo "==> backing up to ~/.cache/deploy-$stamp on $PI"
 remote "mkdir -p ~/.cache/deploy-$stamp &&
@@ -61,7 +69,7 @@ remote "mkdir -p ~/.cache/deploy-$stamp &&
 
 if [ -n "$DEB" ]; then
     echo "==> installing $(basename "$DEB")"
-    "$SCP" -q "$DEB" "$PI:/tmp/"
+    "$SCP" -q "$(local_path "$DEB")" "$PI:/tmp/"
     # apt rather than dpkg, so that a newer library the build was linked
     # against is fetched as well; update first, for the same reason.
     remote "sudo -n apt-get update -qq && sudo -n apt-get install -y --allow-downgrades /tmp/$(basename "$DEB") | tail -1"
@@ -78,7 +86,8 @@ fi
 
 if [ -n "$MAPPING_ON" ]; then
     echo "==> mapping: DJM-T1_Custom"
-    "$SCP" -q "$MAPPING/DJM-T1_Custom.midi.xml" "$MAPPING/DJM-T1_Custom-scripts.js" "$PI:.mixxx/controllers/"
+    "$SCP" -q "$(local_path "$MAPPING/DJM-T1_Custom.midi.xml")" \
+        "$(local_path "$MAPPING/DJM-T1_Custom-scripts.js")" "$PI:.mixxx/controllers/"
 fi
 
 echo "==> restarting Mixxx"
