@@ -44,7 +44,7 @@ The button manual is [docs/manual/DJM-T1-Mixxx-Manual.pdf](docs/manual/).
 
    ```sh
    ssh-copy-id griz@djm-t1.local
-   ssh griz@djm-t1.local 'sudo rm /etc/ssh/sshd_config.d/50-handover-password.conf && sudo systemctl reload ssh'
+   ssh griz@djm-t1.local 'sudo rm /etc/ssh/sshd_config.d/01-handover-password.conf && sudo systemctl reload ssh'
    ```
 
    Then change the password: `passwd`. `griz` has passwordless `sudo`.
