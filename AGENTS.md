@@ -59,6 +59,31 @@ each cost hours the first time.
 - A `REMOTE HOST IDENTIFICATION HAS CHANGED` error means a different SD card
   is in the Pi. Ask before replacing the known host key.
 
+## Editing Mixxx's settings on the Pi
+
+`~/.mixxx/mixxx.cfg`, `soundconfig.xml` and the library database must only be
+changed while Mixxx is not running: Mixxx rewrites its settings when it quits,
+and the kiosk restarts Mixxx at once (or powers off, if it quit by itself).
+Freeze the kiosk supervisor so it cannot start a new Mixxx, close Mixxx the
+clean way, edit, then let the supervisor carry on, which starts Mixxx again:
+
+```sh
+export XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0
+sup=$(pgrep -f '^/bin/bash /home/griz/.local/bin/mixxx-kiosk$')
+mpid=$(pgrep -x mixxx)
+kill -STOP $sup
+~/.local/bin/mixxx-kiosk restart          # closes Mixxx; it saves and exits
+while ps -o stat= -p $mpid | grep -qv Z; do sleep 1; done   # until it has
+# ... edit ~/.mixxx/mixxx.cfg ...
+kill -CONT $sup                           # Mixxx starts again
+```
+
+Put it in a script with `trap 'kill -CONT $sup' EXIT`, so that a failed edit
+cannot leave the kiosk frozen. Do not delete `mixxxdb.sqlite` to reset the
+library: with no music folder on record, Mixxx opens a folder-picker dialog at
+start that a touch panel cannot answer. Empty its tables instead, keeping
+`settings` and `directories`.
+
 ## Driving the mapping without touching the mixer
 
 The MIDI bridge feeds Mixxx through an ALSA sequencer port. `aconnect -l`

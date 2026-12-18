@@ -54,8 +54,9 @@ Serato control vinyl ("Serato CV02 Vinyl, Side A"), 33⅓, relative mode. Mixxx
 also reads Serato CD, Traktor, MixVibes and Rekordbox timecodes. The kiosk
 has no easy way into the preferences window, so change it in
 `~/.mixxx/mixxx.cfg` (`vinylcontrol_vinyl_type` and `vinylcontrol_speed_type`
-under `[Channel1]` and `[Channel2]`), with Mixxx stopped: it writes the file
-when it quits.
+under `[Channel1]` and `[Channel2]`) while Mixxx is stopped, since it writes
+the file when it quits. AGENTS.md, "Editing Mixxx's settings on the Pi", has
+the way to stop it without powering off.
 
 **Library:** `KeyNotation` is Lancelot (Camelot-style keys, patch 0019), and
 `[Library] HonorExternalMetadata` 1 (patch 0017) lets Serato and Rekordbox
