@@ -1,0 +1,1490 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Grizbeard <justin.morken@gmail.com>
+Date: Fri, 18 Dec 2026 11:00:12 -0600
+Subject: [PATCH 22/22] Add a Wi-Fi panel skin widget, <WifiSettings>, and a full
+ keyboard
+
+[AI-generated text: this description was written autonomously by an AI
+agent (Claude). Review it before relying on it or submitting it.]
+
+For a Mixxx that runs as an appliance with only a touch panel, there was
+no way to join a Wi-Fi network without a keyboard and a shell.
+<WifiSettings> shows the machine's addresses and name, lists the networks
+in range, joins one with a password typed on its own on-screen keyboard,
+and forgets a saved one on a second tap, since that can drop the
+connection someone is reaching the machine over.
+
+It drives NetworkManager through nmcli, so it needs Linux with
+NetworkManager and says so elsewhere; nothing runs while it is hidden. A
+password goes to nmcli's prompt on its standard input, never onto its
+command line. A failed join removes the profile nmcli saved for it. The
+parsing of nmcli's output is in util/nmcli, with tests.
+
+WOnScreenKeyboard (patch 0018) gains a full layout, also as
+<Layout>full</Layout>: shift and a symbols page, covering printable
+ASCII. The search layout is unchanged.
+
+Tested on Windows: new tests for nmcli's output and for every character of
+the full keyboard pass with the existing keyboard tests. On the appliance
+the panel lists the networks in range and takes a typed password; joining
+a network from it was not tested at the time of writing.
+
+[End of AI-generated text.]
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ CMakeLists.txt                       |   3 +
+ src/skin/legacy/legacyskinparser.cpp |  17 +-
+ src/skin/legacy/legacyskinparser.h   |   1 +
+ src/test/nmcli_test.cpp              |  77 ++++
+ src/test/wonscreenkeyboard_test.cpp  |  42 ++
+ src/util/nmcli.cpp                   | 132 ++++++
+ src/util/nmcli.h                     |  66 +++
+ src/widget/wonscreenkeyboard.cpp     | 135 ++++--
+ src/widget/wonscreenkeyboard.h       |  26 +-
+ src/widget/wwifisettings.cpp         | 633 +++++++++++++++++++++++++++
+ src/widget/wwifisettings.h           |  94 ++++
+ 11 files changed, 1189 insertions(+), 37 deletions(-)
+ create mode 100644 src/test/nmcli_test.cpp
+ create mode 100644 src/util/nmcli.cpp
+ create mode 100644 src/util/nmcli.h
+ create mode 100644 src/widget/wwifisettings.cpp
+ create mode 100644 src/widget/wwifisettings.h
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index b1c2b35122..bd401a1429 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1667,6 +1667,7 @@ add_library(
+   src/util/mac.cpp
+   src/util/moc_included_test.cpp
+   src/util/movinginterquartilemean.cpp
++  src/util/nmcli.cpp
+   src/util/rangelist.cpp
+   src/util/readaheadsamplebuffer.cpp
+   src/util/ringdelaybuffer.cpp
+@@ -1818,6 +1819,7 @@ add_library(
+   src/widget/wwidget.cpp
+   src/widget/wwidgetgroup.cpp
+   src/widget/wwidgetstack.cpp
++  src/widget/wwifisettings.cpp
+   src/controllers/scripting/javascriptplayerproxy.cpp
+   src/controllers/scripting/javascriptplayerproxy.h
+ )
+@@ -2998,6 +3000,7 @@ if(BUILD_TESTING)
+     src/test/uuid_test.cpp
+     src/test/wbatterytest.cpp
+     src/test/wonscreenkeyboard_test.cpp
++    src/test/nmcli_test.cpp
+     src/test/wpushbutton_test.cpp
+     src/test/wwidgetstack_test.cpp
+     src/util/moc_included_test.cpp
+diff --git a/src/skin/legacy/legacyskinparser.cpp b/src/skin/legacy/legacyskinparser.cpp
+index fbcc24c909..7aad33e70a 100644
+--- a/src/skin/legacy/legacyskinparser.cpp
++++ b/src/skin/legacy/legacyskinparser.cpp
+@@ -94,6 +94,7 @@
+ #include "widget/wwidget.h"
+ #include "widget/wwidgetgroup.h"
+ #include "widget/wwidgetstack.h"
++#include "widget/wwifisettings.h"
+ 
+ using mixxx::skin::SkinManifest;
+ 
+@@ -609,6 +610,8 @@ QList<QWidget*> LegacySkinParser::parseNode(const QDomElement& node) {
+         result = wrapWidget(parseSearchBox(node));
+     } else if (nodeName == "OnScreenKeyboard") {
+         result = wrapWidget(parseOnScreenKeyboard(node));
++    } else if (nodeName == "WifiSettings") {
++        result = wrapWidget(parseWifiSettings(node));
+     } else if (nodeName == "WidgetGroup") {
+         result = wrapWidget(parseWidgetGroup(node));
+     } else if (nodeName == "TrackWidgetGroup") {
+@@ -1579,11 +1582,23 @@ QWidget* LegacySkinParser::parseSearchBox(const QDomElement& node) {
+ }
+ 
+ QWidget* LegacySkinParser::parseOnScreenKeyboard(const QDomElement& node) {
+-    WOnScreenKeyboard* pKeyboard = new WOnScreenKeyboard(m_pParent);
++    // <Layout>full</Layout> adds shift and symbols; the default is the search
++    // layout.
++    const auto layout = m_pContext->selectString(node, QStringLiteral("Layout")) ==
++                    QStringLiteral("full")
++            ? WOnScreenKeyboard::Layout::Full
++            : WOnScreenKeyboard::Layout::Search;
++    WOnScreenKeyboard* pKeyboard = new WOnScreenKeyboard(m_pParent, layout);
+     commonWidgetSetup(node, pKeyboard);
+     return pKeyboard;
+ }
+ 
++QWidget* LegacySkinParser::parseWifiSettings(const QDomElement& node) {
++    WWifiSettings* pWifiSettings = new WWifiSettings(m_pParent);
++    commonWidgetSetup(node, pWifiSettings);
++    return pWifiSettings;
++}
++
+ QWidget* LegacySkinParser::parseCoverArt(const QDomElement& node) {
+     QString group = lookupNodeGroup(node);
+     BaseTrackPlayer* pPlayer = nullptr;
+diff --git a/src/skin/legacy/legacyskinparser.h b/src/skin/legacy/legacyskinparser.h
+index ecdb315872..75d8f07508 100644
+--- a/src/skin/legacy/legacyskinparser.h
++++ b/src/skin/legacy/legacyskinparser.h
+@@ -126,6 +126,7 @@ class LegacySkinParser : public QObject, public SkinParser {
+     QWidget* parseTableView(const QDomElement& node);
+     QWidget* parseSearchBox(const QDomElement& node);
+     QWidget* parseOnScreenKeyboard(const QDomElement& node);
++    QWidget* parseWifiSettings(const QDomElement& node);
+     QWidget* parseLibrary(const QDomElement& node);
+     QWidget* parseLibrarySidebar(const QDomElement& node);
+     QWidget* parseBattery(const QDomElement& node);
+diff --git a/src/test/nmcli_test.cpp b/src/test/nmcli_test.cpp
+new file mode 100644
+index 0000000000..1fb3ec3909
+--- /dev/null
++++ b/src/test/nmcli_test.cpp
+@@ -0,0 +1,77 @@
++#include "util/nmcli.h"
++
++#include <gtest/gtest.h>
++
++using namespace mixxx::nmcli;
++
++namespace {
++
++TEST(NmcliTest, TerseFieldsUnescape) {
++    EXPECT_EQ(QStringList({"*", "my:net", "76", "WPA2"}),
++            splitTerseLine(QStringLiteral("*:my\\:net:76:WPA2")));
++    EXPECT_EQ(QStringList({"", "back\\slash", "5", ""}),
++            splitTerseLine(QStringLiteral(":back\\\\slash:5:")));
++}
++
++TEST(NmcliTest, WifiListFoldsAccessPointsAndSorts) {
++    // As printed by: nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY device wifi list
++    const auto networks = parseWifiList(QStringLiteral(
++            " :cafe:40:\n"
++            " :home:55:WPA2\n"
++            "*:home:76:WPA2\n"
++            " :::WPA2\n" // a hidden network
++            " :office:90:WPA2 802.1X\n"
++            " :guest:20:--\n"));
++    ASSERT_EQ(4, networks.size());
++    EXPECT_EQ(QStringLiteral("home"), networks[0].ssid);
++    EXPECT_TRUE(networks[0].inUse);
++    EXPECT_EQ(76, networks[0].signal);
++    EXPECT_EQ(QStringLiteral("office"), networks[1].ssid);
++    EXPECT_TRUE(networks[1].isEnterprise());
++    EXPECT_EQ(QStringLiteral("cafe"), networks[2].ssid);
++    EXPECT_TRUE(networks[2].isOpen());
++    EXPECT_EQ(QStringLiteral("guest"), networks[3].ssid);
++    EXPECT_TRUE(networks[3].isOpen());
++}
++
++TEST(NmcliTest, DeviceShow) {
++    // As printed by: nmcli -t -f GENERAL.DEVICE,GENERAL.TYPE,GENERAL.STATE,
++    // GENERAL.CONNECTION,IP4.ADDRESS device show
++    const auto devices = parseDeviceShow(QStringLiteral(
++            "GENERAL.DEVICE:wlan0\n"
++            "GENERAL.TYPE:wifi\n"
++            "GENERAL.STATE:100 (connected)\n"
++            "GENERAL.CONNECTION:netplan-wlan0-home\n"
++            "IP4.ADDRESS[1]:192.168.1.43/24\n"
++            "\n"
++            "GENERAL.DEVICE:eth0\n"
++            "GENERAL.TYPE:ethernet\n"
++            "GENERAL.STATE:20 (unavailable)\n"
++            "GENERAL.CONNECTION:\n"
++            "\n"
++            "GENERAL.DEVICE:lo\n"
++            "GENERAL.TYPE:loopback\n"
++            "GENERAL.STATE:100 (connected (externally))\n"
++            "GENERAL.CONNECTION:lo\n"
++            "IP4.ADDRESS[1]:127.0.0.1/8\n"));
++    ASSERT_EQ(3, devices.size());
++    EXPECT_EQ(QStringLiteral("wlan0"), devices[0].name);
++    EXPECT_TRUE(devices[0].isConnected());
++    EXPECT_EQ(QStringLiteral("netplan-wlan0-home"), devices[0].connection);
++    EXPECT_EQ(QStringList({"192.168.1.43"}), devices[0].addresses);
++    EXPECT_EQ(QStringLiteral("unavailable"), devices[1].state);
++    EXPECT_TRUE(devices[1].connection.isEmpty());
++    EXPECT_TRUE(devices[1].addresses.isEmpty());
++    EXPECT_EQ(QStringLiteral("connected (externally)"), devices[2].state);
++}
++
++TEST(NmcliTest, WifiProfileNames) {
++    EXPECT_EQ(QStringList({"netplan-wlan0-home", "cafe: upstairs"}),
++            parseWifiProfileNames(QStringLiteral(
++                    "netplan-wlan0-home:802-11-wireless\n"
++                    "lo:loopback\n"
++                    "netplan-eth0:802-3-ethernet\n"
++                    "cafe\\: upstairs:802-11-wireless\n")));
++}
++
++} // namespace
+diff --git a/src/test/wonscreenkeyboard_test.cpp b/src/test/wonscreenkeyboard_test.cpp
+index d85c532c6f..bbeddaedf5 100644
+--- a/src/test/wonscreenkeyboard_test.cpp
++++ b/src/test/wonscreenkeyboard_test.cpp
+@@ -59,6 +59,48 @@ TEST_F(WOnScreenKeyboardTest, keysNeverTakeTheFocus) {
+     }
+ }
+ 
++TEST(WOnScreenKeyboardFullTest, typesAnyPrintableAscii) {
++    WOnScreenKeyboard keyboard(nullptr, WOnScreenKeyboard::Layout::Full);
++    QLineEdit lineEdit;
++    keyboard.setTarget(&lineEdit);
++    auto press = [&keyboard](const QString& label) {
++        for (QPushButton* pKey : keyboard.findChildren<QPushButton*>()) {
++            if (pKey->text() == label && pKey->isEnabled()) {
++                pKey->click();
++                return;
++            }
++        }
++        ADD_FAILURE() << "no key " << label.toStdString();
++    };
++    EXPECT_EQ(44, keyboard.findChildren<QPushButton*>().size());
++
++    press(QStringLiteral("a"));
++    press(QStringLiteral("⇧"));
++    press(QStringLiteral("B"));
++    press(QStringLiteral("C"));
++    press(QStringLiteral("⇧"));
++    press(QStringLiteral("d"));
++    press(QStringLiteral("7"));
++    press(QStringLiteral("#+="));
++    // On the symbols page shift does nothing, and the digits row is symbols.
++    for (const QString& key : {"!", "@", "\\", "\"", "~", "`", "?", "|"}) {
++        press(key);
++    }
++    press(QStringLiteral("abc"));
++    press(QStringLiteral("space"));
++    press(QStringLiteral("z"));
++    EXPECT_EQ(QStringLiteral("aBCd7!@\\\"~`?| z"), lineEdit.text());
++
++    // With its own target, done sends one Return, not the search box's two.
++    int returns = 0;
++    QObject::connect(&lineEdit, &QLineEdit::returnPressed, [&returns]() {
++        ++returns;
++    });
++    lineEdit.setFocus();
++    press(QStringLiteral("done"));
++    EXPECT_EQ(1, returns);
++}
++
+ TEST_F(WOnScreenKeyboardTest, withNothingFocusedKeysDoNothing) {
+     press(QStringLiteral("a"));
+     press(QStringLiteral("done"));
+diff --git a/src/util/nmcli.cpp b/src/util/nmcli.cpp
+new file mode 100644
+index 0000000000..16c1cdb389
+--- /dev/null
++++ b/src/util/nmcli.cpp
+@@ -0,0 +1,132 @@
++#include "util/nmcli.h"
++
++#include <algorithm>
++
++namespace mixxx {
++namespace nmcli {
++
++QStringList splitTerseLine(const QString& line) {
++    QStringList fields;
++    QString field;
++    for (int i = 0; i < line.size(); ++i) {
++        const QChar c = line.at(i);
++        if (c == QLatin1Char('\\') && i + 1 < line.size()) {
++            field.append(line.at(++i));
++        } else if (c == QLatin1Char(':')) {
++            fields.append(field);
++            field.clear();
++        } else {
++            field.append(c);
++        }
++    }
++    fields.append(field);
++    return fields;
++}
++
++QList<WifiNetwork> parseWifiList(const QString& output) {
++    QList<WifiNetwork> networks;
++    const QStringList lines = output.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
++    for (const QString& line : lines) {
++        const QStringList fields = splitTerseLine(line.trimmed());
++        if (fields.size() < 4) {
++            continue;
++        }
++        const QString ssid = fields.at(1);
++        if (ssid.isEmpty()) {
++            continue;
++        }
++        const bool inUse = fields.at(0).trimmed() == QStringLiteral("*");
++        const int signal = fields.at(2).toInt();
++        QString security = fields.at(3).trimmed();
++        if (security == QStringLiteral("--")) {
++            security.clear();
++        }
++        auto it = std::find_if(networks.begin(),
++                networks.end(),
++                [&ssid](const WifiNetwork& network) {
++                    return network.ssid == ssid;
++                });
++        if (it == networks.end()) {
++            networks.append(WifiNetwork{ssid, signal, security, inUse});
++            continue;
++        }
++        it->inUse = it->inUse || inUse;
++        if (signal > it->signal) {
++            it->signal = signal;
++            it->security = security;
++        }
++    }
++    std::stable_sort(networks.begin(),
++            networks.end(),
++            [](const WifiNetwork& a, const WifiNetwork& b) {
++                if (a.inUse != b.inUse) {
++                    return a.inUse;
++                }
++                return a.signal > b.signal;
++            });
++    return networks;
++}
++
++QList<Device> parseDeviceShow(const QString& output) {
++    QList<Device> devices;
++    Device device;
++    auto finish = [&devices, &device]() {
++        if (!device.name.isEmpty()) {
++            devices.append(device);
++        }
++        device = Device();
++    };
++    const QStringList lines = output.split(QLatin1Char('\n'));
++    for (const QString& rawLine : lines) {
++        const QString line = rawLine.trimmed();
++        if (line.isEmpty()) {
++            finish();
++            continue;
++        }
++        // These values are not escaped: only the first ':' separates.
++        const int colon = line.indexOf(QLatin1Char(':'));
++        if (colon < 0) {
++            continue;
++        }
++        const QString key = line.left(colon);
++        const QString value = line.mid(colon + 1);
++        if (key == QStringLiteral("GENERAL.DEVICE")) {
++            // Each device starts with its name, even without a blank line.
++            finish();
++            device.name = value;
++        } else if (key == QStringLiteral("GENERAL.TYPE")) {
++            device.type = value;
++        } else if (key == QStringLiteral("GENERAL.STATE")) {
++            // "100 (connected)"
++            const int open = value.indexOf(QLatin1Char('('));
++            const int close = value.lastIndexOf(QLatin1Char(')'));
++            device.state = open >= 0 && close > open
++                    ? value.mid(open + 1, close - open - 1)
++                    : value;
++        } else if (key == QStringLiteral("GENERAL.CONNECTION")) {
++            device.connection = value == QStringLiteral("--") ? QString() : value;
++        } else if (key.startsWith(QStringLiteral("IP4.ADDRESS"))) {
++            const QString address = value.section(QLatin1Char('/'), 0, 0);
++            if (!address.isEmpty()) {
++                device.addresses.append(address);
++            }
++        }
++    }
++    finish();
++    return devices;
++}
++
++QStringList parseWifiProfileNames(const QString& output) {
++    QStringList names;
++    const QStringList lines = output.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
++    for (const QString& line : lines) {
++        const QStringList fields = splitTerseLine(line.trimmed());
++        if (fields.size() >= 2 && fields.at(1) == QStringLiteral("802-11-wireless")) {
++            names.append(fields.at(0));
++        }
++    }
++    return names;
++}
++
++} // namespace nmcli
++} // namespace mixxx
+diff --git a/src/util/nmcli.h b/src/util/nmcli.h
+new file mode 100644
+index 0000000000..ba867257ae
+--- /dev/null
++++ b/src/util/nmcli.h
+@@ -0,0 +1,66 @@
++#pragma once
++
++#include <QList>
++#include <QString>
++#include <QStringList>
++
++/// Reading the output of NetworkManager's command line tool, nmcli, in its
++/// terse (-t) form. WWifiSettings runs nmcli; this only parses what it prints,
++/// so that the parsing can be tested without NetworkManager.
++namespace mixxx {
++namespace nmcli {
++
++/// One network from `nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY device wifi
++/// list`, with every access point of the same name folded into one entry.
++struct WifiNetwork {
++    QString ssid;
++    /// 0..100, the strongest access point's.
++    int signal = 0;
++    /// As nmcli prints it, e.g. "WPA2", "WPA1 WPA2", "WPA3", "WPA2 802.1X";
++    /// empty for an open network.
++    QString security;
++    bool inUse = false;
++
++    bool isOpen() const {
++        return security.isEmpty();
++    }
++    /// 802.1X (WPA Enterprise) needs a user name as well as a password.
++    bool isEnterprise() const {
++        return security.contains(QStringLiteral("802.1X"));
++    }
++};
++
++/// One device from `nmcli -t -f GENERAL.DEVICE,GENERAL.TYPE,GENERAL.STATE,
++/// GENERAL.CONNECTION,IP4.ADDRESS device show`.
++struct Device {
++    QString name;
++    /// e.g. "wifi", "ethernet", "loopback".
++    QString type;
++    /// e.g. "connected", "disconnected", "unavailable", "connecting
++    /// (getting IP configuration)"; the number nmcli puts in front is dropped.
++    QString state;
++    /// The active connection's (profile's) name, if any.
++    QString connection;
++    /// Addresses without their prefix length, e.g. "192.168.1.43".
++    QStringList addresses;
++
++    bool isConnected() const {
++        return state == QStringLiteral("connected");
++    }
++};
++
++/// Splits one line of terse output into its fields: they are separated by
++/// ':', and a ':' or '\' inside a field is escaped with a '\'.
++QStringList splitTerseLine(const QString& line);
++
++/// Networks with a name (hidden ones are left out), the one in use first,
++/// then by signal, strongest first.
++QList<WifiNetwork> parseWifiList(const QString& output);
++
++QList<Device> parseDeviceShow(const QString& output);
++
++/// The names of the Wi-Fi profiles in `nmcli -t -f NAME,TYPE connection show`.
++QStringList parseWifiProfileNames(const QString& output);
++
++} // namespace nmcli
++} // namespace mixxx
+diff --git a/src/widget/wonscreenkeyboard.cpp b/src/widget/wonscreenkeyboard.cpp
+index b9358bc432..16510063f9 100644
+--- a/src/widget/wonscreenkeyboard.cpp
++++ b/src/widget/wonscreenkeyboard.cpp
+@@ -7,6 +7,7 @@
+ #include <QKeyEvent>
+ #include <QLineEdit>
+ #include <QPushButton>
++#include <utility>
+ 
+ #include "moc_wonscreenkeyboard.cpp"
+ 
+@@ -15,37 +16,47 @@ namespace {
+ constexpr int kColumns = 10;
+ 
+ // Search text is matched without regard to case, so there is no shift.
+-const QString kRows[] = {
++const QString kSearchRows[] = {
+         QStringLiteral("1234567890"),
+         QStringLiteral("qwertyuiop"),
+         QStringLiteral("asdfghjkl"),
+         QStringLiteral("zxcvbnm-.'"),
+ };
+ 
++// The full layout: the letters page, and under each key what it types on the
++// symbols page. Between them they cover printable ASCII. The fourth row starts
++// with shift, so its characters start in the second column.
++const QString kFullRows[] = {
++        QStringLiteral("1234567890"),
++        QStringLiteral("qwertyuiop"),
++        QStringLiteral("asdfghjkl"),
++        QStringLiteral("zxcvbnm-."),
++};
++const QString kFullSymbolRows[] = {
++        QStringLiteral("!@#$%^&*()"),
++        QStringLiteral("-_=+[]{}\\|"),
++        QStringLiteral(";:'\",.<>/"),
++        QStringLiteral("?`~"),
++};
++
+ int keyForCharacter(QChar c) {
+     if (c >= QLatin1Char('a') && c <= QLatin1Char('z')) {
+         return Qt::Key_A + (c.unicode() - 'a');
+     }
+-    if (c >= QLatin1Char('0') && c <= QLatin1Char('9')) {
+-        return Qt::Key_0 + (c.unicode() - '0');
+-    }
+-    switch (c.unicode()) {
+-    case '-':
+-        return Qt::Key_Minus;
+-    case '.':
+-        return Qt::Key_Period;
+-    case '\'':
+-        return Qt::Key_Apostrophe;
+-    default:
+-        return Qt::Key_unknown;
++    // Qt's key codes for the rest of printable ASCII are the characters'
++    // own codes.
++    if (c.unicode() >= 0x20 && c.unicode() <= 0x7e) {
++        return c.unicode();
+     }
++    return Qt::Key_unknown;
+ }
+ 
+ } // namespace
+ 
+-WOnScreenKeyboard::WOnScreenKeyboard(QWidget* pParent)
++WOnScreenKeyboard::WOnScreenKeyboard(QWidget* pParent, Layout layout)
+         : QWidget(pParent),
+-          WBaseWidget(this) {
++          WBaseWidget(this),
++          m_layout(layout) {
+     // Tapping the keyboard itself must leave the focus where it is.
+     setFocusPolicy(Qt::NoFocus);
+     auto* pLayout = new QGridLayout(this);
+@@ -55,16 +66,19 @@ WOnScreenKeyboard::WOnScreenKeyboard(QWidget* pParent)
+         pLayout->setColumnStretch(column, 1);
+     }
+ 
++    const bool full = m_layout == Layout::Full;
++    const QString* rows = full ? kFullRows : kSearchRows;
+     int row = 0;
+-    for (const QString& characters : kRows) {
+-        for (int column = 0; column < characters.size(); ++column) {
+-            const QChar c = characters.at(column);
+-            QPushButton* pKey = addKey(QString(c), QStringLiteral("KeyboardKey"), row, column);
+-            connect(pKey, &QPushButton::clicked, this, [this, c]() {
+-                sendKey(keyForCharacter(c), QString(c));
+-            });
++    for (; row < 4; ++row) {
++        const QString& characters = rows[row];
++        const QString symbols = full ? kFullSymbolRows[row] : QString();
++        const int firstColumn = full && row == 3 ? 1 : 0;
++        for (int i = 0; i < characters.size(); ++i) {
++            addCharacterKey(characters.at(i),
++                    i < symbols.size() ? symbols.at(i) : QChar(),
++                    row,
++                    firstColumn + i);
+         }
+-        ++row;
+     }
+ 
+     // Backspace ends the row with nine letters, where a keyboard has it.
+@@ -77,20 +91,37 @@ WOnScreenKeyboard::WOnScreenKeyboard(QWidget* pParent)
+         sendKey(Qt::Key_Backspace, QString());
+     });
+ 
+-    connect(addKey(QStringLiteral("clear"), QStringLiteral("KeyboardAction"), row, 0, 2),
+-            &QPushButton::clicked,
+-            this,
+-            &WOnScreenKeyboard::clearText);
+-    connect(addKey(QStringLiteral("space"), QStringLiteral("KeyboardSpace"), row, 2, 6),
+-            &QPushButton::clicked,
+-            this,
+-            [this]() {
+-                sendKey(Qt::Key_Space, QStringLiteral(" "));
+-            });
++    auto connectSpace = [this](QPushButton* pSpace) {
++        connect(pSpace, &QPushButton::clicked, this, [this]() {
++            sendKey(Qt::Key_Space, QStringLiteral(" "));
++        });
++    };
++    if (full) {
++        // Shift stays on until it is tapped again, which suits a password
++        // with several capitals better than a shift that lets go.
++        m_pShift = addKey(QStringLiteral("⇧"), QStringLiteral("KeyboardAction"), 3, 0);
++        m_pShift->setCheckable(true);
++        connect(m_pShift, &QPushButton::toggled, this, &WOnScreenKeyboard::updateLabels);
++        m_pSymbols = addKey(QStringLiteral("#+="), QStringLiteral("KeyboardAction"), row, 0, 2);
++        m_pSymbols->setCheckable(true);
++        connect(m_pSymbols, &QPushButton::toggled, this, &WOnScreenKeyboard::updateLabels);
++        connect(addKey(QStringLiteral("clear"), QStringLiteral("KeyboardAction"), row, 2, 2),
++                &QPushButton::clicked,
++                this,
++                &WOnScreenKeyboard::clearText);
++        connectSpace(addKey(QStringLiteral("space"), QStringLiteral("KeyboardSpace"), row, 4, 4));
++    } else {
++        connect(addKey(QStringLiteral("clear"), QStringLiteral("KeyboardAction"), row, 0, 2),
++                &QPushButton::clicked,
++                this,
++                &WOnScreenKeyboard::clearText);
++        connectSpace(addKey(QStringLiteral("space"), QStringLiteral("KeyboardSpace"), row, 2, 6));
++    }
+     connect(addKey(QStringLiteral("done"), QStringLiteral("KeyboardAction"), row, 8, 2),
+             &QPushButton::clicked,
+             this,
+             &WOnScreenKeyboard::done);
++    updateLabels();
+ }
+ 
+ QPushButton* WOnScreenKeyboard::addKey(const QString& label,
+@@ -106,6 +137,39 @@ QPushButton* WOnScreenKeyboard::addKey(const QString& label,
+     return pKey;
+ }
+ 
++void WOnScreenKeyboard::addCharacterKey(QChar character, QChar symbol, int row, int column) {
++    QPushButton* pKey = addKey(QString(character), QStringLiteral("KeyboardKey"), row, column);
++    m_characterKeys.append(CharacterKey{pKey, character, symbol});
++    // A key types what it shows, so shift and the symbols page only have to
++    // change the labels.
++    connect(pKey, &QPushButton::clicked, this, [this, pKey]() {
++        const QString text = pKey->text();
++        if (text.size() == 1) {
++            sendKey(keyForCharacter(text.at(0).toLower()), text);
++        }
++    });
++}
++
++void WOnScreenKeyboard::updateLabels() {
++    const bool symbols = m_pSymbols && m_pSymbols->isChecked();
++    const bool shift = m_pShift && m_pShift->isChecked();
++    for (const CharacterKey& key : std::as_const(m_characterKeys)) {
++        if (symbols) {
++            key.pButton->setText(key.symbol.isNull() ? QString() : QString(key.symbol));
++            key.pButton->setEnabled(!key.symbol.isNull());
++        } else {
++            key.pButton->setText(QString(shift ? key.character.toUpper() : key.character));
++            key.pButton->setEnabled(true);
++        }
++    }
++    if (m_pShift) {
++        m_pShift->setEnabled(!symbols);
++    }
++    if (m_pSymbols) {
++        m_pSymbols->setText(symbols ? QStringLiteral("abc") : QStringLiteral("#+="));
++    }
++}
++
+ QWidget* WOnScreenKeyboard::target() const {
+     if (m_pTarget) {
+         return m_pTarget;
+@@ -145,9 +209,10 @@ void WOnScreenKeyboard::done() {
+     // Return runs the search and moves on to the results. The search box only
+     // moves on once its search has gone out, so a second Return follows when
+     // the first one only ran it; Escape would move on without saving the
+-    // search to its history.
++    // search to its history. A keyboard given its own target sends one
++    // Return: that target is not the search box.
+     sendKey(Qt::Key_Return, QStringLiteral("\r"));
+-    if (target() == pTarget && pTarget->hasFocus()) {
++    if (!m_pTarget && target() == pTarget && pTarget->hasFocus()) {
+         sendKey(Qt::Key_Return, QStringLiteral("\r"));
+     }
+ }
+diff --git a/src/widget/wonscreenkeyboard.h b/src/widget/wonscreenkeyboard.h
+index 373050495b..8d269dd2ff 100644
+--- a/src/widget/wonscreenkeyboard.h
++++ b/src/widget/wonscreenkeyboard.h
+@@ -1,5 +1,6 @@
+ #pragma once
+ 
++#include <QList>
+ #include <QPointer>
+ #include <QString>
+ #include <QWidget>
+@@ -17,7 +18,16 @@ class QPushButton;
+ class WOnScreenKeyboard : public QWidget, public WBaseWidget {
+     Q_OBJECT
+   public:
+-    explicit WOnScreenKeyboard(QWidget* pParent = nullptr);
++    enum class Layout {
++        /// Lower case letters, digits and - . ' : enough for a search, which
++        /// ignores case.
++        Search,
++        /// Adds shift and a page of symbols, so that any printable ASCII text
++        /// can be typed, e.g. a Wi-Fi password.
++        Full,
++    };
++
++    explicit WOnScreenKeyboard(QWidget* pParent = nullptr, Layout layout = Layout::Search);
+ 
+     /// Type into pTarget rather than into the focused widget.
+     void setTarget(QWidget* pTarget) {
+@@ -28,15 +38,29 @@ class WOnScreenKeyboard : public QWidget, public WBaseWidget {
+     bool event(QEvent* pEvent) override;
+ 
+   private:
++    /// A key that types a character: one on the letters page (whose case
++    /// shift changes), and on the symbols page another one, or none.
++    struct CharacterKey {
++        QPushButton* pButton;
++        QChar character;
++        QChar symbol;
++    };
++
+     QPushButton* addKey(const QString& label,
+             const QString& objectName,
+             int row,
+             int column,
+             int columnSpan = 1);
++    void addCharacterKey(QChar character, QChar symbol, int row, int column);
+     QWidget* target() const;
+     void sendKey(int key, const QString& text);
+     void clearText();
+     void done();
++    void updateLabels();
+ 
++    const Layout m_layout;
++    QList<CharacterKey> m_characterKeys;
++    QPushButton* m_pShift = nullptr;
++    QPushButton* m_pSymbols = nullptr;
+     QPointer<QWidget> m_pTarget;
+ };
+diff --git a/src/widget/wwifisettings.cpp b/src/widget/wwifisettings.cpp
+new file mode 100644
+index 0000000000..c2ccaf36ea
+--- /dev/null
++++ b/src/widget/wwifisettings.cpp
+@@ -0,0 +1,633 @@
++#include "widget/wwifisettings.h"
++
++#include <QEvent>
++#include <QHBoxLayout>
++#include <QLabel>
++#include <QLineEdit>
++#include <QListWidget>
++#include <QProcess>
++#include <QProcessEnvironment>
++#include <QPushButton>
++#include <QScroller>
++#include <QSysInfo>
++#include <QTimer>
++#include <QVBoxLayout>
++#include <memory>
++#include <utility>
++
++#include "moc_wwifisettings.cpp"
++#include "widget/wonscreenkeyboard.h"
++
++namespace {
++
++// nmcli's own wait for a connection, and a little longer before giving up on
++// nmcli itself.
++constexpr int kConnectWaitSeconds = 30;
++constexpr int kProcessTimeoutMs = 45000;
++constexpr int kStatusIntervalMs = 5000;
++constexpr int kForgetConfirmMs = 4000;
++constexpr int kSsidColumnWidth = 28;
++
++const QString kForget = QStringLiteral("forget");
++const QString kForgetConfirm = QStringLiteral("sure?");
++
++QString signalBars(int signal) {
++    const int bars = signal >= 75 ? 4 : signal >= 50 ? 3
++            : signal >= 25                           ? 2
++                                                     : 1;
++    return QStringLiteral("▂▄▆█").left(bars) + QString(4 - bars, QLatin1Char(' '));
++}
++
++QString securityLabel(const mixxx::nmcli::WifiNetwork& network) {
++    if (network.isOpen()) {
++        return QStringLiteral("open");
++    }
++    // "WPA1 WPA2" -> "wpa2", "WPA2 802.1X" -> "802.1x"
++    return network.security.section(QLatin1Char(' '), -1).toLower();
++}
++
++/// The last line nmcli printed, without its "Error: ".
++QString lastLine(const QString& text) {
++    const QStringList lines = text.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
++    QString line = lines.isEmpty() ? QString() : lines.last().trimmed();
++    if (line.startsWith(QStringLiteral("Error: "))) {
++        line = line.mid(7);
++    }
++    return line;
++}
++
++QString failureMessage(const QString& ssid, int exitCode, const QString& err) {
++    if (exitCode == -1) {
++        return QStringLiteral("nmcli could not be started");
++    }
++    if (exitCode == -2) {
++        return QStringLiteral("gave up on %1 after %2 s").arg(ssid).arg(kProcessTimeoutMs / 1000);
++    }
++    const QString line = lastLine(err);
++    if (line.contains(QStringLiteral("Secrets were required")) ||
++            line.contains(QStringLiteral("psk")) ||
++            line.contains(QStringLiteral("password"), Qt::CaseInsensitive)) {
++        return QStringLiteral("could not join %1: wrong password?").arg(ssid);
++    }
++    if (line.contains(QStringLiteral("No network with SSID"))) {
++        return QStringLiteral("%1 is out of range").arg(ssid);
++    }
++    if (line.contains(QStringLiteral("Not authorized"), Qt::CaseInsensitive) ||
++            line.contains(QStringLiteral("Insufficient privileges"),
++                    Qt::CaseInsensitive)) {
++        return QStringLiteral(
++                "not allowed to change the network: this user needs to be in "
++                "the netdev group");
++    }
++    return QStringLiteral("could not join %1: %2").arg(ssid, line);
++}
++
++} // namespace
++
++WWifiSettings::WWifiSettings(QWidget* pParent)
++        : QWidget(pParent),
++          WBaseWidget(this),
++          m_pStatus(new QLabel(this)),
++          m_pList(new QListWidget(this)),
++          m_pScan(new QPushButton(QStringLiteral("scan"), this)),
++          m_pConnect(new QPushButton(QStringLiteral("connect"), this)),
++          m_pForget(new QPushButton(kForget, this)),
++          m_pPrompt(new QLabel(this)),
++          m_pPassword(new QLineEdit(this)),
++          m_pShowPassword(new QPushButton(QStringLiteral("show"), this)),
++          m_pKeyboard(new WOnScreenKeyboard(this, WOnScreenKeyboard::Layout::Full)),
++          m_pMessage(new QLabel(this)),
++          m_pStatusTimer(new QTimer(this)),
++          m_pForgetTimer(new QTimer(this)) {
++    m_pStatus->setObjectName(QStringLiteral("WifiStatus"));
++    m_pList->setObjectName(QStringLiteral("WifiNetworks"));
++    m_pScan->setObjectName(QStringLiteral("WifiScan"));
++    m_pConnect->setObjectName(QStringLiteral("WifiConnect"));
++    m_pForget->setObjectName(QStringLiteral("WifiForget"));
++    m_pPrompt->setObjectName(QStringLiteral("WifiPrompt"));
++    m_pPassword->setObjectName(QStringLiteral("WifiPassword"));
++    m_pShowPassword->setObjectName(QStringLiteral("WifiShowPassword"));
++    m_pKeyboard->setObjectName(QStringLiteral("WifiKeyboard"));
++    m_pMessage->setObjectName(QStringLiteral("WifiMessage"));
++
++    // Touch only: nothing here should take the focus away from the password,
++    // which the keyboard types into.
++    for (QPushButton* pButton : {m_pScan, m_pConnect, m_pForget, m_pShowPassword}) {
++        pButton->setFocusPolicy(Qt::NoFocus);
++    }
++    m_pList->setFocusPolicy(Qt::NoFocus);
++    m_pList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
++    m_pList->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
++    QScroller::grabGesture(m_pList->viewport(), QScroller::LeftMouseButtonGesture);
++    m_pPassword->setEchoMode(QLineEdit::Password);
++    m_pShowPassword->setCheckable(true);
++    m_pKeyboard->setTarget(m_pPassword);
++    m_pMessage->setWordWrap(true);
++
++    auto* pButtons = new QHBoxLayout();
++    pButtons->setContentsMargins(0, 0, 0, 0);
++    pButtons->addWidget(m_pScan);
++    pButtons->addWidget(m_pConnect);
++    pButtons->addWidget(m_pForget);
++
++    auto* pNetworks = new QVBoxLayout();
++    pNetworks->setContentsMargins(0, 0, 0, 0);
++    pNetworks->addWidget(m_pStatus);
++    pNetworks->addWidget(m_pList, 1);
++    pNetworks->addLayout(pButtons);
++
++    auto* pPasswordRow = new QHBoxLayout();
++    pPasswordRow->setContentsMargins(0, 0, 0, 0);
++    pPasswordRow->addWidget(m_pPassword, 1);
++    pPasswordRow->addWidget(m_pShowPassword);
++
++    auto* pJoinWidget = new QWidget(this);
++    pJoinWidget->setObjectName(QStringLiteral("WifiJoin"));
++    auto* pJoin = new QVBoxLayout(pJoinWidget);
++    pJoin->setContentsMargins(0, 0, 0, 0);
++    pJoin->addWidget(m_pPrompt);
++    pJoin->addLayout(pPasswordRow);
++    pJoin->addWidget(m_pKeyboard, 1);
++    pJoin->addWidget(m_pMessage);
++
++    auto* pLayout = new QHBoxLayout(this);
++    pLayout->setContentsMargins(0, 0, 0, 0);
++    pLayout->addLayout(pNetworks, 1);
++    pLayout->addWidget(pJoinWidget);
++
++    connect(m_pScan, &QPushButton::clicked, this, [this]() {
++        refresh(true);
++    });
++    connect(m_pConnect, &QPushButton::clicked, this, &WWifiSettings::connectSelected);
++    connect(m_pPassword, &QLineEdit::returnPressed, this, &WWifiSettings::connectSelected);
++    connect(m_pForget, &QPushButton::clicked, this, &WWifiSettings::forgetSelected);
++    connect(m_pShowPassword, &QPushButton::toggled, this, [this](bool show) {
++        m_pPassword->setEchoMode(show ? QLineEdit::Normal : QLineEdit::Password);
++    });
++    connect(m_pList, &QListWidget::currentItemChanged, this, [this]() {
++        const QListWidgetItem* pItem = m_pList->currentItem();
++        const QString ssid = pItem ? pItem->data(Qt::UserRole).toString() : QString();
++        if (ssid != m_selectedSsid) {
++            m_selectedSsid = ssid;
++            m_pPassword->clear();
++            m_pShowPassword->setChecked(false);
++            m_pMessage->clear();
++        }
++        selectNetwork();
++    });
++
++    m_pStatusTimer->setInterval(kStatusIntervalMs);
++    connect(m_pStatusTimer, &QTimer::timeout, this, [this]() {
++        if (!m_busy && m_available) {
++            refreshStatus({});
++        }
++    });
++    m_pForgetTimer->setSingleShot(true);
++    m_pForgetTimer->setInterval(kForgetConfirmMs);
++    connect(m_pForgetTimer, &QTimer::timeout, this, [this]() {
++        m_pForget->setText(kForget);
++    });
++
++    m_pStatus->setText(QStringLiteral("looking at the network…"));
++    selectNetwork();
++}
++
++void WWifiSettings::runNmcli(const QStringList& args, const QByteArray& input, Done done) {
++    auto* pProcess = new QProcess(this);
++    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
++    // Untranslated messages, which failureMessage() recognises.
++    environment.insert(QStringLiteral("LC_ALL"), QStringLiteral("C"));
++    pProcess->setProcessEnvironment(environment);
++
++    auto finished = std::make_shared<bool>(false);
++    auto finish = [pProcess, done = std::move(done), finished](
++                          int exitCode, const QString& error) {
++        if (*finished) {
++            return;
++        }
++        *finished = true;
++        const QString out = QString::fromUtf8(pProcess->readAllStandardOutput());
++        const QString err = error.isNull()
++                ? QString::fromUtf8(pProcess->readAllStandardError())
++                : error;
++        pProcess->deleteLater();
++        done(exitCode, out, err);
++    };
++    connect(pProcess,
++            &QProcess::finished,
++            this,
++            [finish](int exitCode, QProcess::ExitStatus exitStatus) {
++                finish(exitStatus == QProcess::NormalExit ? exitCode : -2, QString());
++            });
++    connect(pProcess,
++            &QProcess::errorOccurred,
++            this,
++            [finish](QProcess::ProcessError error) {
++                if (error == QProcess::FailedToStart) {
++                    finish(-1, QStringLiteral("nmcli could not be started"));
++                }
++            });
++    QTimer::singleShot(kProcessTimeoutMs, pProcess, [pProcess]() {
++        pProcess->kill();
++    });
++    pProcess->start(QStringLiteral("nmcli"), args);
++    // A password goes to nmcli's prompt (--ask), never onto its command line,
++    // where any process could read it.
++    if (!input.isEmpty()) {
++        pProcess->write(input);
++    }
++    pProcess->closeWriteChannel();
++}
++
++void WWifiSettings::refresh(bool rescan) {
++    if (m_busy || !m_available) {
++        return;
++    }
++    setBusy(true, rescan ? QStringLiteral("scanning…") : QString());
++    refreshStatus([this, rescan]() {
++        listNetworks(rescan ? QStringLiteral("yes") : QStringLiteral("auto"),
++                [this, rescan](const QList<mixxx::nmcli::WifiNetwork>& networks) {
++                    loadSavedProfiles([this, networks, rescan](
++                                              const SavedProfiles& profiles) {
++                        m_networks.clear();
++                        for (const auto& network : networks) {
++                            Network entry;
++                            static_cast<mixxx::nmcli::WifiNetwork&>(entry) = network;
++                            entry.profile = profiles.value(network.ssid);
++                            m_networks.append(entry);
++                        }
++                        updateStatusText();
++                        showNetworks();
++                        setBusy(false);
++                        if (rescan) {
++                            showMessage(m_networks.isEmpty()
++                                            ? QStringLiteral("no networks in range")
++                                            : QString());
++                        }
++                    });
++                });
++    });
++}
++
++void WWifiSettings::refreshStatus(std::function<void()> then) {
++    runNmcli({QStringLiteral("-t"),
++                     QStringLiteral("-f"),
++                     QStringLiteral("GENERAL.DEVICE,GENERAL.TYPE,GENERAL.STATE,"
++                                    "GENERAL.CONNECTION,IP4.ADDRESS"),
++                     QStringLiteral("device"),
++                     QStringLiteral("show")},
++            {},
++            [this, then = std::move(then)](int exitCode, const QString& out, const QString&) {
++                if (exitCode == -1) {
++                    m_available = false;
++                    m_busy = false;
++                    m_pStatusTimer->stop();
++                    m_pStatus->setText(QStringLiteral(
++                            "wi-fi settings need NetworkManager's nmcli, which "
++                            "this system does not have"));
++                    selectNetwork();
++                    return;
++                }
++                m_devices = mixxx::nmcli::parseDeviceShow(out);
++                updateStatusText();
++                if (then) {
++                    then();
++                }
++            });
++}
++
++void WWifiSettings::listNetworks(const QString& rescan,
++        std::function<void(const QList<mixxx::nmcli::WifiNetwork>&)> then) {
++    runNmcli({QStringLiteral("-t"),
++                     QStringLiteral("-f"),
++                     QStringLiteral("IN-USE,SSID,SIGNAL,SECURITY"),
++                     QStringLiteral("device"),
++                     QStringLiteral("wifi"),
++                     QStringLiteral("list"),
++                     QStringLiteral("--rescan"),
++                     rescan},
++            {},
++            [this, rescan, then = std::move(then)](
++                    int exitCode, const QString& out, const QString&) {
++                // NetworkManager turns down a scan right after another one;
++                // what it already knows is then the best there is.
++                if (exitCode != 0 && rescan != QStringLiteral("no")) {
++                    listNetworks(QStringLiteral("no"), then);
++                    return;
++                }
++                then(mixxx::nmcli::parseWifiList(out));
++            });
++}
++
++void WWifiSettings::loadSavedProfiles(std::function<void(const SavedProfiles&)> then) {
++    runNmcli({QStringLiteral("-t"),
++                     QStringLiteral("-f"),
++                     QStringLiteral("NAME,TYPE"),
++                     QStringLiteral("connection"),
++                     QStringLiteral("show")},
++            {},
++            [this, then = std::move(then)](int, const QString& out, const QString&) {
++                m_profileNames = mixxx::nmcli::parseWifiProfileNames(out);
++                loadProfileSsids(m_profileNames, {}, then);
++            });
++}
++
++void WWifiSettings::loadProfileSsids(QStringList names,
++        SavedProfiles profiles,
++        std::function<void(const SavedProfiles&)> then) {
++    // A profile's name need not be its network's: Raspberry Pi Imager's is
++    // e.g. "netplan-wlan0-<ssid>". So each one is asked for its SSID.
++    if (names.isEmpty()) {
++        then(profiles);
++        return;
++    }
++    const QString name = names.takeFirst();
++    runNmcli({QStringLiteral("-t"),
++                     QStringLiteral("-g"),
++                     QStringLiteral("802-11-wireless.ssid"),
++                     QStringLiteral("connection"),
++                     QStringLiteral("show"),
++                     QStringLiteral("id"),
++                     name},
++            {},
++            [this, name, names, profiles, then](
++                    int exitCode, const QString& out, const QString&) mutable {
++                const QString ssid = out.trimmed();
++                if (exitCode == 0 && !ssid.isEmpty() && !profiles.contains(ssid)) {
++                    profiles.insert(ssid, name);
++                }
++                loadProfileSsids(names, profiles, then);
++            });
++}
++
++void WWifiSettings::updateStatusText() {
++    QStringList parts;
++    for (const auto& device : std::as_const(m_devices)) {
++        if (device.type != QStringLiteral("wifi") &&
++                device.type != QStringLiteral("ethernet")) {
++            continue;
++        }
++        const bool wifi = device.type == QStringLiteral("wifi");
++        QString text = wifi ? QStringLiteral("wi-fi  ") : QStringLiteral("wired  ");
++        if (device.isConnected()) {
++            QString name = device.connection;
++            if (wifi) {
++                for (const auto& network : std::as_const(m_networks)) {
++                    if (network.inUse) {
++                        name = network.ssid;
++                        break;
++                    }
++                }
++                text += name + QStringLiteral("  ");
++            }
++            text += device.addresses.join(QStringLiteral(" "));
++        } else {
++            text += device.state.isEmpty() ? QStringLiteral("off") : device.state;
++        }
++        parts.append(text);
++    }
++    parts.append(QStringLiteral("name  ") + QSysInfo::machineHostName());
++    m_pStatus->setText(parts.join(QStringLiteral("   ·   ")));
++}
++
++void WWifiSettings::showNetworks() {
++    const QString selected = m_selectedSsid;
++    {
++        const QSignalBlocker blocker(m_pList);
++        m_pList->clear();
++        for (const auto& network : std::as_const(m_networks)) {
++            QString ssid = network.ssid;
++            if (ssid.size() > kSsidColumnWidth) {
++                ssid = ssid.left(kSsidColumnWidth - 1) + QStringLiteral("…");
++            }
++            const QString state = network.inUse
++                    ? QStringLiteral("connected")
++                    : (network.profile.isEmpty() ? QString() : QStringLiteral("saved"));
++            auto* pItem = new QListWidgetItem(
++                    QStringLiteral("%1  %2  %3  %4")
++                            .arg(signalBars(network.signal),
++                                    ssid.leftJustified(kSsidColumnWidth),
++                                    securityLabel(network).leftJustified(6),
++                                    state),
++                    m_pList);
++            pItem->setData(Qt::UserRole, network.ssid);
++            if (network.ssid == selected) {
++                m_pList->setCurrentItem(pItem);
++            }
++        }
++    }
++    if (!m_pList->currentItem()) {
++        m_selectedSsid.clear();
++    }
++    selectNetwork();
++}
++
++const WWifiSettings::Network* WWifiSettings::selectedNetwork() const {
++    if (m_selectedSsid.isEmpty()) {
++        return nullptr;
++    }
++    for (const auto& network : m_networks) {
++        if (network.ssid == m_selectedSsid) {
++            return &network;
++        }
++    }
++    return nullptr;
++}
++
++void WWifiSettings::selectNetwork() {
++    const Network* pNetwork = selectedNetwork();
++    const bool idle = !m_busy && m_available;
++    bool needsPassword = false;
++    bool canConnect = false;
++    if (!m_available) {
++        m_pPrompt->clear();
++    } else if (!pNetwork) {
++        m_pPrompt->setText(QStringLiteral("tap a network to join it"));
++    } else if (pNetwork->inUse) {
++        m_pPrompt->setText(QStringLiteral("connected to %1").arg(pNetwork->ssid));
++    } else if (pNetwork->isEnterprise() && pNetwork->profile.isEmpty()) {
++        m_pPrompt->setText(QStringLiteral(
++                "%1 needs a user name as well: not supported here")
++                        .arg(pNetwork->ssid));
++    } else if (!pNetwork->profile.isEmpty()) {
++        m_pPrompt->setText(QStringLiteral("%1 is saved: tap connect").arg(pNetwork->ssid));
++        canConnect = true;
++    } else if (pNetwork->isOpen()) {
++        m_pPrompt->setText(QStringLiteral("%1 is open: tap connect").arg(pNetwork->ssid));
++        canConnect = true;
++    } else {
++        m_pPrompt->setText(QStringLiteral("password for %1").arg(pNetwork->ssid));
++        needsPassword = true;
++        canConnect = true;
++    }
++    m_pList->setEnabled(idle);
++    m_pScan->setEnabled(idle);
++    m_pConnect->setEnabled(idle && canConnect);
++    m_pForget->setEnabled(idle && pNetwork && !pNetwork->profile.isEmpty());
++    m_pPassword->setEnabled(idle && needsPassword);
++    m_pShowPassword->setEnabled(idle && needsPassword);
++    m_pKeyboard->setEnabled(idle && needsPassword);
++}
++
++void WWifiSettings::connectSelected() {
++    const Network* pNetwork = selectedNetwork();
++    if (m_busy || !pNetwork || !m_pConnect->isEnabled()) {
++        return;
++    }
++    const QString ssid = pNetwork->ssid;
++    auto finished = [this, ssid](int exitCode, const QString& err) {
++        if (exitCode == 0) {
++            m_pPassword->clear();
++            m_pShowPassword->setChecked(false);
++            showMessage(QStringLiteral("connected to %1").arg(ssid));
++        } else {
++            showMessage(failureMessage(ssid, exitCode, err));
++        }
++        setBusy(false);
++        refresh(false);
++    };
++
++    if (!pNetwork->profile.isEmpty()) {
++        setBusy(true, QStringLiteral("connecting to %1…").arg(ssid));
++        runNmcli({QStringLiteral("--wait"),
++                         QString::number(kConnectWaitSeconds),
++                         QStringLiteral("connection"),
++                         QStringLiteral("up"),
++                         QStringLiteral("id"),
++                         pNetwork->profile},
++                {},
++                [finished](int exitCode, const QString&, const QString& err) {
++                    finished(exitCode, err);
++                });
++        return;
++    }
++
++    const QString password = m_pPassword->text();
++    if (!pNetwork->isOpen() && password.isEmpty()) {
++        showMessage(QStringLiteral("type the password first"));
++        return;
++    }
++    // nmcli saves a profile for the network as it joins, and may keep it when
++    // the join fails; one left behind with a wrong password would be tried
++    // again every time the network is in range. So anything new is removed
++    // after a failure.
++    const QStringList before = m_profileNames;
++    setBusy(true, QStringLiteral("joining %1…").arg(ssid));
++    runNmcli({QStringLiteral("--ask"),
++                     QStringLiteral("--wait"),
++                     QString::number(kConnectWaitSeconds),
++                     QStringLiteral("device"),
++                     QStringLiteral("wifi"),
++                     QStringLiteral("connect"),
++                     ssid},
++            pNetwork->isOpen() ? QByteArray() : password.toUtf8() + '\n',
++            [this, ssid, before, finished](
++                    int exitCode, const QString&, const QString& err) {
++                if (exitCode == 0) {
++                    finished(exitCode, err);
++                    return;
++                }
++                removeNewProfiles(ssid, before, [finished, exitCode, err]() {
++                    finished(exitCode, err);
++                });
++            });
++}
++
++void WWifiSettings::removeNewProfiles(const QString& ssid,
++        const QStringList& before,
++        std::function<void()> then) {
++    runNmcli({QStringLiteral("-t"),
++                     QStringLiteral("-f"),
++                     QStringLiteral("NAME,TYPE"),
++                     QStringLiteral("connection"),
++                     QStringLiteral("show")},
++            {},
++            [this, ssid, before, then = std::move(then)](
++                    int, const QString& out, const QString&) {
++                // nmcli names a new profile after the network, adding " 1",
++                // " 2" when the name is taken.
++                QStringList added;
++                for (const QString& name : mixxx::nmcli::parseWifiProfileNames(out)) {
++                    if (!before.contains(name) &&
++                            (name == ssid || name.startsWith(ssid + QLatin1Char(' ')))) {
++                        added.append(name);
++                    }
++                }
++                if (added.isEmpty()) {
++                    then();
++                    return;
++                }
++                QStringList args = {QStringLiteral("connection"), QStringLiteral("delete")};
++                for (const QString& name : std::as_const(added)) {
++                    args << QStringLiteral("id") << name;
++                }
++                runNmcli(args, {}, [then](int, const QString&, const QString&) {
++                    then();
++                });
++            });
++}
++
++void WWifiSettings::forgetSelected() {
++    const Network* pNetwork = selectedNetwork();
++    if (m_busy || !pNetwork || pNetwork->profile.isEmpty()) {
++        return;
++    }
++    // Forgetting the network in use drops the connection, which may be the
++    // one someone is reaching this machine over: so it takes a second tap.
++    if (m_pForget->text() != kForgetConfirm) {
++        m_pForget->setText(kForgetConfirm);
++        m_pForgetTimer->start();
++        return;
++    }
++    m_pForgetTimer->stop();
++    m_pForget->setText(kForget);
++    const QString ssid = pNetwork->ssid;
++    setBusy(true, QStringLiteral("forgetting %1…").arg(ssid));
++    runNmcli({QStringLiteral("connection"),
++                     QStringLiteral("delete"),
++                     QStringLiteral("id"),
++                     pNetwork->profile},
++            {},
++            [this, ssid](int exitCode, const QString&, const QString& err) {
++                showMessage(exitCode == 0
++                                ? QStringLiteral("forgot %1").arg(ssid)
++                                : QStringLiteral("could not forget %1: %2")
++                                          .arg(ssid, lastLine(err)));
++                setBusy(false);
++                refresh(false);
++            });
++}
++
++void WWifiSettings::setBusy(bool busy, const QString& message) {
++    m_busy = busy;
++    if (!message.isEmpty()) {
++        showMessage(message);
++    }
++    selectNetwork();
++}
++
++void WWifiSettings::showMessage(const QString& message) {
++    m_pMessage->setText(message);
++}
++
++void WWifiSettings::showEvent(QShowEvent* pEvent) {
++    QWidget::showEvent(pEvent);
++    if (m_available) {
++        m_pStatusTimer->start();
++        refresh(true);
++    }
++}
++
++void WWifiSettings::hideEvent(QHideEvent* pEvent) {
++    QWidget::hideEvent(pEvent);
++    m_pStatusTimer->stop();
++    m_pForgetTimer->stop();
++    m_pForget->setText(kForget);
++}
++
++bool WWifiSettings::event(QEvent* pEvent) {
++    if (pEvent->type() == QEvent::ToolTip) {
++        updateTooltip();
++    }
++    return QWidget::event(pEvent);
++}
+diff --git a/src/widget/wwifisettings.h b/src/widget/wwifisettings.h
+new file mode 100644
+index 0000000000..28655c710d
+--- /dev/null
++++ b/src/widget/wwifisettings.h
+@@ -0,0 +1,94 @@
++#pragma once
++
++#include <QByteArray>
++#include <QList>
++#include <QMap>
++#include <QString>
++#include <QStringList>
++#include <QWidget>
++#include <functional>
++
++#include "util/nmcli.h"
++#include "widget/wbasewidget.h"
++
++class QLabel;
++class QLineEdit;
++class QListWidget;
++class QPushButton;
++class QTimer;
++class WOnScreenKeyboard;
++
++/// A touch panel for joining a Wi-Fi network, for a Mixxx that runs as an
++/// appliance with no desktop around it. It lists the networks in range, takes
++/// a password on its own on-screen keyboard, and can forget a saved network.
++///
++/// It drives NetworkManager through nmcli, so it works on Linux with
++/// NetworkManager and says so elsewhere. Changing a connection needs
++/// NetworkManager's permission, which Debian and Raspberry Pi OS give a user
++/// of the local, active session who is in the netdev or sudo group.
++///
++/// Nothing runs while the panel is hidden: it looks at the network when it is
++/// shown, and every few seconds while it stays on screen.
++class WWifiSettings : public QWidget, public WBaseWidget {
++    Q_OBJECT
++  public:
++    explicit WWifiSettings(QWidget* pParent = nullptr);
++
++  protected:
++    bool event(QEvent* pEvent) override;
++    void showEvent(QShowEvent* pEvent) override;
++    void hideEvent(QHideEvent* pEvent) override;
++
++  private:
++    using Done = std::function<void(int exitCode, const QString& out, const QString& err)>;
++    using SavedProfiles = QMap<QString, QString>; // SSID -> profile name
++
++    struct Network : mixxx::nmcli::WifiNetwork {
++        /// The saved profile for this network, if there is one.
++        QString profile;
++    };
++
++    /// Runs nmcli with args, writing input to its standard input. Done is
++    /// called once, also when nmcli cannot be started (exit code -1).
++    void runNmcli(const QStringList& args, const QByteArray& input, Done done);
++    void refresh(bool rescan);
++    void refreshStatus(std::function<void()> then);
++    void listNetworks(const QString& rescan,
++            std::function<void(const QList<mixxx::nmcli::WifiNetwork>&)> then);
++    void updateStatusText();
++    void loadSavedProfiles(std::function<void(const SavedProfiles&)> then);
++    void loadProfileSsids(QStringList names,
++            SavedProfiles profiles,
++            std::function<void(const SavedProfiles&)> then);
++    void showNetworks();
++    void selectNetwork();
++    void connectSelected();
++    void forgetSelected();
++    void removeNewProfiles(const QString& ssid,
++            const QStringList& before,
++            std::function<void()> then);
++    void setBusy(bool busy, const QString& message = QString());
++    void showMessage(const QString& message);
++    const Network* selectedNetwork() const;
++
++    QLabel* m_pStatus;
++    QListWidget* m_pList;
++    QPushButton* m_pScan;
++    QPushButton* m_pConnect;
++    QPushButton* m_pForget;
++    QLabel* m_pPrompt;
++    QLineEdit* m_pPassword;
++    QPushButton* m_pShowPassword;
++    WOnScreenKeyboard* m_pKeyboard;
++    QLabel* m_pMessage;
++    QTimer* m_pStatusTimer;
++    QTimer* m_pForgetTimer;
++
++    QList<mixxx::nmcli::Device> m_devices;
++    QList<Network> m_networks;
++    /// Every saved Wi-Fi profile, also those for networks out of range.
++    QStringList m_profileNames;
++    QString m_selectedSsid;
++    bool m_busy = false;
++    bool m_available = true;
++};
+-- 
+2.53.0.windows.3
+
