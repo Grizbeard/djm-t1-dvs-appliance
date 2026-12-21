@@ -1,0 +1,146 @@
+# Backlog
+
+Open ideas and known problems, newest first within each group. Started
+2026-12-21, the first day with the new owner; HANDOVER.md's *Not finished* is
+the list from the handover.
+
+## Panel (skin)
+
+- **Options: "restart Mixxx"** (more urgent: the workaround for a deaf session). Restart without powering off, the way
+  `mixxx-kiosk restart` does over SSH. A skin button can't run a command, so
+  this needs a way in: a `[TerminalWide]` control the supervisor watches, or a
+  Mixxx patch. Mixxx's own quit must stay "power off".
+- **Options: "restart Pi"** next to "shut down". Same problem: the supervisor
+  turns a clean exit into a poweroff; it needs a second exit path (a flag file
+  or exit code the supervisor maps to `systemctl reboot`).
+- **FIXED 2026-12-21: "tc off" never changed**, and neither did the flags on the
+  diagnostics page: nine widgets used `<BindProperty>displayValue`, a read-only
+  property (mixxx.log: 'Property "displayValue" was not defined'). They now use
+  a display-only connection.
+- **Replace "tc ok" on the deck header.** In this Mixxx `vinylcontrol_status`
+  is 1 whenever vinyl control is on, so "tc ok" means "vinyl on", not "locked"
+  (see the diag-panel notes). Either a lock light from `vinylcontrol_rate`
+  (skin only) or a real quality bar (Mixxx patch exposing xwax's quality,
+  ~20 lines; would be patch 0024).
+- **Diagnostics page:** on the panel (options > meters), merged into `day-one`.
+  Still to do: the "touching the scope does not scratch" test.
+- **Master meter:** read USB in 5/6 (REC OUT) as `[Auxiliary1]` for metering
+  only. Needs guards against a feedback loop (`mute` 1 at every start, kept
+  out of every bus); unverified that 5/6 carries the master at all.
+- **A deck meter after effects** (Mixxx patch): `[ChannelN],vu_meter` is taken
+  before the effect units, so it doesn't show echo tails.
+
+## DVS and audio
+
+- **Vinyl modes on the mixer.** Map vinyl on/off, abs/rel and thru to
+  mixer buttons (mapping studio profile), so setting up a deck doesn't need
+  the screen.
+- **Selector-driven thru.** The CD/PHONO/USB switches send MIDI (CH1 CC
+  `0x6B`, CH2 CC `0x68`; midi-map.md). FX need the selector on USB (PHONO
+  bypasses the computer), but the mapping could switch thru on automatically
+  when a deck's selector goes to USB with vinyl control off, so the switch is
+  the only thing to remember.
+- **Smoother vinyl pitch (optional).** Measured 2026-12-21: both turntables
+  hold their average speed within 0.02 % over 60 s; the BPM swing is wow
+  within one rotation (deck 1: +/-0.2 %, repeats every 1.8 s, i.e. once per
+  turn). Mixxx shows and plays the raw Kalman pitch. A heavier stable-mode
+  setting in xwax's Kalman filter (timecoder.c) would smooth it without
+  slowing scratch response; a Mixxx patch.
+- **Config mode on demand.** A plain saved TigerVNC connection (`-via` SSH)
+  can't start config mode; a socket-activated service on the Pi could.
+
+- **FIXED 2026-12-21: the mixer's USB audio went silent about a minute into
+  a session** ("deaf" sessions: thru silent, vinyl control dead; the mixer sent
+  all-zero capture packets until the stream restarted, which is why restarting
+  Mixxx "fixed" it). Root cause: **the driver did not follow the mixer's
+  clock.** Both iso endpoints are *async* (the probe now logs it), and the
+  mixer's 48 kHz runs slightly fast of the Pi's USB clock: it sends a 49-frame
+  packet now and then. snd-usb-audio drives every Pioneer DJM with implicit
+  feedback (playback packet sizes copy the capture sizes); djmt1_audio always
+  sent exactly 48 frames, so the mixer's playback buffer ran short, and when
+  it was **5 frames** short the firmware muted its USB audio.
+  - Evidence (driver counters + usbmon): hands-off sessions, fix off: 5 of 6
+    went silent, every onset at frames_extra = 5 (48.5-57.5 s in). Fix on
+    (`implicit_fb=1`): 12 of 12 clean (8 at npkt 8 / nurb 4, 4 at npkt 1 /
+    nurb 6), no packet errors, about 100 s each. Fisher p = 0.0007. Longest
+    run since: 18 min, clean. With feedback the mixer runs about +40 ppm
+    (16-frame bursts of 49-frame packets); the timecode shows those are real
+    samples, not repeats.
+  - Some sessions (2 of 16 fresh starts, either queue length) also **swing**
+    between 47- and 49-frame packets, about 60 of each a second for seconds at
+    a time, from the first seconds on. The sum stays right and capture is
+    intact: carrier phase noise 3.56 deg in the bursts, 3.71 deg between them,
+    where one lost sample per swing would give 4.6. Playback is not measured:
+    listen. If it is ever audible, try not answering single +/-1 swings.
+  - Installed: djmt1_audio from djm-t1-linux branch `driver/review-2026-12-21`
+    (worktree `.claude/worktrees/driver-review`), as
+    `/lib/modules/$(uname -r)/updates/djmt1_audio.ko`, options in
+    `/etc/modprobe.d/djmt1_audio.conf`: `implicit_fb=1 npkt=1 nurb=4`
+    (checked across a reboot). The
+    original module is in `~/djm-t1-backups/driver-20261221/` on the Pi. Not
+    DKMS: a kernel update needs a rebuild (`make -C /lib/modules/$(uname
+    -r)/build M=$PWD modules` in `kernel/`).
+  - The same branch fixes six driver bugs found in review (lost URBs stalled
+    silently, an unplug use-after-free, a wrong iso interval, periods shorter
+    than a URB, a missing memory barrier, a half-failed START) and adds
+    `/proc/asound/DJMT1Audio/stats` (per-direction packets, errors, xruns,
+    gaps, frames_extra, all-zero runs and their onsets) plus an opt-in
+    `zero_restart_ms` stopgap. Merged into `day-one`, not into `appliance`.
+  - Not done: the `set_rate` experiment (send SET_CUR 48 kHz like Windows) and
+    a multi-hour soak; the stats file records any new onset.
+- **Latency: done 2026-12-21.** Mixxx's buffer 1024 -> 256 frames
+  (`soundconfig.xml` latency 5 -> 3; backup `soundconfig.xml.bak-20261221`),
+  the driver's playback queue 4 x 8 ms -> 4 x 1 ms. Needle-to-sound,
+  **calculated from the buffer sizes, never measured**: ~100 ms typical
+  (47-129) -> ~18 ms typical (10-28). Checked: 0 xruns with
+  both decks playing, vinyl control and two FX units, and under 45 s of all
+  four cores saturated; longest gap between USB completions 1.3 ms.
+  128 frames (latency 2) xruns on the first track load and under stress: not
+  used. Left: one capture xrun on the first track load of a session (3 of 3
+  sessions looked at; later loads are clean). It restarts the stream, so a
+  record already playing on thru would click. Closing Mixxx while a deck plays
+  counts one more in the driver's lifetime total, which means nothing.
+- **Deck 2's timecode ring is a teardrop, not a circle** (2026-12-21): second
+  harmonic -16 to -18 dB in the raw capture, so it is the needle, cartridge,
+  tracking force or record, not software. Swap needles and records to find
+  which.
+- **Vinyl BPM** (in progress, branch `bpm/detector`): a monitor PCM in the
+  driver and a detector beside Mixxx, shown in the deck's bpm box on thru.
+- **Thru off glitch:** switching thru off replays a short slice of the last
+  audio (a stale buffer). Seen 2026-12-21 on deck 2.
+- **Kiosk start can race the PHONO register write;** the bridge ignores the
+  mixer's ack. Add a settle delay on first start and check the ack.
+- **djm_midi (review 2026-12-21, not fixed):** MIDI and HID callbacks ignore
+  resubmit failures (MIDI input can die while the process lives) and spin on
+  error statuses; LED writes are synchronous with results ignored; SysEx is
+  packed wrongly. `audio/` and `midi/djm_full.c` are dead code for the
+  appliance.
+- **Echo's quantize with a thru deck** has no BPM to follow; consider a
+  thru-friendly FX chain.
+
+## System
+
+- **Wi-Fi drops between the Mac and the Pi** on the home mesh (two access
+  points). Ethernet, or pin the Pi to one access point (`nmcli con modify
+  <network> 802-11-wireless.bssid <address>`).
+- **Music sync** from the Mac (or M1) to `/data/music`; for now
+  `~/Music/dvs-test` holds the loom MP3s, copied by hand.
+- **`mixxx-config-mode`** (`pi/kiosk/`): works (tested 2026-12-21 with
+  TigerVNC; macOS Screen Sharing refuses a VNC server without a password).
+  Install it to `~/.local/bin` via `pi/kiosk/install.sh` and document it in
+  HANDOVER.md.
+- **Read-only root** (`pi/lean/readonly.sh`): still not run. `/data` is
+  mounted and holds the music already (fstab lines match what readonly.sh
+  writes); the rest moves when it runs.
+- **Regression kit** (djm-t1-linux `tests/`, on `day-one`): `run-offline.sh`,
+  and on the Pi `dvs-health` (11 OK after a reboot, 2026-12-21) and
+  `dvs-golden` (records a baseline; not run yet). Record one once deck 2's
+  needle is sorted out.
+- **WLED strip: options > lights > wled strip** (2026-12-21; `pi/wled-ddp`,
+  `pi/panel-link`). Finds the strip by name (`digquad1.local`) or, with none
+  set, the only WLED on the network. The crossfader, faders and pads driving it
+  have only been tested with recorded MIDI: try it with hands on the mixer.
+  `djm-panel` is also the way in for "restart Mixxx" and "restart Pi".
+- **SSH password login** still on (`01-handover-password.conf`).
+- **Mixxx library scan on startup** is on (`RescanOnStartup 1`); fine while the
+  library is small, slow once it is large.
