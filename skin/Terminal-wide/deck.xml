@@ -198,6 +198,11 @@
             <ObjectName>DeckBpmBox</ObjectName>
             <Layout>horizontal</Layout>
             <Size>176f,72f</Size>
+            <Connection>
+              <ConfigKey>[TerminalWide],vinyl_bpm_show_<Variable name="ChanNum"/></ConfigKey>
+              <Transform><Not/></Transform>
+              <BindProperty>visible</BindProperty>
+            </Connection>
             <Children>
               <Label>
                 <ObjectName>DeckBpmCaption</ObjectName>
@@ -214,6 +219,34 @@
                   <ConfigKey><Variable name="Group"/>,visual_bpm</ConfigKey>
                 </Connection>
               </NumberBpm>
+            </Children>
+          </WidgetGroup>
+          <!-- The same box for an ordinary record: with thru on, or no track on
+               the deck, Mixxx has no tempo to show, and the number is what
+               djmt1-bpm hears on the turntable (pi/panel-link). -->
+          <WidgetGroup>
+            <ObjectName>DeckBpmBox</ObjectName>
+            <Layout>horizontal</Layout>
+            <Size>176f,72f</Size>
+            <Connection>
+              <ConfigKey>[TerminalWide],vinyl_bpm_show_<Variable name="ChanNum"/></ConfigKey>
+              <BindProperty>visible</BindProperty>
+            </Connection>
+            <Children>
+              <Label>
+                <ObjectName>DeckBpmCaption</ObjectName>
+                <Size>44f,0me</Size>
+                <Text>live</Text>
+              </Label>
+              <Number>
+                <ObjectName>DeckBpm</ObjectName>
+                <Tooltip>Tempo of the record that is playing, 0.0 until it is sure</Tooltip>
+                <Size>0me,0me</Size>
+                <NumberOfDigits>1</NumberOfDigits>
+                <Connection>
+                  <ConfigKey>[TerminalWide],vinyl_bpm_<Variable name="ChanNum"/></ConfigKey>
+                </Connection>
+              </Number>
             </Children>
           </WidgetGroup>
         </Children>

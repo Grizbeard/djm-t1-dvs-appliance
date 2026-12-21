@@ -107,6 +107,14 @@
       <attribute config_key="[TerminalWide],wled_tap">0</attribute>
       <attribute config_key="[TerminalWide],wled_state">5</attribute>
 
+      <!-- The tempo of an ordinary record, per deck, and whether the deck's bpm
+           box shows it instead of the track's. Set by the T1 panel link mapping;
+           without it they stay 0 and nothing changes. -->
+      <attribute config_key="[TerminalWide],vinyl_bpm_1">0</attribute>
+      <attribute config_key="[TerminalWide],vinyl_bpm_2">0</attribute>
+      <attribute config_key="[TerminalWide],vinyl_bpm_show_1">0</attribute>
+      <attribute config_key="[TerminalWide],vinyl_bpm_show_2">0</attribute>
+
       <attribute persist="true" config_key="[Skin],show_intro_outro_cues">1</attribute>
       <attribute persist="true" config_key="[Skin],show_library_coverart">0</attribute>
       <attribute persist="true" config_key="[Microphone],show_microphone">0</attribute>

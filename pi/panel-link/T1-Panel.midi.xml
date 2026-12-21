@@ -18,6 +18,20 @@
                 <midino>0x20</midino>
                 <options><script-binding/></options>
             </control>
+            <control>
+                <group>[TerminalWide]</group>
+                <key>T1Panel.heardBpm</key>
+                <description>djm-panel: tempo of the record on deck 1</description>
+                <status>0xE0</status>
+                <options><script-binding/></options>
+            </control>
+            <control>
+                <group>[TerminalWide]</group>
+                <key>T1Panel.heardBpm</key>
+                <description>djm-panel: tempo of the record on deck 2</description>
+                <status>0xE1</status>
+                <options><script-binding/></options>
+            </control>
         </controls>
         <outputs/>
     </controller>

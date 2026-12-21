@@ -26,6 +26,7 @@ T1Panel.RETRY_MS = 1000;
 T1Panel.RETRIES = 120;
 
 T1Panel.lastHeard = 0;
+T1Panel.lastBpm = 0;
 T1Panel.connected = false;
 
 T1Panel.send = function (cc, value) {
@@ -46,7 +47,31 @@ T1Panel.heardLight = function (_channel, _control, value) {
     }
 };
 
+// The tempo of an ordinary record: a pitch bend, deck 1 on channel 1 and deck 2
+// on channel 2, in fiftieths of a bpm. 0 is "not sure". Mixxx hands a script the
+// low seven bits as the control and the high seven as the value.
+T1Panel.heardBpm = function (_channel, low, high, status) {
+    T1Panel.lastBpm = Date.now();
+    if (T1Panel.connected) {
+        engine.setValue("[TerminalWide]", "vinyl_bpm_" + ((status & 0x0F) + 1),
+            ((high << 7) | low) / 50);
+    }
+};
+
+// The deck's bpm box shows it when Mixxx has no tempo of its own to show.
+T1Panel.showBpm = function () {
+    for (var n = 1; n <= 2; n++) {
+        var deck = "[Channel" + n + "]";
+        var live = engine.getValue(deck, "passthrough") || !engine.getValue(deck, "track_loaded");
+        engine.setValue("[TerminalWide]", "vinyl_bpm_show_" + n, live ? 1 : 0);
+    }
+};
+
 T1Panel.checkLink = function () {
+    if (Date.now() - T1Panel.lastBpm > T1Panel.SILENCE_MS) {
+        engine.setValue("[TerminalWide]", "vinyl_bpm_1", 0);
+        engine.setValue("[TerminalWide]", "vinyl_bpm_2", 0);
+    }
     if (Date.now() - T1Panel.lastHeard > T1Panel.SILENCE_MS) {
         engine.setValue("[TerminalWide]", "wled_state", T1Panel.NO_LINK);
     }
@@ -59,6 +84,11 @@ T1Panel.connect = function () {
     }
     T1Panel.connected = true;
     engine.beginTimer(2000, T1Panel.checkLink);
+    for (var n = 1; n <= 2; n++) {
+        engine.makeConnection("[Channel" + n + "]", "passthrough", T1Panel.showBpm);
+        engine.makeConnection("[Channel" + n + "]", "track_loaded", T1Panel.showBpm);
+    }
+    T1Panel.showBpm();
     T1Panel.send(T1Panel.CC_ASK, 127);
     return true;
 };

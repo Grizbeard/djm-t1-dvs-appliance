@@ -3,9 +3,12 @@
 
 A Mixxx skin button cannot run a command. The T1 panel link mapping turns a press
 into a MIDI message on ALSA's "Midi Through" port; this service hears it there,
-acts, and answers with the state the button should show. For now it knows one
-thing: the WLED light (pi/wled-ddp), which it starts and stops as the user
-service djm-wled.service.
+acts, and answers with the state the button should show. That is the WLED light
+(pi/wled-ddp), which it starts and stops as the user service djm-wled.service.
+
+It also tells the panel the tempo of an ordinary record, which djmt1-bpm works out
+from the driver's monitor PCM (djm-t1-linux, bpm/ and monitor=1). Without either of
+those there is simply no tempo.
 
 All messages are control changes on channel 16 (T1-Panel-scripts.js has the other
 side). Through repeats this program's own answers back to it; they use controller
@@ -13,6 +16,7 @@ numbers it does not act on.
 
 SPDX-License-Identifier: MIT
 """
+import os
 import queue
 import re
 import signal
@@ -31,6 +35,12 @@ EXIT_NO_STRIP = 3                   # djm-wled.py's exit status when no WLED ans
 HEARTBEAT_S = 5.0                   # the panel shows "no link" after 12 s of silence
 WATCH_S = 0.5                       # how often to look while something is changing
 WATCH_FOR_S = 15.0
+
+MONITOR = "/proc/asound/DJMT1Audio/pcm1c"
+RECORD = ["arecord", "-q", "-D", "hw:DJMT1Audio,1", "-c", "6", "-f", "S24_3LE",
+          "-r", "48000", "-t", "raw"]
+DETECTOR = os.path.expanduser("~/.local/bin/djmt1-bpm")
+BPM_REPEAT_S = 4.0                  # the panel clears a tempo it has not heard for 12 s
 
 LINE = re.compile(r"Control change\s+(\d+), controller (\d+), value (\d+)")
 
@@ -85,6 +95,52 @@ def tell(state):
         log(f"aseqsend: {r.stderr.strip()}")
 
 
+def bpm_message(line):
+    """(deck, the three bytes for the panel) from a line of djmt1-bpm, or None."""
+    p = line.split()
+    if len(p) != 5 or p[0] not in ("1", "2"):
+        return None
+    try:
+        value = round(float(p[2]) * 50) if p[1] == "locked" else 0
+    except ValueError:
+        return None
+    value = min(max(value, 0), 0x3FFF)
+    return int(p[0]), (0xDF + int(p[0]), value & 0x7F, value >> 7)
+
+
+def follow_bpm(stop):
+    """Pass the detector's tempo on, and start it again whenever it ends: arecord
+    gives up when Mixxx is not recording, as while it restarts."""
+    told = False
+    while not stop.is_set():
+        if not (os.path.exists(MONITOR) and os.access(DETECTOR, os.X_OK)):
+            if not told:
+                log("no vinyl tempo: needs the driver's monitor=1 and " + DETECTOR)
+                told = True
+            stop.wait(30)
+            continue
+        told = False
+        rec = subprocess.Popen(RECORD, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        det = subprocess.Popen([DETECTOR], stdin=rec.stdout, stdout=subprocess.PIPE, text=True)
+        rec.stdout.close()                              # the detector's now
+        sent, at = {}, {}
+        for line in det.stdout:
+            if stop.is_set():
+                break
+            msg = bpm_message(line)
+            if not msg:
+                continue
+            deck, data = msg
+            if sent.get(deck) != data or time.monotonic() - at[deck] > BPM_REPEAT_S:
+                run("aseqsend", "-p", PORT, *(f"{b:02X}" for b in data))
+                sent[deck], at[deck] = data, time.monotonic()
+        for proc in (rec, det):
+            proc.terminate()
+            proc.wait()
+        det.stdout.close()
+        stop.wait(3)
+
+
 def main():
     stop = threading.Event()
     asked = queue.Queue()
@@ -101,6 +157,7 @@ def main():
         asked.put(None)                                 # aseqdump ended
 
     threading.Thread(target=listen, daemon=True).start()
+    threading.Thread(target=follow_bpm, args=(stop,), daemon=True).start()
     log(f"listening on '{PORT}'")
 
     said, watch_until = None, 0.0
