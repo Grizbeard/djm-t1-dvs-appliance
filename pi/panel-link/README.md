@@ -40,7 +40,7 @@ It needs two things on the Pi, and without them the box simply reads 0.0:
 While it listens it keeps the driver loaded: stop `djm-panel` before `rmmod`.
 
 On 57 tracks it was not tuned on, 81 % read within 0.5 bpm of Mixxx's own analysis
-(86 % allowing for half or double tempo), usually 7 s after the beat starts. About one
+(86 % allowing for half or double tempo), with a first reading a median of 7 s into the track (one in ten took 24 s or more). About one
 second in ten of what it showed was plainly wrong (more than 2 % off, not half or
 double), mostly on dotted and broken beats. It reads 75-150 bpm, so drum and bass at 174 shows as
 87. **Not yet tried on the Pi or on a real record.**
