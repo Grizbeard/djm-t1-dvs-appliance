@@ -14,7 +14,9 @@ import signal
 import socket
 import subprocess
 import sys
+import struct
 import tempfile
+import threading
 import time
 import unittest
 
@@ -438,10 +440,71 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(frames[-1][0], bytes(1506))
         self.assertIn("demo for 0.6 s: 502 LEDs", proc.stderr.read())
 
-    def test_no_host_is_a_usage_error(self):
-        proc = self.run_djm(["--demo", "0.1", "--leds", "3"])
-        self.assertEqual(proc.wait(timeout=5), 2)
-        self.assertIn("DJM_WLED_HOST", proc.stderr.read())
+
+def dns_label(name):
+    return b"".join(bytes([len(l)]) + l.encode() for l in name.split(".")) + b"\0"
+
+
+def record(name, kind, data):
+    return name + struct.pack(">HHIH", kind, 1, 120, len(data)) + data
+
+
+class FindingTheStrip(unittest.TestCase):
+    SERVICE = "_wled._tcp.local"
+
+    def answer(self, with_address=True):
+        """An mDNS answer as an ESP32 sends it: names after the first are pointers."""
+        head = dns_label(self.SERVICE)                      # at offset 12
+        instance = b"\x08digquad1" + b"\xc0\x0c"
+        out = struct.pack(">6H", 0, 0x8400, 0, 1, 0, 2 if with_address else 1)
+        out += record(head, 12, instance)
+        host = dns_label("digquad1.local")
+        out += record(instance, 33, struct.pack(">HHH", 0, 0, 80) + host)
+        if with_address:
+            out += record(host, 1, bytes([192, 168, 0, 45]))
+        return out
+
+    def test_reads_an_answer(self):
+        self.assertEqual(djm.mdns_instances(self.answer(), self.SERVICE, "10.0.0.9"),
+                         {"digquad1": "192.168.0.45"})
+
+    def test_an_answer_without_an_address_is_the_sender(self):
+        self.assertEqual(djm.mdns_instances(self.answer(False), self.SERVICE, "10.0.0.9"),
+                         {"digquad1": "10.0.0.9"})
+
+    def test_the_query_itself_is_not_an_answer(self):
+        self.assertEqual(djm.mdns_instances(djm.mdns_query(self.SERVICE), self.SERVICE, "x"), {})
+
+    def test_a_name_that_points_at_itself_ends(self):
+        with self.assertRaises(ValueError):
+            djm.dns_name(b"\xc0\x00", 0)
+
+    def find(self, host, found, ask=lambda h: 502, leds=0):
+        stop = threading.Event()
+        stop.wait = lambda t: True                          # one try, no waiting
+        return djm.find_strip(host, 4048, leds, stop, browse=lambda: found, ask=ask)
+
+    def test_one_wled_on_the_network_is_used(self):
+        self.assertEqual(self.find(None, {"digquad1": "127.0.0.1"}), (("127.0.0.1", 4048), 502))
+
+    def test_two_are_not_guessed_between(self):
+        with self.assertRaisesRegex(djm.NoStrip, "bar .*digquad1"):
+            self.find(None, {"digquad1": "127.0.0.1", "bar": "127.0.0.2"})
+
+    def test_none_found(self):
+        with self.assertRaisesRegex(djm.NoStrip, "no WLED"):
+            self.find("", {})
+
+    def test_a_set_host_that_is_off_is_not_swapped_for_another(self):
+        def off(host):
+            raise OSError("timed out")
+        with self.assertRaisesRegex(djm.NoStrip, "127.0.0.1 does not answer"):
+            self.find("127.0.0.1", {"kitchen": "127.0.0.2"}, ask=off)
+
+    def test_a_given_led_count_needs_no_answer(self):
+        def never(host):
+            raise AssertionError("asked")
+        self.assertEqual(self.find("127.0.0.1", {}, ask=never, leds=9), (("127.0.0.1", 4048), 9))
 
 
 if __name__ == "__main__":

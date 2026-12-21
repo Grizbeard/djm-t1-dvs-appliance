@@ -60,7 +60,7 @@ From this repository, on a computer on the same network:
 
 ```sh
 scp -r pi/wled-ddp griz@djm-t1.local:/tmp/
-ssh griz@djm-t1.local 'bash /tmp/wled-ddp/install.sh 192.168.0.45'
+ssh griz@djm-t1.local 'bash /tmp/wled-ddp/install.sh digquad1.local'
 ssh griz@djm-t1.local '~/.local/bin/djm-wled on'
 ```
 
@@ -88,16 +88,17 @@ included. Install it before running `readonly.sh`, or through
 `~/.config/djm-wled.env`, then `djm-wled off; djm-wled on`:
 
 ```sh
-DJM_WLED_HOST=192.168.0.45     # address, or name.local
+DJM_WLED_HOST=digquad1.local   # name.local or address; empty: search
 DJM_WLED_LEDS=                 # empty: ask the WLED (GET /json/info)
 DJM_WLED_ARGS=                 # any other djm-wled.py options
 ```
 
-An address is the safest; a DHCP reservation keeps it from moving. To find a
-WLED: the WLED app, `dns-sd -B _wled._tcp` on a Mac, or `avahi-browse -rt
-_wled._tcp` where `avahi-utils` is installed. The one on the owner's network on
-21 December 2026: `digquad1.local`, 192.168.0.45, named "Dig-Quad-V3"
-(lanterna firmware, WLED 16.0.1, 502 LEDs).
+A name (`digquad1.local`) is best: it still works when the address changes. Left
+empty, the network is searched (mDNS, `_wled._tcp`) and the light uses the WLED it
+finds if there is exactly one; with two or more it lists them and stops rather than
+guess. A host that is set is the only one used, so a strip that is switched off is
+never swapped for another. If nothing answers in about 5 s it exits with status 3,
+which the panel shows as "no strip".
 
 ## Trying it without the mixer
 
@@ -137,21 +138,17 @@ colours, and the program end to end against a UDP socket on the machine: fed
 aseqdump lines, through stand-in `aconnect` and `aseqdump` with a bridge
 restart, and the demo; each ends on a black frame and exit status 0.
 
-## Later: switching it from the panel or the mixer (not built)
+## Switching it from the panel, and later from the mixer
 
-- **A mixer button combo.** The program already sees every control, so it can
+- **A mixer button combo (not built).** The program already sees every control, so it can
   watch for a combo itself: one the mapping leaves free (the *Sends MIDI,
   deliberately unmapped* list in `external/djm-t1-linux/docs/mixxx-mapping-custom.md`),
   such as SHIFT + ACTIVE A (note 107) held for two seconds. The service would
   then run from boot, enabled, and sit idle (sending nothing, so the WLED keeps
   its own effect) until the combo; `djm-wled on` and `off` would become a
   signal to it rather than a start and a stop.
-- **A panel option.** A skin button cannot run a command (the same problem as
-  "restart Mixxx" in `docs/backlog.md`), but it can set a `[TerminalWide]`
-  control, and a mapping can send MIDI: the lights mapping below would forward
-  a new `[TerminalWide],wled` as one more message, and the program would
-  switch on it. Controllers start before the skin is loaded, so that mapping connects to
-  the skin's control lazily (AGENTS.md).
+- **On the panel (built):** options > lights > wled strip. The press reaches this
+  service through [pi/panel-link](../panel-link).
 
 ## Later: light from DVS (not built)
 

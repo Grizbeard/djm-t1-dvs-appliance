@@ -7,7 +7,10 @@ Description=DJM-T1 to WLED over DDP (test)
 After=djm-midi-kernel.service
 
 [Service]
-Type=simple
+# The program says when it has found the strip; until then the unit is
+# "activating", which the panel shows as looking (pi/panel-link).
+Type=notify
+TimeoutStartSec=40
 EnvironmentFile=-%h/.config/djm-wled.env
 Environment=PYTHONUNBUFFERED=1
 # $DJM_WLED_ARGS: any other djm-wled.py options, split at spaces; may be empty.
@@ -19,8 +22,8 @@ KillMode=mixed
 TimeoutStopSec=5
 Restart=on-failure
 RestartSec=5
-# 2 is a setting that is wrong (no host, no alsa-utils): a restart won't help.
-RestartPreventExitStatus=2
+# 2: alsa-utils are missing. 3: no WLED answers. A restart won't help.
+RestartPreventExitStatus=2 3
 Nice=10
 
 [Install]

@@ -30,7 +30,7 @@ if [ -n "${1:-}" ] || [ ! -e "$CONF" ]; then
     echo "==> $CONF"
     cat >"$CONF" <<EOF
 # Where djm-wled sends (pi/wled-ddp). After a change: djm-wled off; djm-wled on
-# The WLED's address, or its name (wled-xxxx.local).
+# The WLED's name (wled-xxxx.local) or address. Empty: the one WLED on the network.
 DJM_WLED_HOST=${1:-}
 # How many LEDs. Empty: ask the WLED (GET /json/info).
 DJM_WLED_LEDS=

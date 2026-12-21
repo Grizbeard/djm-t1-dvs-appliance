@@ -30,7 +30,8 @@ notice the bridge restarting (a replug gives it a new client), so the bridge
 is looked up every two seconds and aseqdump restarted when it has changed.
 
 --host and --leds may come from DJM_WLED_HOST and DJM_WLED_LEDS instead. With
-no LED count, the WLED is asked for it (GET /json/info, read-only).
+no LED count, the WLED is asked for it (GET /json/info, read-only). With no host,
+the network is searched for one (mDNS). Exit status 3: no WLED to light.
 
 SPDX-License-Identifier: MIT
 """
@@ -72,7 +73,9 @@ DECK2 = "42c9d6"
 
 FLASH_S = 0.25          # a pad's flash fades out over this long
 BRIDGE_CHECK_S = 2.0    # how often to look for a restarted bridge
-RETRY_S = 5.0           # how often to retry the WLED's name or its LED count
+FIND_S = 5.0            # how long to keep trying a WLED that does not answer
+MDNS = ("224.0.0.251", 5353)
+WLED_SERVICE = "_wled._tcp.local"
 DEMO_SWEEP_S = 2.0      # one pass of the demo's sweep along the strip
 
 
@@ -372,20 +375,13 @@ def demo_frame(leds, t, colour_a, colour_b, table):
 
 # ------------------------------------------------------------------- WLED
 
-def resolve(host, port, stop):
-    """The WLED's IPv4 address, retried until it resolves (at boot the
-    network may come up after this does)."""
-    logged = False
-    while not stop.is_set():
-        try:
-            return socket.getaddrinfo(host, port, socket.AF_INET,
-                                      socket.SOCK_DGRAM)[0][4]
-        except OSError as exc:
-            if not logged:
-                log(f"cannot resolve {host}: {exc}; retrying every {RETRY_S:.0f} s")
-                logged = True
-            stop.wait(RETRY_S)
-    return None
+class NoStrip(Exception):
+    """No WLED to light. The message says why."""
+
+
+def resolve(host, port):
+    """The WLED's IPv4 address and port."""
+    return socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_DGRAM)[0][4]
 
 
 def led_count_from_info(data):
@@ -395,20 +391,112 @@ def led_count_from_info(data):
     return count
 
 
-def ask_led_count(host, stop):
+def ask_led_count(host):
     """leds.count from the WLED's /json/info (a GET: nothing is changed)."""
-    logged = False
-    while not stop.is_set():
+    with urllib.request.urlopen(f"http://{host}/json/info", timeout=2) as r:
+        return led_count_from_info(r.read())
+
+
+def dns_name(data, pos):
+    """(name, position after it), following RFC 1035's compression pointers."""
+    labels, after = [], None
+    for _ in range(128):                    # a packet can point round in circles
+        n = data[pos]
+        if n >= 0xC0:
+            after = after or pos + 2
+            pos = (n & 0x3F) << 8 | data[pos + 1]
+        elif n:
+            labels.append(data[pos + 1:pos + 1 + n].decode("utf-8", "replace"))
+            pos += 1 + n
+        else:
+            return ".".join(labels), after or pos + 1
+    raise ValueError("a DNS name without an end")
+
+
+def mdns_query(service):
+    name = b"".join(bytes([len(l)]) + l.encode() for l in service.split(".")) + b"\0"
+    # One question, type PTR, class IN with the "answer me directly" bit.
+    return struct.pack(">6H", 0, 0, 1, 0, 0, 0) + name + struct.pack(">HH", 12, 0x8001)
+
+
+def mdns_instances(data, service, sender):
+    """{name: IPv4 address} of the service's instances in one mDNS answer. A WLED
+    answers for itself, so without an address record it is the sender."""
+    _, flags, questions, *records = struct.unpack(">6H", data[:12])
+    if not flags & 0x8000:
+        return {}
+    pos = 12
+    for _ in range(questions):
+        pos = dns_name(data, pos)[1] + 4
+    names, target, address = [], {}, {}
+    for _ in range(sum(records)):
+        name, pos = dns_name(data, pos)
+        kind, _, _, size = struct.unpack(">HHIH", data[pos:pos + 10])
+        pos += 10
+        if kind == 12 and name.lower() == service:
+            names.append(dns_name(data, pos)[0])
+        elif kind == 33:
+            target[name.lower()] = dns_name(data, pos + 6)[0].lower()
+        elif kind == 1 and size == 4:
+            address[name.lower()] = socket.inet_ntoa(data[pos:pos + 4])
+        pos += size
+    return {n[:-len(service) - 1]: address.get(target.get(n.lower()), sender)
+            for n in names if n.lower().endswith("." + service)}
+
+
+def browse_wleds(seconds=3.0):
+    """{name: IPv4 address} of the WLEDs that answer on this network."""
+    found = {}
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
+        end = time.monotonic() + seconds
+        ask_at = 0.0
+        while (left := end - time.monotonic()) > 0:
+            if time.monotonic() >= ask_at:  # multicast gets lost on Wi-Fi: ask again
+                sock.sendto(mdns_query(WLED_SERVICE), MDNS)
+                ask_at = time.monotonic() + 1.0
+            sock.settimeout(min(left, 0.25))
+            try:
+                data, (sender, _) = sock.recvfrom(9000)
+                found.update(mdns_instances(data, WLED_SERVICE, sender))
+            except (socket.timeout, ValueError, IndexError, struct.error):
+                pass
+    return found
+
+
+def find_strip(host, port, leds, stop, browse=browse_wleds, ask=ask_led_count):
+    """((address, port), LED count) of the strip to light, or NoStrip.
+
+    A host that is set is the only one used: if it does not answer, another WLED
+    that happens to be on the network is somebody else's light. Without one, the
+    network is searched, and the answer has to be a single WLED."""
+    if not host:
+        found = browse()
+        if not found:
+            raise NoStrip("no WLED answers on this network")
+        if len(found) > 1:
+            raise NoStrip("more than one WLED here, set DJM_WLED_HOST to the right one: "
+                          + ", ".join(f"{n} ({a})" for n, a in sorted(found.items())))
+        name, host = next(iter(found.items()))
+        log(f"found the WLED '{name}' at {host}")
+    error, give_up = None, time.monotonic() + FIND_S
+    while error is None or time.monotonic() < give_up:
         try:
-            with urllib.request.urlopen(f"http://{host}/json/info", timeout=3) as r:
-                return led_count_from_info(r.read())
-        except Exception as exc:            # unreachable, not WLED, odd JSON: retry
-            if not logged:
-                log(f"cannot read the LED count from http://{host}/json/info ({exc}); "
-                    f"retrying every {RETRY_S:.0f} s, or give --leds")
-                logged = True
-            stop.wait(RETRY_S)
-    return None
+            addr = resolve(host, port)
+            return addr, leds or ask(addr[0])
+        except Exception as exc:            # not resolved, off, not a WLED, odd JSON
+            error = exc
+            if stop.wait(1.0):
+                break
+    raise NoStrip(f"{host} does not answer ({error})")
+
+
+def notify_ready():
+    """Tell systemd (Type=notify) that the light is running."""
+    path = os.environ.get("NOTIFY_SOCKET")
+    if path:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
+            sock.sendto(b"READY=1", "\0" + path[1:] if path[0] == "@" else path)
 
 
 # ------------------------------------------------------------------- main
@@ -419,7 +507,8 @@ def parse_args(argv):
         description="Light a WLED strip over DDP from the DJM-T1's crossfader, "
                     "channel faders and pads.")
     p.add_argument("--host", default=env.get("DJM_WLED_HOST"),
-                   help="the WLED's address or name (default: $DJM_WLED_HOST)")
+                   help="the WLED's address or name (default: $DJM_WLED_HOST; "
+                        "without either, the one WLED on the network)")
     p.add_argument("--port", type=int, default=DDP_PORT,
                    help=f"its DDP port (default {DDP_PORT})")
     p.add_argument("--leds", type=int, default=env.get("DJM_WLED_LEDS") or "0",
@@ -447,8 +536,6 @@ def parse_args(argv):
     # argparse runs string defaults through type= too: the env values, the
     # colours and the pads arrive converted.
     args = p.parse_args(argv)
-    if not args.host:
-        p.error("no WLED: give --host or set DJM_WLED_HOST")
     if args.leds < 0:
         p.error("--leds must be positive")
     args.fps = min(60.0, max(1.0, args.fps))
@@ -467,12 +554,15 @@ def main(argv=None):
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.set())
 
-    addr = resolve(args.host, args.port, stop)
-    leds = args.leds or ask_led_count(args.host, stop)
-    if addr is None or leds is None:
-        return 0                            # stopped before there was anything to send
+    try:
+        addr, leds = find_strip(args.host, args.port, args.leds, stop)
+    except NoStrip as exc:
+        if stop.is_set():
+            return 0                        # stopped before there was anything to send
+        log(str(exc))
+        return 3
     if not args.leds:
-        log(f"{args.host} has {leds} LEDs")
+        log(f"{args.host or addr[0]} has {leds} LEDs")
 
     sender = DdpSender(addr)
     mixer = Mixer(args.flash_notes)
@@ -497,6 +587,7 @@ def main(argv=None):
     log(f"{what}: {leds} LEDs to {addr[0]}:{addr[1]} at {args.fps:g} fps, "
         f"{per_frame} packet(s) a frame")
 
+    notify_ready()
     period = 1 / args.fps
     start = next_at = time.monotonic()
     while not stop.is_set():

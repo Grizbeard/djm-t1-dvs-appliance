@@ -15,19 +15,18 @@ export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 UNIT=djm-wled.service
 CONF=$HOME/.config/djm-wled.env
 
-logs() { journalctl --user -u "$UNIT" -n "$1" --no-pager -o cat 2>/dev/null || true; }
+# --user-unit reads the system journal, where the appliance keeps these lines.
+logs() { journalctl --user-unit "$UNIT" -n "$1" --no-pager -o cat 2>/dev/null || true; }
 
 case ${1:-} in
 on)
-    grep -qs '^DJM_WLED_HOST=[^[:space:]]' "$CONF" ||
-        { echo "no WLED set: put DJM_WLED_HOST=<its address> in $CONF" >&2; exit 1; }
-    systemctl --user start "$UNIT"
-    sleep 2
-    if systemctl --user is-active --quiet "$UNIT"; then
+    # Returns once the strip is found (Type=notify), or with an error.
+    systemctl --user reset-failed "$UNIT" 2>/dev/null || true
+    if systemctl --user start "$UNIT" 2>/dev/null; then
         echo "on"
         logs 2
     else
-        echo "it stopped again:" >&2
+        echo "it did not start:" >&2
         logs 10 >&2
         exit 1
     fi
