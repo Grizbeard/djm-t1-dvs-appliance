@@ -1,0 +1,48 @@
+#!/bin/bash
+# Turn the DJM-T1's WLED light on and off (pi/wled-ddp).
+#
+#   djm-wled on        start it: the strip follows the mixer
+#   djm-wled off       stop it: a black frame, then the WLED's own effect
+#                      comes back after its realtime timeout (2.5 s)
+#   djm-wled status    whether it runs, where it sends, its last log lines
+#
+# It is the user service djm-wled.service, which nothing starts at boot, so a
+# reboot turns it off. Where it sends: ~/.config/djm-wled.env.
+#
+# SPDX-License-Identifier: MIT
+set -euo pipefail
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+UNIT=djm-wled.service
+CONF=$HOME/.config/djm-wled.env
+
+logs() { journalctl --user -u "$UNIT" -n "$1" --no-pager -o cat 2>/dev/null || true; }
+
+case ${1:-} in
+on)
+    grep -qs '^DJM_WLED_HOST=[^[:space:]]' "$CONF" ||
+        { echo "no WLED set: put DJM_WLED_HOST=<its address> in $CONF" >&2; exit 1; }
+    systemctl --user start "$UNIT"
+    sleep 2
+    if systemctl --user is-active --quiet "$UNIT"; then
+        echo "on"
+        logs 2
+    else
+        echo "it stopped again:" >&2
+        logs 10 >&2
+        exit 1
+    fi
+    ;;
+off)
+    systemctl --user stop "$UNIT"
+    echo "off"
+    ;;
+status)
+    echo "djm-wled: $(systemctl --user is-active "$UNIT" 2>/dev/null || true)"
+    grep -s '^DJM_WLED_' "$CONF" || echo "($CONF is not there yet)"
+    logs 5
+    ;;
+*)
+    sed -n '4,7p' "$0" | sed 's/^# \{0,1\}//'
+    exit 2
+    ;;
+esac

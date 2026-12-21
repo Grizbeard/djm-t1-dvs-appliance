@@ -1,0 +1,531 @@
+#!/usr/bin/python3
+"""Light a WLED strip from the DJM-T1: a test of driving LEDs from the mixer.
+
+    djm-wled.py --host 192.168.0.45              follow the mixer
+    djm-wled.py --host 192.168.0.45 --demo       a 10 s sweep, no MIDI needed
+    aseqdump -p "Pioneer DJM-T1" | djm-wled.py --host 192.168.0.45 --stdin
+
+What the strip shows, all at once:
+
+    crossfader          its colour: deck 1's fully left, deck 2's fully right,
+                        a blend between (the skin's deck colours, green and cyan)
+    CH1 / CH2 faders    its brightness: the higher of the two
+    hot cue / sampler   a white flash that fades in a quarter of a second
+    pads
+
+Until a control moves it assumes the crossfader in the middle and the faders
+up. SHIFT does not matter: the shifted crossfader and faders count too.
+
+The frames go out as DDP (UDP port 4048), which WLED takes with no setup,
+framed byte for byte as lanterna's bench sends them
+(tools/lanterna-bench/src/shared/ddp.ts): RGB, at most 480 pixels a packet,
+PUSH on the last packet of a frame, sequence 1-15. WLED shows them for as long
+as they keep coming. On SIGTERM or Ctrl-C this sends one black frame and stops;
+after its realtime timeout (2.5 s unless changed) WLED goes back to whatever it
+showed before.
+
+The mixer is read through aseqdump (alsa-utils), as one more subscriber to the
+djm_midi bridge's sequencer port, so Mixxx is not disturbed. aseqdump does not
+notice the bridge restarting (a replug gives it a new client), so the bridge
+is looked up every two seconds and aseqdump restarted when it has changed.
+
+--host and --leds may come from DJM_WLED_HOST and DJM_WLED_LEDS instead. With
+no LED count, the WLED is asked for it (GET /json/info, read-only).
+
+SPDX-License-Identifier: MIT
+"""
+
+import argparse
+import json
+import os
+import re
+import select
+import shutil
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+
+# DDP, as lanterna-bench/src/shared/ddp.ts and WLED's udp.cpp have it.
+DDP_PORT = 4048
+DDP_MAX_DATA = 1440             # bytes of pixels a packet: 480 RGB pixels
+FLAG_VER1 = 0x40
+FLAG_PUSH = 0x01
+TYPE_RGB24 = 0x0B
+DEST_DISPLAY = 1
+
+# The mixer's MIDI (external/djm-t1-linux/docs/midi-map.md), all on channel 1.
+# With SHIFT held the same controls send their number + 64. The crossfader's
+# mirror, CC 24, is ignored.
+CROSSFADER = (0x17, 0x57)                       # CC 23, SHIFT 87
+FADERS = ((0x15, 0x55), (0x16, 0x56))           # CH1 CC 21/85, CH2 CC 22/86
+PADS = "27-42"                                  # hot cue and sampler pads, both decks
+
+# The skin's deck colours (skin/tools/palettes/btop.json, roles deck12 and
+# deck34: the waveform colours of deck 1 and deck 2).
+DECK1 = "93d64a"
+DECK2 = "42c9d6"
+
+FLASH_S = 0.25          # a pad's flash fades out over this long
+BRIDGE_CHECK_S = 2.0    # how often to look for a restarted bridge
+RETRY_S = 5.0           # how often to retry the WLED's name or its LED count
+DEMO_SWEEP_S = 2.0      # one pass of the demo's sweep along the strip
+
+
+def log(msg):
+    print(msg, file=sys.stderr, flush=True)
+
+
+# ------------------------------------------------------------------- DDP
+
+def next_seq(seq):
+    """DDP sequence numbers run 1 to 15; 0 means "none" on the wire."""
+    return 1 if seq >= 15 else seq + 1
+
+
+def ddp_packets(rgb, seq, offset=0):
+    """RGB bytes as DDP packets, byte for byte as lanterna's buildDdpPackets:
+    a 10-byte header (flags, sequence, data type, destination, big-endian byte
+    offset and length), then at most DDP_MAX_DATA bytes of pixels. Only a
+    frame's last packet carries PUSH, which is when WLED shows the frame."""
+    out = []
+    for sent in range(0, len(rgb), DDP_MAX_DATA):
+        chunk = bytes(rgb[sent:sent + DDP_MAX_DATA])
+        flags = FLAG_VER1 | (FLAG_PUSH if sent + len(chunk) >= len(rgb) else 0)
+        out.append(struct.pack(">BBBBIH", flags, seq & 0x0F, TYPE_RGB24,
+                               DEST_DISPLAY, offset + sent, len(chunk)) + chunk)
+    return out
+
+
+class DdpSender:
+    def __init__(self, addr):
+        self.addr = addr
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.seq = 15           # so that the first frame goes out as 1
+        self.frames = self.packets = self.errors = 0
+        self._error_logged = None
+
+    def send(self, rgb):
+        self.seq = next_seq(self.seq)
+        for pkt in ddp_packets(rgb, self.seq):
+            try:
+                self.sock.sendto(pkt, self.addr)
+                self.packets += 1
+            except OSError as exc:      # no network for a moment: keep going
+                self.errors += 1
+                now = time.monotonic()
+                if self._error_logged is None or now - self._error_logged > 30:
+                    self._error_logged = now
+                    log(f"cannot send to {self.addr[0]}: {exc}")
+        self.frames += 1
+
+    def close(self):
+        self.sock.close()
+
+
+# ------------------------------------------------------------------- MIDI in
+
+# aseqdump prints one event a line, after the source port:
+#   128:0   Control change          0, controller 23, value 64
+#   128:0   Note on                 0, note 27, velocity 127
+#   128:0   Note off                0, note 27
+# Channels are 0-based. A note-on with velocity 0, which is how this mixer
+# releases a button, is printed as a note-off with no velocity.
+_EVENT = re.compile(
+    r"(Note on|Note off|Control change)\s+(\d+),\s*(?:note|controller)\s+(\d+)"
+    r"(?:,\s*(?:velocity|value)\s+(\d+))?")
+
+
+def parse_aseqdump(line):
+    """One aseqdump line as (kind, channel 1-16, number, value), kind being
+    "cc", "note_on" or "note_off"; None for anything else."""
+    m = _EVENT.search(line)
+    if not m:
+        return None
+    what, channel, number, value = m.groups()
+    if what == "Control change":
+        if value is None:
+            return None
+        kind = "cc"
+    else:
+        kind = "note_on" if what == "Note on" and value not in (None, "0") else "note_off"
+    return kind, int(channel) + 1, int(number), min(int(value or 0), 127)
+
+
+def parse_notes(text):
+    """'27-42', '27,31,35' or 'none' as a set of note numbers."""
+    notes = set()
+    if text.strip().lower() in ("", "none"):
+        return notes
+    for part in text.split(","):
+        lo, _, hi = part.strip().partition("-")
+        notes.update(range(int(lo), int(hi or lo) + 1))
+    return notes
+
+
+_CLIENT = re.compile(r"^client (\d+): '(.*)' \[([^\]]*)\]")
+
+
+def parse_aconnect(text, name):
+    """(client, pid) of the sequencer client called NAME in `aconnect -l`
+    output, a user client (the djm_midi bridge) before a kernel one."""
+    found = None
+    for line in text.splitlines():
+        m = _CLIENT.match(line)
+        if not m or m.group(2) != name:
+            continue
+        fields = dict(f.split("=", 1) for f in m.group(3).split(",") if "=" in f)
+        hit = (int(m.group(1)), fields.get("pid"))
+        if fields.get("type") == "user":
+            return hit
+        found = found or hit
+    return found
+
+
+def find_bridge(name):
+    try:
+        out = subprocess.run(["aconnect", "-l"], capture_output=True, text=True,
+                             timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return parse_aconnect(out, name)
+
+
+class Mixer:
+    """The controls the light follows, as the mixer last reported them."""
+
+    def __init__(self, flash_notes):
+        self.crossfader = 64
+        self.faders = [127, 127]
+        self.flash_at = None
+        self.flash_notes = flash_notes
+        self.lock = threading.Lock()
+
+    def apply(self, event, now):
+        kind, _channel, number, value = event
+        with self.lock:
+            if kind == "cc":
+                if number in CROSSFADER:
+                    self.crossfader = value
+                for i, numbers in enumerate(FADERS):
+                    if number in numbers:
+                        self.faders[i] = value
+            elif kind == "note_on" and number in self.flash_notes:
+                self.flash_at = now
+
+    def snapshot(self):
+        with self.lock:
+            return self.crossfader, max(self.faders), self.flash_at
+
+
+def read_events(fd, handle, stop, give_up=None):
+    """Hand the events in the aseqdump lines arriving on FD to HANDLE, until
+    the end of input ("eof"), STOP is set ("stop") or GIVE_UP(), asked twice a
+    second, says so ("give up"). Reads the descriptor itself, never holding a
+    Python file object's lock, so the program can exit at any moment."""
+    pending = b""
+    while not stop.is_set():
+        ready, _, _ = select.select([fd], [], [], 0.5)
+        if ready:
+            chunk = os.read(fd, 4096)
+            *lines, pending = (pending + chunk).split(b"\n")
+            if not chunk:
+                lines = [pending]
+            for line in lines:
+                event = parse_aseqdump(line.decode("ascii", "replace"))
+                if event:
+                    handle(event)
+            if not chunk:
+                return "eof"
+        if give_up and give_up():
+            return "give up"
+    return "stop"
+
+
+class StdinReader(threading.Thread):
+    """aseqdump-formatted lines from stdin. At the end of input the last
+    state holds until the program is stopped."""
+
+    def __init__(self, handle, stop):
+        super().__init__(daemon=True, name="stdin")
+        self.handle, self.stop = handle, stop
+
+    def run(self):
+        if read_events(sys.stdin.fileno(), self.handle, self.stop) == "eof":
+            log("end of input; holding the last state")
+
+
+class BridgeReader(threading.Thread):
+    """The mixer's MIDI, through aseqdump on the djm_midi bridge's port. Once
+    the stop event is set it ends aseqdump and itself within half a second."""
+
+    def __init__(self, name, handle, stop):
+        super().__init__(daemon=True, name="aseqdump")
+        self.name, self.handle, self.stop = name, handle, stop
+        self.proc = None
+        self._waiting_logged = False
+
+    def run(self):
+        while not self.stop.is_set():
+            if re.fullmatch(r"\d+:\d+", self.name):
+                port, bridge = self.name, None      # a fixed port: nothing to watch
+            else:
+                bridge = find_bridge(self.name)
+                if bridge is None:
+                    if not self._waiting_logged:
+                        log(f"waiting for the sequencer client '{self.name}' (aconnect -l)")
+                        self._waiting_logged = True
+                    self.stop.wait(BRIDGE_CHECK_S)
+                    continue
+                port = f"{bridge[0]}:0"
+            self._waiting_logged = False
+            self.follow(port, bridge)
+            self.stop.wait(1.0)
+
+    def follow(self, port, bridge):
+        # Its own session: a Ctrl-C meant for this program is not aseqdump's.
+        try:
+            self.proc = subprocess.Popen(["aseqdump", "-p", port],
+                                         stdout=subprocess.PIPE,
+                                         stderr=subprocess.DEVNULL,
+                                         start_new_session=True)
+        except OSError as exc:
+            log(f"cannot run aseqdump: {exc}")
+            return
+        log(f"reading '{self.name}' at {port}")
+        next_check = time.monotonic() + BRIDGE_CHECK_S
+
+        def bridge_changed():
+            nonlocal next_check
+            if bridge is None or time.monotonic() < next_check:
+                return False
+            next_check = time.monotonic() + BRIDGE_CHECK_S
+            return find_bridge(self.name) != bridge
+
+        try:
+            why = read_events(self.proc.stdout.fileno(), self.handle, self.stop,
+                              bridge_changed)
+        finally:
+            self.close()
+        if why == "eof" and not self.stop.is_set():
+            log("aseqdump stopped; looking for the mixer again")
+        elif why == "give up":
+            log("the mixer's MIDI bridge restarted; reconnecting")
+
+    def close(self):
+        proc, self.proc = self.proc, None
+        try:
+            proc.terminate()
+            proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+        except OSError:
+            pass
+        proc.stdout.close()
+
+
+# ------------------------------------------------------------------- frames
+
+def parse_colour(text):
+    text = text.strip().lstrip("#")
+    if not re.fullmatch(r"[0-9a-fA-F]{6}", text):
+        raise argparse.ArgumentTypeError(f"not a colour: {text!r} (want RRGGBB)")
+    return tuple(int(text[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def gamma_table(gamma):
+    """Screen colour (0-255) to LED drive. WLED passes realtime data through
+    without gamma correction by default, and an LED's light is linear in its
+    drive, so without this a colour looks paler on the strip than on screen."""
+    return bytes(round(255 * (i / 255) ** gamma) for i in range(256))
+
+
+def mixer_frame(state, leds, now, colour_a, colour_b, table):
+    """The whole strip in one colour: the crossfader's blend of the two deck
+    colours, scaled by the faders, washed towards white by a pad's flash."""
+    crossfader, fader, flash_at = state
+    x, level = crossfader / 127, fader / 127
+    flash = 0.0 if flash_at is None else max(0.0, 1 - (now - flash_at) / FLASH_S)
+    pixel = bytes(table[round((a + (b - a) * x) * level * (1 - flash) + 255 * flash)]
+                  for a, b in zip(colour_a, colour_b))
+    return pixel * leds
+
+
+def demo_frame(leds, t, colour_a, colour_b, table):
+    """A white band sweeping from the first LED to the last every two seconds,
+    over a dim gradient from deck 1's colour to deck 2's."""
+    head = (t / DEMO_SWEEP_S) % 1.0 * leds
+    width = max(3.0, leds / 10)
+    out = bytearray()
+    for i in range(leds):
+        x = i / max(1, leds - 1)
+        glow = max(0.0, 1 - abs(i - head) / width)
+        out += bytes(table[round((a + (b - a) * x) * 0.35 * (1 - glow) + 255 * glow)]
+                     for a, b in zip(colour_a, colour_b))
+    return bytes(out)
+
+
+# ------------------------------------------------------------------- WLED
+
+def resolve(host, port, stop):
+    """The WLED's IPv4 address, retried until it resolves (at boot the
+    network may come up after this does)."""
+    logged = False
+    while not stop.is_set():
+        try:
+            return socket.getaddrinfo(host, port, socket.AF_INET,
+                                      socket.SOCK_DGRAM)[0][4]
+        except OSError as exc:
+            if not logged:
+                log(f"cannot resolve {host}: {exc}; retrying every {RETRY_S:.0f} s")
+                logged = True
+            stop.wait(RETRY_S)
+    return None
+
+
+def led_count_from_info(data):
+    count = json.loads(data)["leds"]["count"]
+    if not isinstance(count, int) or count <= 0:
+        raise ValueError(f"leds.count is {count!r}")
+    return count
+
+
+def ask_led_count(host, stop):
+    """leds.count from the WLED's /json/info (a GET: nothing is changed)."""
+    logged = False
+    while not stop.is_set():
+        try:
+            with urllib.request.urlopen(f"http://{host}/json/info", timeout=3) as r:
+                return led_count_from_info(r.read())
+        except Exception as exc:            # unreachable, not WLED, odd JSON: retry
+            if not logged:
+                log(f"cannot read the LED count from http://{host}/json/info ({exc}); "
+                    f"retrying every {RETRY_S:.0f} s, or give --leds")
+                logged = True
+            stop.wait(RETRY_S)
+    return None
+
+
+# ------------------------------------------------------------------- main
+
+def parse_args(argv):
+    env = os.environ
+    p = argparse.ArgumentParser(
+        description="Light a WLED strip over DDP from the DJM-T1's crossfader, "
+                    "channel faders and pads.")
+    p.add_argument("--host", default=env.get("DJM_WLED_HOST"),
+                   help="the WLED's address or name (default: $DJM_WLED_HOST)")
+    p.add_argument("--port", type=int, default=DDP_PORT,
+                   help=f"its DDP port (default {DDP_PORT})")
+    p.add_argument("--leds", type=int, default=env.get("DJM_WLED_LEDS") or "0",
+                   help="LEDs to drive (default: $DJM_WLED_LEDS, else ask the WLED)")
+    p.add_argument("--fps", type=float, default=40.0,
+                   help="frames a second, 1-60 (default 40)")
+    src = p.add_mutually_exclusive_group()
+    src.add_argument("--demo", type=float, nargs="?", const=10.0, metavar="SECONDS",
+                     help="no MIDI: a sweep along the strip for SECONDS (default 10)")
+    src.add_argument("--stdin", action="store_true",
+                     help="read aseqdump-formatted lines from stdin, not the mixer")
+    p.add_argument("--midi-port", default="Pioneer DJM-T1",
+                   help="sequencer client to read (default 'Pioneer DJM-T1'), "
+                        "or client:port")
+    p.add_argument("--colour-a", "--color-a", type=parse_colour, default=DECK1,
+                   help=f"crossfader fully left (default {DECK1}, deck 1)")
+    p.add_argument("--colour-b", "--color-b", type=parse_colour, default=DECK2,
+                   help=f"crossfader fully right (default {DECK2}, deck 2)")
+    p.add_argument("--flash-notes", type=parse_notes, default=PADS,
+                   help=f"notes that flash the strip white, or 'none' (default {PADS})")
+    p.add_argument("--gamma", type=float, default=2.2,
+                   help="LED gamma (default 2.2; 1 if the WLED corrects realtime data)")
+    p.add_argument("-v", "--verbose", action="store_true",
+                   help="log every control the light follows")
+    # argparse runs string defaults through type= too: the env values, the
+    # colours and the pads arrive converted.
+    args = p.parse_args(argv)
+    if not args.host:
+        p.error("no WLED: give --host or set DJM_WLED_HOST")
+    if args.leds < 0:
+        p.error("--leds must be positive")
+    args.fps = min(60.0, max(1.0, args.fps))
+    return args
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    mixing = args.demo is None and not args.stdin
+    if mixing and not (shutil.which("aseqdump") and shutil.which("aconnect")):
+        log("aseqdump and aconnect are needed to read the mixer: "
+            "sudo apt install alsa-utils (or use --demo / --stdin)")
+        return 2
+
+    stop = threading.Event()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: stop.set())
+
+    addr = resolve(args.host, args.port, stop)
+    leds = args.leds or ask_led_count(args.host, stop)
+    if addr is None or leds is None:
+        return 0                            # stopped before there was anything to send
+    if not args.leds:
+        log(f"{args.host} has {leds} LEDs")
+
+    sender = DdpSender(addr)
+    mixer = Mixer(args.flash_notes)
+    table = gamma_table(args.gamma)
+
+    def handle(event):
+        mixer.apply(event, time.monotonic())
+        if args.verbose:
+            log("%s ch%d %d = %d" % event)
+
+    reader = None
+    if args.stdin:
+        reader = StdinReader(handle, stop)
+    elif mixing:
+        reader = BridgeReader(args.midi_port, handle, stop)
+    if reader:
+        reader.start()
+
+    per_frame = -(-3 * leds // DDP_MAX_DATA)
+    what = (f"demo for {args.demo:g} s" if args.demo is not None else
+            "following stdin" if args.stdin else f"following '{args.midi_port}'")
+    log(f"{what}: {leds} LEDs to {addr[0]}:{addr[1]} at {args.fps:g} fps, "
+        f"{per_frame} packet(s) a frame")
+
+    period = 1 / args.fps
+    start = next_at = time.monotonic()
+    while not stop.is_set():
+        now = time.monotonic()
+        if args.demo is not None:
+            if now - start >= args.demo:
+                break
+            frame = demo_frame(leds, now - start, args.colour_a, args.colour_b, table)
+        else:
+            frame = mixer_frame(mixer.snapshot(), leds, now,
+                                args.colour_a, args.colour_b, table)
+        sender.send(frame)
+        next_at += period
+        delay = next_at - time.monotonic()
+        if delay < -period:                 # fell behind: no catching up in a burst
+            next_at, delay = time.monotonic(), 0
+        time.sleep(max(0.0, delay))
+
+    stop.set()
+    sender.send(bytes(3 * leds))            # black; WLED takes over after its timeout
+    took = time.monotonic() - start
+    errors = f", {sender.errors} send errors" if sender.errors else ""
+    log(f"stopped after {took:.1f} s: {sender.frames} frames, {sender.packets} packets"
+        f"{errors}; the last frame black")
+    if reader:
+        reader.join(timeout=2)              # it ends aseqdump itself
+    sender.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
