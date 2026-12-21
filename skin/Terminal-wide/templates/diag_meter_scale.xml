@@ -1,0 +1,35 @@
+<!DOCTYPE template>
+<!--
+  Description:
+    The dB marks under a pair of diag_meter.xml rows, lined up with the bar:
+    the same 28px caption column in front, then a strip the bar's width whose
+    image (diag/<scheme>/vu_scale.svg) has each mark where the meter puts that
+    level. The marks are dB of mean absolute level, which is what the meter
+    measures; tools/generate.py (vu_parameter) does the placing.
+-->
+<Template>
+  <WidgetGroup>
+    <ObjectName>DiagMeterRow</ObjectName>
+    <Layout>horizontal</Layout>
+    <Size>0me,18f</Size>
+    <Children>
+      <WidgetGroup>
+        <ObjectName>DiagGap</ObjectName>
+        <Size>28f,18f</Size>
+        <Children/>
+      </WidgetGroup>
+      <WidgetGroup>
+        <ObjectName>DiagScale</ObjectName>
+        <Size>288f,18f</Size>
+        <BackPath scalemode="FIXED"><Variable name="DiagDir"/>/vu_scale.svg</BackPath>
+        <Children/>
+      </WidgetGroup>
+      <WidgetGroup>
+        <ObjectName>DiagFiller</ObjectName>
+        <Layout>horizontal</Layout>
+        <SizePolicy>me,me</SizePolicy>
+        <Children/>
+      </WidgetGroup>
+    </Children>
+  </WidgetGroup>
+</Template>

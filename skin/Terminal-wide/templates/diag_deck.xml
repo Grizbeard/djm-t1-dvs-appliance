@@ -1,0 +1,233 @@
+<!DOCTYPE template>
+<!--
+  Description:
+    One deck's state on the diagnostics page: the timecode path, where the
+    deck's audio goes, its level and the numbers vinyl control is producing.
+    The scope is diag_scope.xml, beside this.
+
+    What the meter measures (verified in Mixxx's source, not on the panel):
+    [ChannelN],vu_meter_* is updated at the end of EngineDeck::process, after
+    the track (or, with thru on, the phono input) has been through pregain and
+    the EQ - and *before* Mixxx's channel fader, the crossfader gain and the
+    effect units, which EngineMixer applies afterwards, in place, in
+    ChannelMixer::applyEffectsInPlaceAndMixChannels. The deck output to the
+    mixer is that later buffer. So the bar is what Mixxx sends to the mixer
+    less the effect units: an echo tail or a filter sweep does not show here.
+    The fader is never mapped on the appliance (it stays at 1), and the
+    crossfader gain at centre is 1 in additive mode (0.71 in constant power).
+
+    With thru on, the bar reads the turntable's phono signal as it reaches
+    Mixxx: the quickest test that USB in 1/2 or 3/4 carries anything at all.
+    (Fader down first: with control vinyl, thru puts the timecode tone on
+    the mixer channel.)
+
+    "tc ok" is weaker than it looks. In this Mixxx, VinylControlXwax sets
+    vinylcontrol_status to 1 when vinyl control is switched on and again when
+    the signal disappears (needle up); 2 only blinks at the end of the record;
+    3 is never set at all. So "tc ok" means "vinyl control is on". Whether
+    the decoder is actually reading timecode shows in vc (vinylcontrol_rate:
+    about 1.000 at the record's speed, 0.000 with no timecode), in the
+    scope's colour, and in the platter mark turning.
+
+  Variables:
+    ChanNum: 1 or 2
+-->
+<Template>
+  <SetVariable name="Group">[Channel<Variable name="ChanNum"/>]</SetVariable>
+
+  <WidgetGroup>
+    <ObjectName>DiagDeckBody</ObjectName>
+    <Layout>vertical</Layout>
+    <SizePolicy>me,me</SizePolicy>
+    <Children>
+
+      <WidgetGroup>
+        <ObjectName>DiagDeckHeader</ObjectName>
+        <Layout>horizontal</Layout>
+        <Size>0me,36f</Size>
+        <Children>
+          <Label>
+            <ObjectName>DiagDeckLabel</ObjectName>
+            <Size>0me,34f</Size>
+            <Text>deck <Variable name="ChanNum"/></Text>
+          </Label>
+          <Template src="skin:templates/dvs_status.xml">
+            <SetVariable name="ChanNum"><Variable name="ChanNum"/></SetVariable>
+          </Template>
+        </Children>
+      </WidgetGroup>
+
+      <!-- The timecode path: is there an input, is vinyl control on, which
+           mode, and is it following the platter or scratching. -->
+      <WidgetGroup>
+        <ObjectName>DiagFlagRow</ObjectName>
+        <Layout>horizontal</Layout>
+        <Size>0me,36f</Size>
+        <Children>
+          <Template src="skin:templates/diag_flag.xml">
+            <SetVariable name="ObjectName">DiagFlagWarn0</SetVariable>
+            <SetVariable name="ConfigKey"><Variable name="Group"/>,input_configured</SetVariable>
+            <SetVariable name="Text0">no input</SetVariable>
+            <SetVariable name="Text1">input</SetVariable>
+          </Template>
+          <Template src="skin:templates/diag_flag.xml">
+            <SetVariable name="ObjectName">DiagFlag</SetVariable>
+            <SetVariable name="ConfigKey"><Variable name="Group"/>,vinylcontrol_enabled</SetVariable>
+            <SetVariable name="Text0">vinyl</SetVariable>
+            <SetVariable name="Text1">vinyl</SetVariable>
+          </Template>
+          <PushButton>
+            <ObjectName>DiagMode</ObjectName>
+            <Size>0me,34f</Size>
+            <NumberStates>3</NumberStates>
+            <State><Number>0</Number><Text>abs</Text></State>
+            <State><Number>1</Number><Text>rel</Text></State>
+            <State><Number>2</Number><Text>const</Text></State>
+            <Connection>
+              <ConfigKey><Variable name="Group"/>,vinylcontrol_mode</ConfigKey>
+              <BindProperty>displayValue</BindProperty>
+            </Connection>
+          </PushButton>
+          <Template src="skin:templates/diag_flag.xml">
+            <SetVariable name="ObjectName">DiagFlag</SetVariable>
+            <SetVariable name="ConfigKey"><Variable name="Group"/>,vinylcontrol_scratching</SetVariable>
+            <SetVariable name="Text0">scratch</SetVariable>
+            <SetVariable name="Text1">scratch</SetVariable>
+          </Template>
+        </Children>
+      </WidgetGroup>
+
+      <!-- Where the deck's audio goes. thru sends the phono input - timecode,
+           with control vinyl on - straight to the mixer channel. main off
+           silences every effect unit on this deck (Mixxx applies effect units
+           only to channels in Main; the appliance keeps it on). -->
+      <WidgetGroup>
+        <ObjectName>DiagFlagRow</ObjectName>
+        <Layout>horizontal</Layout>
+        <Size>0me,36f</Size>
+        <Children>
+          <Template src="skin:templates/diag_flag.xml">
+            <SetVariable name="ObjectName">DiagFlagWarn0</SetVariable>
+            <SetVariable name="ConfigKey"><Variable name="Group"/>,track_loaded</SetVariable>
+            <SetVariable name="Text0">no track</SetVariable>
+            <SetVariable name="Text1">track</SetVariable>
+          </Template>
+          <Template src="skin:templates/diag_flag.xml">
+            <SetVariable name="ObjectName">DiagFlagWarn1</SetVariable>
+            <SetVariable name="ConfigKey"><Variable name="Group"/>,passthrough</SetVariable>
+            <SetVariable name="Text0">thru</SetVariable>
+            <SetVariable name="Text1">thru on</SetVariable>
+          </Template>
+          <Template src="skin:templates/diag_flag.xml">
+            <SetVariable name="ObjectName">DiagFlagWarn0</SetVariable>
+            <SetVariable name="ConfigKey"><Variable name="Group"/>,main_mix</SetVariable>
+            <SetVariable name="Text0">main off</SetVariable>
+            <SetVariable name="Text1">main</SetVariable>
+          </Template>
+        </Children>
+      </WidgetGroup>
+
+      <Label>
+        <ObjectName>DiagMeterNote</ObjectName>
+        <Size>0me,24f</Size>
+        <Text>level, before fader and fx units</Text>
+      </Label>
+
+      <Template src="skin:templates/diag_meter.xml">
+        <SetVariable name="Caption">L</SetVariable>
+        <SetVariable name="VuKey"><Variable name="Group"/>,vu_meter_left</SetVariable>
+        <SetVariable name="PeakKey"><Variable name="Group"/>,peak_indicator_left</SetVariable>
+      </Template>
+      <Template src="skin:templates/diag_meter.xml">
+        <SetVariable name="Caption">R</SetVariable>
+        <SetVariable name="VuKey"><Variable name="Group"/>,vu_meter_right</SetVariable>
+        <SetVariable name="PeakKey"><Variable name="Group"/>,peak_indicator_right</SetVariable>
+      </Template>
+      <Template src="skin:templates/diag_meter_scale.xml"/>
+
+      <!-- What vinyl control is producing. speed is rate_ratio as the deck
+           header shows it (+/- %); vc is vinylcontrol_rate, the signed speed
+           ratio the decoder reports (negative backwards, 0 stopped or no
+           timecode - the best lock indicator a skin has); rpm is
+           the speed vinyl control is set for (33 or 45); pregain is the deck's
+           gain as a factor, ReplayGain not included. -->
+      <WidgetGroup>
+        <ObjectName>DiagReadoutRow</ObjectName>
+        <Layout>horizontal</Layout>
+        <Size>0me,34f</Size>
+        <Children>
+          <WidgetGroup>
+            <ObjectName>DiagReadout</ObjectName>
+            <Layout>horizontal</Layout>
+            <Size>0me,34f</Size>
+            <Children>
+              <Label>
+                <ObjectName>DiagCaption</ObjectName>
+                <Size>72f,32f</Size>
+                <Text>speed</Text>
+              </Label>
+              <NumberRate>
+                <ObjectName>DiagValue</ObjectName>
+                <Size>0me,32f</Size>
+                <NumberOfDigits>2</NumberOfDigits>
+                <Channel><Variable name="ChanNum"/></Channel>
+              </NumberRate>
+            </Children>
+          </WidgetGroup>
+          <Template src="skin:templates/diag_readout.xml">
+            <SetVariable name="Caption">vc</SetVariable>
+            <SetVariable name="CaptionWidth">40</SetVariable>
+            <SetVariable name="ConfigKey"><Variable name="Group"/>,vinylcontrol_rate</SetVariable>
+            <SetVariable name="Digits">3</SetVariable>
+            <SetVariable name="Format">%1</SetVariable>
+          </Template>
+        </Children>
+      </WidgetGroup>
+
+      <WidgetGroup>
+        <ObjectName>DiagReadoutRow</ObjectName>
+        <Layout>horizontal</Layout>
+        <Size>0me,34f</Size>
+        <Children>
+          <Template src="skin:templates/diag_readout.xml">
+            <SetVariable name="Caption">bpm</SetVariable>
+            <SetVariable name="CaptionWidth">72</SetVariable>
+            <SetVariable name="ConfigKey"><Variable name="Group"/>,bpm</SetVariable>
+            <SetVariable name="Digits">1</SetVariable>
+            <SetVariable name="Format">%1</SetVariable>
+          </Template>
+          <Template src="skin:templates/diag_readout.xml">
+            <SetVariable name="Caption">rpm</SetVariable>
+            <SetVariable name="CaptionWidth">40</SetVariable>
+            <SetVariable name="ConfigKey"><Variable name="Group"/>,vinylcontrol_speed_type</SetVariable>
+            <SetVariable name="Digits">0</SetVariable>
+            <SetVariable name="Format">%1</SetVariable>
+          </Template>
+        </Children>
+      </WidgetGroup>
+
+      <WidgetGroup>
+        <ObjectName>DiagReadoutRow</ObjectName>
+        <Layout>horizontal</Layout>
+        <Size>0me,34f</Size>
+        <Children>
+          <Template src="skin:templates/diag_readout.xml">
+            <SetVariable name="Caption">pregain</SetVariable>
+            <SetVariable name="CaptionWidth">96</SetVariable>
+            <SetVariable name="ConfigKey"><Variable name="Group"/>,pregain</SetVariable>
+            <SetVariable name="Digits">2</SetVariable>
+            <SetVariable name="Format">x%1</SetVariable>
+          </Template>
+        </Children>
+      </WidgetGroup>
+
+      <WidgetGroup>
+        <ObjectName>DiagFiller</ObjectName>
+        <Layout>vertical</Layout>
+        <SizePolicy>me,me</SizePolicy>
+        <Children/>
+      </WidgetGroup>
+
+    </Children>
+  </WidgetGroup>
+</Template>

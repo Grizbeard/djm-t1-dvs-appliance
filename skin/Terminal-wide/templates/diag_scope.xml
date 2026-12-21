@@ -1,0 +1,91 @@
+<!DOCTYPE template>
+<!--
+  Description:
+    One deck's timecode scope on the diagnostics page: a <Spinny> with no
+    record art, which leaves the two things a spinny draws for vinyl control.
+
+    - The signal scope. While vinyl control is on and
+      [ChannelN],vinylcontrol_signal_enabled is 1, WSpinnyBase is a
+      VinylSignalQualityListener and overlays xwax's monitor image of the
+      decoder input (the same picture as Preferences > Vinyl Control's signal
+      box): a clean timecode is a ring, a dead input a dot, hum a smear. Its
+      colour is fixed by Mixxx, hue 0 (red) to 120 (green) with the decoder's
+      timecode quality (wspinnybase.cpp, onVinylSignalQualityUpdate), so it is
+      the one thing on the page the palette does not colour.
+    - The platter mark (diag/<scheme>/scope_tick.svg), which turns with the
+      deck's play position: it goes round at 33 or 45 when vinyl control is
+      following the record, and stops when it is not.
+
+    vinylcontrol_signal_enabled starts at whatever Preferences > Vinyl Control
+    > "Show Signal Quality in Skin" says (VinylControlXwax reads
+    [VinylControl],show_signal_quality when the decoder is made), so the
+    button under the scope turns it on for this session without going near the
+    preferences.
+
+    A touch on a spinny scratches the deck (WSpinnyBase::mousePressEvent sets
+    scratch_position_enable) - on a touch panel, any finger on the scope. The
+    group around it is therefore disabled, bound to [TerminalWide],
+    diag_scope_touch, which the skin holds at 0: QWidget::event drops mouse
+    input to a disabled widget, and that includes what the spinny's GL window
+    forwards to it. Not yet seen on the panel.
+
+  Variables:
+    ChanNum: 1 or 2
+-->
+<Template>
+  <SetVariable name="Group">[Channel<Variable name="ChanNum"/>]</SetVariable>
+
+  <WidgetGroup>
+    <ObjectName>DiagScopeColumn</ObjectName>
+    <Layout>vertical</Layout>
+    <Size>212f,0me</Size>
+    <Children>
+
+      <Label>
+        <ObjectName>DiagMeterNote</ObjectName>
+        <Size>0me,24f</Size>
+        <Text>timecode scope</Text>
+      </Label>
+
+      <WidgetGroup>
+        <ObjectName>DiagScopeGuard</ObjectName>
+        <Layout>horizontal</Layout>
+        <Size>204f,204f</Size>
+        <Children>
+          <Spinny>
+            <ObjectName>DiagScope</ObjectName>
+            <Size>200f,200f</Size>
+            <Channel><Variable name="ChanNum"/></Channel>
+            <PathBackground><Variable name="DiagDir"/>/scope_back.svg</PathBackground>
+            <PathForeground><Variable name="DiagDir"/>/scope_tick.svg</PathForeground>
+            <ShowCover>false</ShowCover>
+          </Spinny>
+        </Children>
+        <Connection>
+          <ConfigKey>[TerminalWide],diag_scope_touch</ConfigKey>
+          <BindProperty>enabled</BindProperty>
+        </Connection>
+      </WidgetGroup>
+
+      <PushButton>
+        <ObjectName>DiagScopeToggle</ObjectName>
+        <Size>204f,44f</Size>
+        <NumberStates>2</NumberStates>
+        <State><Number>0</Number><Text>scope off</Text></State>
+        <State><Number>1</Number><Text>scope on</Text></State>
+        <Connection>
+          <ConfigKey><Variable name="Group"/>,vinylcontrol_signal_enabled</ConfigKey>
+          <ButtonState>LeftButton</ButtonState>
+        </Connection>
+      </PushButton>
+
+      <WidgetGroup>
+        <ObjectName>DiagFiller</ObjectName>
+        <Layout>vertical</Layout>
+        <SizePolicy>me,me</SizePolicy>
+        <Children/>
+      </WidgetGroup>
+
+    </Children>
+  </WidgetGroup>
+</Template>

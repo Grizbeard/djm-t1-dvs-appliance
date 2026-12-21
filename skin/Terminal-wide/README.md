@@ -106,6 +106,12 @@ screen is what the hardware cannot report: which track is loaded, how much is
 left, what tempo the platter is really running at, and whether Mixxx is locked
 onto the timecode.
 
+The one exception is the **diagnostics** page (options → troubleshooting →
+diagnostics), which has level meters, a timecode scope and the state of the
+whole timecode and effects path, for when something is wrong. It is never on
+screen unless asked for, and it writes nothing to the mix. See *Pages* below
+and [`../DIAG-PANEL.md`](../DIAG-PANEL.md).
+
 ## Pages
 
 **decks** — the mixing page above.
@@ -282,6 +288,19 @@ one from the `search-osk` patch carried by the appliance.
 | dvs controls | hidden / shown | shown |
 | intro & outro markers | hidden / shown | shown |
 
+Under *troubleshooting*, **diagnostics → meters** swaps the options page for
+the diagnostics page (`diag.xml`) until its back button is tapped, the way the
+Wi-Fi panel does; `[TerminalWide],diag_panel` is not persisted. Per deck it
+shows the timecode status, whether the deck has an input, vinyl control's
+mode and scratch state, thru, whether the deck is in Main (effect units are
+silent on a deck that is not), L/R level meters with clip lights, the speed
+and rate vinyl control reports, and a timecode scope; in the middle, the four
+effect units' on state, routing, dry/wet and slots, and a master meter that is
+a placeholder until USB in 5/6 is set up as an auxiliary input. It sits under
+options rather than as a fifth tab because the decks page's tab bar is only as
+wide as the waveform column. What each element reads, what is verified and
+what is not: [`../DIAG-PANEL.md`](../DIAG-PANEL.md).
+
 New settings go here, not in the toolbar. The toolbar has room for about three
 controls before it stops being a status line, and less than that now that it
 runs only the width of the waveform column; this page has most of a 1920×480
@@ -436,7 +455,8 @@ Four, all generated from one palette each:
 **The skin is generated, not hand-edited.** `style_<scheme>.qss`, the
 `<Schemes>` block in `skin.xml`, `launch/mixxx_logo_<scheme>.svg` (the launch
 screen's character-art MIXXX, as the Terminal skin draws it) and
-`library/<scheme>/` all come from
+`library/<scheme>/` and the diagnostics page's meter and scope images in
+`diag/<scheme>/` all come from
 [`tools/generate.py`](../tools/). Edit a
 palette or a template and re-run it; edits made directly to those files are
 overwritten. `style.qss` and the widget XML *are* hand-written — they carry

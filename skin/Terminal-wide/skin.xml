@@ -4,7 +4,9 @@
   Built for the DJM-T1 DVS appliance: two decks, external analogue mixing, and
   turntables driving playback. What that leaves on screen is track state, the
   waveforms, and the timecode path - so there is no mixer section, no level
-  meters and no crossfader here. Those are on the mixer, in hardware.
+  meters and no crossfader here. Those are on the mixer, in hardware. The one
+  exception is the diagnostics page (diag.xml, options -> diagnostics), which
+  has meters for troubleshooting and is never on screen unless asked for.
 
   The visual design is Terminal's: monospace type, no gradients or rounded
   corners, 1px box rules for chrome, reverse video for an engaged toggle. Every
@@ -89,6 +91,14 @@
 
       <!-- The options page shows the Wi-Fi panel while this is 1. -->
       <attribute config_key="[TerminalWide],wifi_panel">0</attribute>
+
+      <!-- The options page shows the diagnostics page (diag.xml) while this
+           is 1. Not persisted: it opens only when asked for. -->
+      <attribute config_key="[TerminalWide],diag_panel">0</attribute>
+      <!-- Held at 0, and bound to the enabled property of the group around
+           each diagnostics scope, so a finger on a scope cannot scratch the
+           deck (a <Spinny> scratches on a press). Nothing sets it to 1. -->
+      <attribute config_key="[TerminalWide],diag_scope_touch">0</attribute>
 
       <attribute persist="true" config_key="[Skin],show_intro_outro_cues">1</attribute>
       <attribute persist="true" config_key="[Skin],show_library_coverart">0</attribute>
@@ -227,6 +237,11 @@
       <SetVariable name="ArcColorFxParameter">#b7c7ad</SetVariable>
       <!-- A sampler's level on the browse page's sample strip. -->
       <SetVariable name="ArcColorSampler">#b7c7ad</SetVariable>
+
+      <!-- The diagnostics page's meter strips and timecode scope layers,
+           generated per scheme by tools/generate.py. A path without a
+           prefix resolves inside this skin (skin:). -->
+      <SetVariable name="DiagDir">diag/btop</SetVariable>
     </Scheme><!-- Btop -->
     <Scheme>
       <Name>Amber</Name>
@@ -348,6 +363,11 @@
       <SetVariable name="ArcColorFxParameter">#ffb10a</SetVariable>
       <!-- A sampler's level on the browse page's sample strip. -->
       <SetVariable name="ArcColorSampler">#ffb10a</SetVariable>
+
+      <!-- The diagnostics page's meter strips and timecode scope layers,
+           generated per scheme by tools/generate.py. A path without a
+           prefix resolves inside this skin (skin:). -->
+      <SetVariable name="DiagDir">diag/amber</SetVariable>
     </Scheme><!-- Amber -->
     <Scheme>
       <Name>Green Phosphor</Name>
@@ -469,6 +489,11 @@
       <SetVariable name="ArcColorFxParameter">#33ff3a</SetVariable>
       <!-- A sampler's level on the browse page's sample strip. -->
       <SetVariable name="ArcColorSampler">#33ff3a</SetVariable>
+
+      <!-- The diagnostics page's meter strips and timecode scope layers,
+           generated per scheme by tools/generate.py. A path without a
+           prefix resolves inside this skin (skin:). -->
+      <SetVariable name="DiagDir">diag/green</SetVariable>
     </Scheme><!-- Green Phosphor -->
     <Scheme>
       <Name>White Phosphor</Name>
@@ -590,6 +615,11 @@
       <SetVariable name="ArcColorFxParameter">#e4e6e7</SetVariable>
       <!-- A sampler's level on the browse page's sample strip. -->
       <SetVariable name="ArcColorSampler">#e4e6e7</SetVariable>
+
+      <!-- The diagnostics page's meter strips and timecode scope layers,
+           generated per scheme by tools/generate.py. A path without a
+           prefix resolves inside this skin (skin:). -->
+      <SetVariable name="DiagDir">diag/white</SetVariable>
     </Scheme><!-- White Phosphor -->
   <!-- TERMINAL-WIDE-SCHEMES-END -->
   </Schemes>

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="288" height="18" viewBox="0 0 288 18" version="1.1">
+  <rect x="34.9" y="0" width="1" height="4" fill="#6c7566"/>
+  <text x="35.4" y="16" fill="#929e8a" font-family="'Cascadia Mono','Consolas','DejaVu Sans Mono','Menlo',monospace" font-size="13" text-anchor="middle">-40</text>
+  <rect x="88.4" y="0" width="1" height="4" fill="#6c7566"/>
+  <text x="88.9" y="16" fill="#929e8a" font-family="'Cascadia Mono','Consolas','DejaVu Sans Mono','Menlo',monospace" font-size="13" text-anchor="middle">-30</text>
+  <rect x="181.3" y="0" width="1" height="4" fill="#6c7566"/>
+  <text x="181.8" y="16" fill="#929e8a" font-family="'Cascadia Mono','Consolas','DejaVu Sans Mono','Menlo',monospace" font-size="13" text-anchor="middle">-20</text>
+  <rect x="239.8" y="0" width="1" height="4" fill="#6c7566"/>
+  <text x="240.3" y="16" fill="#929e8a" font-family="'Cascadia Mono','Consolas','DejaVu Sans Mono','Menlo',monospace" font-size="13" text-anchor="middle">-15</text>
+</svg>

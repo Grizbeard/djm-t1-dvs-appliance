@@ -695,3 +695,83 @@ QMenu QCheckBox::indicator {
 #WifiKeyboard QPushButton[text="⌫"] {
   font-size: 48px;
 }
+
+/************** options page: the diagnostics page ***************************/
+
+/* diag.xml. Read at arm's length while something is wrong, so the numbers
+   are as large as the deck's secondary readouts and the words on the flags
+   as large as the option captions allow in 34px. */
+#DiagPage WPushButton {
+  font-size: 18px;
+  font-weight: bold;
+  text-transform: lowercase;
+  margin: 1px;
+  padding: 0px;
+}
+
+#DiagHeader WPushButton#DiagBack {
+  font-size: 24px;
+}
+
+#DiagPage WPushButton#DiagScopeToggle {
+  font-size: 20px;
+}
+
+#DiagTitle {
+  font-size: 24px;
+  font-weight: bold;
+  margin-left: 16px;
+  qproperty-alignment: 'AlignLeft | AlignVCenter';
+}
+
+#DiagSection {
+  font-size: 19px;
+  font-weight: bold;
+  text-transform: lowercase;
+  qproperty-alignment: 'AlignLeft | AlignBottom';
+}
+
+#DiagDeckLabel {
+  font-size: 22px;
+  font-weight: bold;
+  qproperty-alignment: 'AlignLeft | AlignVCenter';
+}
+
+#DiagCaption,
+#DiagMeterNote {
+  font-size: 18px;
+  text-transform: lowercase;
+  qproperty-alignment: 'AlignLeft | AlignVCenter';
+}
+
+#DiagMeterCaption {
+  font-size: 18px;
+  font-weight: bold;
+  qproperty-alignment: 'AlignCenter';
+}
+
+#DiagValue {
+  font-size: 22px;
+  qproperty-alignment: 'AlignLeft | AlignVCenter';
+}
+
+#DiagFxUnit {
+  font-size: 20px;
+  font-weight: bold;
+  qproperty-alignment: 'AlignLeft | AlignVCenter';
+}
+
+#DiagFxName {
+  font-size: 18px;
+  padding-left: 6px;
+  qproperty-alignment: 'AlignLeft | AlignVCenter';
+}
+
+#DiagDeckPanel {
+  margin: 2px;
+  padding: 4px 6px;
+}
+
+#DiagCentre {
+  padding: 2px 12px;
+}

@@ -25,6 +25,7 @@ palettes/<name>.json               colours + role assignments
         +-- mixxx/skins/Terminal-wide/style_<dir>.qss   the scheme stylesheet
         +-- mixxx/skins/Terminal-wide/skin.xml          the <Schemes> block
         +-- mixxx/skins/Terminal-wide/launch/           launch wordmark per scheme
+        +-- mixxx/skins/Terminal-wide/diag/<dir>/       diagnostics meter + scope images
         +-- mixxx/skins/Terminal-wide/library/<Name>/   sidebar icons (copied)
 ```
 
@@ -45,8 +46,13 @@ Both names resolve as tokens, and an unknown token is a hard error rather than a
 silently unstyled widget.
 
 This is a fraction of the size of `tools/terminal_skin/generate.py` in the Mixxx
-tree, because Terminal-wide ships **no image assets of its own**: every control
-is a word on a block, so there are no icon SVGs to flatten and repaint.
+tree, because Terminal-wide ships **almost no image assets of its own**: every
+control is a word on a block, so there are no icon SVGs to flatten and repaint.
+The exceptions are generated here too: the launch wordmark, and the
+diagnostics page's meter strips (lit and unlit blocks, and the dB marks under
+them) and timecode-scope layers in `diag/<dir>/`, because `<VuMeter>` and
+`<Spinny>` draw only images. The meter's zones and marks are placed with
+Mixxx's own meter law (`vu_parameter`), so they match what the bar shows.
 
 ## The library icons
 

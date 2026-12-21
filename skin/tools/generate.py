@@ -13,15 +13,18 @@ and should never be hand-edited.
 
 Terminal-wide ships almost no image assets, which is why this is a fraction
 of the size of the Terminal skin's own generator in the Mixxx tree: there are
-no icon SVGs to flatten and repaint, only text on blocks. The one exception is
+no icon SVGs to flatten and repaint, only text on blocks. The exceptions are
 the launch screen's wordmark (launch/), which a stylesheet can only show as an
-image, and that is generated here too.
+image, and the diagnostics page's meter strips and timecode scope layers
+(diag/), which <VuMeter> and <Spinny> can only draw from images. Both are
+generated here too.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import sys
 import xml.etree.ElementTree as ET
@@ -201,6 +204,144 @@ def build_launch_logos(palettes: list[Palette], check: bool, stale: list) -> Non
               check, stale)
 
 
+# --------------------------------------------------------------- diag page --
+# The diagnostics page (options -> diagnostics) is the one place this skin has
+# level meters, and <VuMeter> can only draw images: a lit strip it reveals up
+# to the level (PathVu) over an unlit one (PathBack). They are generated here,
+# per scheme, into diag/<scheme>/, so a meter recolours with the palette like
+# everything else. Each scheme's <Scheme> block points DiagDir at its folder.
+#
+# The images are exactly the widgets' size (templates/diag_meter.xml and
+# diag_scope.xml), so nothing is scaled:
+# WVuMeterGLSL draws the lit strip 1:1 when the two sizes agree.
+METER_W = 288
+METER_H = 18
+METER_SEG = 6  # a lit block
+METER_GAP = 2  # and the black between two blocks: a terminal bar graph
+SCALE_H = 18
+SCOPE = 200  # the timecode scope (a <Spinny>), square
+
+# Where Mixxx's meter puts a level. EngineVuMeter (enginevumeter.cpp) shows
+# log10(32767 * a / 1000 + 1), clamped to 1, where a is the mean absolute
+# sample over ~1/30 s: not dBFS, and full at a = 0.275, about -11 dB average.
+# Music that peaks near full scale sits close to the top; the clip light, not
+# the bar, is what says a sample went over.
+METER_TICKS_DB = (-40, -30, -20, -15)
+METER_ZONE_MID_DB = -20  # vu_low below, vu_mid from here
+METER_ZONE_HIGH_DB = -15  # vu_high from here to full: the top five blocks
+
+
+def vu_parameter(db: float) -> float:
+    """The meter position (0..1) for a mean-absolute level in dB."""
+    level = 10 ** (db / 20.0)
+    return min(1.0, math.log10(32767.0 * level / 1000.0 + 1.0))
+
+
+def meter_svg(colors: list[str]) -> str:
+    """A strip of METER_W / (SEG + GAP) blocks, one colour per block."""
+    pitch = METER_SEG + METER_GAP
+    rects = [
+        f'  <rect x="{i * pitch}" y="0" width="{METER_SEG}" height="{METER_H}"'
+        f' fill="{color}"/>'
+        for i, color in enumerate(colors)
+    ]
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{METER_W}"'
+        f' height="{METER_H}" viewBox="0 0 {METER_W} {METER_H}" version="1.1">\n'
+        + "\n".join(rects)
+        + "\n</svg>\n"
+    )
+
+
+def meter_zone_colors(tokens: dict) -> list[str]:
+    """Each block's lit colour: vu_low, vu_mid, vu_high by where it starts."""
+    pitch = METER_SEG + METER_GAP
+    mid = vu_parameter(METER_ZONE_MID_DB) * METER_W
+    high = vu_parameter(METER_ZONE_HIGH_DB) * METER_W
+    colors = []
+    for i in range(METER_W // pitch):
+        x = i * pitch
+        if x >= high:
+            colors.append(tokens["vu_high"])
+        elif x >= mid:
+            colors.append(tokens["vu_mid"])
+        else:
+            colors.append(tokens["vu_low"])
+    return colors
+
+
+def meter_scale_svg(tokens: dict) -> str:
+    """The dB marks under a meter: a tick and a number at each of
+    METER_TICKS_DB, placed where the meter itself puts that level."""
+    parts = []
+    for db in METER_TICKS_DB:
+        x = vu_parameter(db) * METER_W
+        parts.append(
+            f'  <rect x="{x - 0.5:.1f}" y="0" width="1" height="4"'
+            f' fill="{tokens["fg_faint"]}"/>'
+        )
+        # Keep the last label inside the strip.
+        anchor = "end" if x > METER_W - 16 else "middle"
+        parts.append(
+            f'  <text x="{x:.1f}" y="{SCALE_H - 2}" fill="{tokens["fg_dim"]}"'
+            f' font-family="{MONO}" font-size="13"'
+            f' text-anchor="{anchor}">{db}</text>'
+        )
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{METER_W}"'
+        f' height="{SCALE_H}" viewBox="0 0 {METER_W} {SCALE_H}" version="1.1">\n'
+        + "\n".join(parts)
+        + "\n</svg>\n"
+    )
+
+
+def scope_back_svg(tokens: dict) -> str:
+    """Behind the timecode scope: a ring where a clean signal's circle should
+    land, and a faint crosshair, so an empty scope still reads as a scope."""
+    c = SCOPE / 2
+    r = SCOPE / 2 - 2
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{SCOPE}"'
+        f' height="{SCOPE}" viewBox="0 0 {SCOPE} {SCOPE}" version="1.1">\n'
+        f'  <rect x="0" y="0" width="{SCOPE}" height="{SCOPE}" fill="{tokens["bg"]}"/>\n'
+        f'  <line x1="{c}" y1="8" x2="{c}" y2="{SCOPE - 8}"'
+        f' stroke="{tokens["border"]}" stroke-width="1"/>\n'
+        f'  <line x1="8" y1="{c}" x2="{SCOPE - 8}" y2="{c}"'
+        f' stroke="{tokens["border"]}" stroke-width="1"/>\n'
+        f'  <circle cx="{c}" cy="{c}" r="{r}" fill="none"'
+        f' stroke="{tokens["border_lit"]}" stroke-width="2"/>\n'
+        "</svg>\n"
+    )
+
+
+def scope_tick_svg(tokens: dict) -> str:
+    """The platter mark: a short radial bar at twelve o'clock. <Spinny> turns
+    its foreground with the deck's play position, so this goes round at the
+    speed the record is really turning - or does not, which is the point."""
+    c = SCOPE / 2
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{SCOPE}"'
+        f' height="{SCOPE}" viewBox="0 0 {SCOPE} {SCOPE}" version="1.1">\n'
+        f'  <rect x="{c - 3}" y="2" width="6" height="22" fill="{tokens["accent"]}"/>\n'
+        "</svg>\n"
+    )
+
+
+def build_diag_images(palettes: list[Palette], check: bool, stale: list) -> None:
+    """diag/<scheme>/: the meter strips, their scale and the scope's two
+    layers, for the diagnostics page."""
+    for palette in palettes:
+        tokens = palette.tokens()
+        out = SKIN / "diag" / palette.dir
+        lit = meter_zone_colors(tokens)
+        write(out / "vu_lit.svg", meter_svg(lit), check, stale)
+        write(out / "vu_back.svg", meter_svg([tokens["block_hi"]] * len(lit)),
+              check, stale)
+        write(out / "vu_scale.svg", meter_scale_svg(tokens), check, stale)
+        write(out / "scope_back.svg", scope_back_svg(tokens), check, stale)
+        write(out / "scope_tick.svg", scope_tick_svg(tokens), check, stale)
+
+
 def build_qss(palettes: list[Palette], check: bool, stale: list) -> None:
     template = (HERE / "templates" / "style.qss.in").read_text(encoding="utf-8")
     for palette in palettes:
@@ -299,6 +440,7 @@ def main() -> int:
     stale: list = []
     build_qss(selected, args.check, stale)
     build_launch_logos(selected, args.check, stale)
+    build_diag_images(selected, args.check, stale)
     build_skin_xml(all_palettes, args.check, stale)
     if args.from_terminal:
         sync_library_icons(args.from_terminal, args.check, stale)

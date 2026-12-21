@@ -1,0 +1,41 @@
+<!DOCTYPE template>
+<!--
+  Description:
+    One effect slot in a diagnostics fx row: its number, lit while the slot
+    is on, and the name of the effect loaded in it (empty when none is).
+
+  Variables:
+    FxUnit: 1 to 4
+    FxNum:  1 to 3
+-->
+<Template>
+  <WidgetGroup>
+    <ObjectName>DiagFxSlot</ObjectName>
+    <Layout>horizontal</Layout>
+    <!-- Ignored across, like the fx page's slot columns, so the three slots
+         split what the row leaves evenly whatever their effects are called. -->
+    <SizePolicy>i,f</SizePolicy>
+    <Size>0me,34f</Size>
+    <Children>
+      <PushButton>
+        <ObjectName>DiagFxSlotOn</ObjectName>
+        <Size>32f,32f</Size>
+        <NumberStates>2</NumberStates>
+        <State><Number>0</Number><Text><Variable name="FxNum"/></Text></State>
+        <State><Number>1</Number><Text><Variable name="FxNum"/></Text></State>
+        <Connection>
+          <ConfigKey>[EffectRack1_EffectUnit<Variable name="FxUnit"/>_Effect<Variable name="FxNum"/>],enabled</ConfigKey>
+          <BindProperty>displayValue</BindProperty>
+        </Connection>
+      </PushButton>
+      <EffectName>
+        <ObjectName>DiagFxName</ObjectName>
+        <SizePolicy>i,f</SizePolicy>
+        <Size>0me,32f</Size>
+        <EffectUnit><Variable name="FxUnit"/></EffectUnit>
+        <Effect><Variable name="FxNum"/></Effect>
+        <Elide>right</Elide>
+      </EffectName>
+    </Children>
+  </WidgetGroup>
+</Template>
