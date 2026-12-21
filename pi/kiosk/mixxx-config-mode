@@ -1,0 +1,138 @@
+#!/bin/bash
+# Set Mixxx up from another computer: hand Mixxx over from the panel to a
+# private, full-size screen reachable over VNC through SSH, then hand it back.
+#
+#   mixxx-config-mode          on the Pi, over SSH: start config mode (blocks)
+#   mixxx-config-mode done     from a second SSH session: close the config Mixxx
+#
+# From the Mac (or any computer):
+#
+#   ssh -L 5900:localhost:5900 griz@djm-t1.local mixxx-config-mode
+#   then point a VNC viewer at localhost:5900
+#
+# What it does:
+#
+#   1. Freezes the kiosk supervisor (SIGSTOP), so that Mixxx closing neither
+#      powers the Pi off nor gets restarted, and marks the close as a restart.
+#   2. Closes the panel's Mixxx the clean way (through the compositor), so it
+#      saves its settings, and waits until it has gone.
+#   3. Starts a second labwc on the headless backend (no screen, rendered on
+#      the Pi's GPU) at CONFIG_SIZE, wayvnc on 127.0.0.1 only, and a normal
+#      windowed Mixxx in it: the same settings, library, mapping and sound card
+#      as the panel's, at a size where Preferences fits. Ctrl+P opens it.
+#   4. When that Mixxx exits (closed in the viewer, or `mixxx-config-mode done`),
+#      stops the headless session and lets the supervisor carry on. It finds
+#      the restart mark and starts Mixxx on the panel again, with whatever was
+#      changed.
+#
+# The supervisor is let go however this script ends (trap on EXIT), so a
+# failure cannot leave the panel without Mixxx. A config Mixxx that crashes
+# just ends config mode.
+#
+# wayvnc listens on 127.0.0.1 without a password: only someone already signed
+# in to the Pi over SSH can reach it, through the tunnel.
+#
+# Do not change the skin in Preferences: the panel needs Terminal-wide.
+#
+# SPDX-License-Identifier: MIT
+set -uo pipefail
+
+MIXXX=/opt/mixxx/bin/mixxx
+APP_ID=org.mixxx.Mixxx
+CONFIG_SIZE=${CONFIG_SIZE:-1920x1080}
+VNC_PORT=${VNC_PORT:-5900}
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+KIOSK_DISPLAY=wayland-0
+STATE=$XDG_RUNTIME_DIR/mixxx-config-mode
+RESTART_FLAG=$XDG_RUNTIME_DIR/mixxx-kiosk.restart   # as in mixxx-kiosk
+SPLASH=$HOME/.local/bin/kiosk-splash
+SPLASH_STATUS=$XDG_RUNTIME_DIR/kiosk-splash.status
+
+say() { printf '==> %s\n' "$*" >&2; logger -t mixxx-config-mode -- "$*"; }
+die() { say "$*"; exit 1; }
+
+# --- inside the headless labwc (started by labwc -s) -------------------------
+if [ "${1:-}" = --inside ]; then
+    echo "$WAYLAND_DISPLAY" >"$STATE/display"
+    for _ in $(seq 1 50); do wlr-randr >/dev/null 2>&1 && break; sleep 0.1; done
+    out=$(wlr-randr 2>/dev/null | awk 'NR == 1 {print $1}')
+    [ -n "$out" ] && wlr-randr --output "$out" --custom-mode "$CONFIG_SIZE" 2>/dev/null
+    wayvnc --log-level=warning 127.0.0.1 "$VNC_PORT" &
+    vnc=$!
+    say "config Mixxx starting on $WAYLAND_DISPLAY ($CONFIG_SIZE); VNC on 127.0.0.1:$VNC_PORT"
+    QT_QPA_PLATFORM=wayland "$MIXXX"
+    say "config Mixxx exited ($?)"
+    kill "$vnc" 2>/dev/null
+    labwc --exit 2>/dev/null || kill "${LABWC_PID:-0}" 2>/dev/null
+    exit 0
+fi
+
+# --- done: close the config Mixxx from another SSH session ---------------------
+if [ "${1:-}" = done ]; then
+    [ -r "$STATE/display" ] || die "config mode is not running"
+    WAYLAND_DISPLAY=$(cat "$STATE/display") wlrctl toplevel close "app_id:$APP_ID" ||
+        die "could not ask the config Mixxx to close"
+    say "asked the config Mixxx to close; config mode ends once it has saved"
+    exit 0
+fi
+
+[ $# -eq 0 ] || { sed -n '5,6p' "$0" | sed 's/^# //'; exit 2; }
+[ "$(id -u)" != 0 ] || die "run it as the kiosk user, not root"
+
+# --- start config mode -----------------------------------------------------
+mkdir -p "$STATE"
+exec 9>"$STATE/lock"
+flock -n 9 || die "config mode is already running"
+
+sup=$(pgrep -f "^/bin/bash $HOME/.local/bin/mixxx-kiosk\$") ||
+    die "the kiosk supervisor is not running (is the panel in the kiosk session?)"
+mpid=$(pgrep -x mixxx) || die "Mixxx is not running on the panel"
+
+cleanup() {
+    rm -f "$STATE/display"
+    kill -CONT "$sup" 2>/dev/null && say "kiosk supervisor resumed; it starts Mixxx on the panel again"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM HUP
+
+say "freezing the kiosk supervisor (pid $sup)"
+kill -STOP "$sup" || die "could not freeze the supervisor"
+touch "$RESTART_FLAG"   # so that, resumed, it restarts Mixxx rather than powering off
+
+say "closing the panel's Mixxx (pid $mpid) so it saves its settings"
+WAYLAND_DISPLAY=$KIOSK_DISPLAY wlrctl toplevel close "app_id:$APP_ID"
+# Its parent is frozen, so it stays a zombie once it has exited: wait for Z.
+gone() { ! ps -o stat= -p "$mpid" 2>/dev/null | grep -qv Z; }
+for _ in $(seq 1 30); do gone && break; sleep 1; done
+gone || die "Mixxx did not close within 30 s (a dialog open on the panel?); left it running"
+
+# A line on the panel, so nobody takes the black screen for a crash.
+if [ -x "$SPLASH" ]; then
+    printf '%s\n' "in setup over the network" >"$SPLASH_STATUS"
+    WAYLAND_DISPLAY=$KIOSK_DISPLAY "$SPLASH" >/dev/null 2>&1 &
+fi
+
+cfg=$STATE/labwc
+mkdir -p "$cfg"
+cat >"$cfg/rc.xml" <<'EOF'
+<?xml version="1.0"?>
+<openbox_config xmlns="http://openbox.org/3.4/rc">
+  <windowRules>
+    <windowRule identifier="org.mixxx.Mixxx" type="dialog">
+      <action name="ToggleAlwaysOnTop" />
+    </windowRule>
+  </windowRules>
+</openbox_config>
+EOF
+cat >"$cfg/environment" <<'EOF'
+XKB_DEFAULT_MODEL=pc105
+XKB_DEFAULT_LAYOUT=us
+XCURSOR_SIZE=24
+EOF
+: >"$cfg/autostart"     # nothing: above all, not a second mixxx-kiosk
+
+say "starting the headless session; connect a VNC viewer to localhost:$VNC_PORT through the SSH tunnel"
+say "close Mixxx in the viewer, or run 'mixxx-config-mode done', to hand it back to the panel"
+WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 WLR_LIBINPUT_NO_DEVICES=1 \
+    labwc -C "$cfg" -s "$0 --inside"
+say "headless session ended"
