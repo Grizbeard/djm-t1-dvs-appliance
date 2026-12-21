@@ -1,0 +1,24 @@
+<?xml version='1.0' encoding='utf-8'?>
+<MixxxControllerPreset schemaVersion="1" mixxxVersion="2.5.0+">
+    <info>
+        <name>T1 panel link</name>
+        <author>DJM-T1 appliance</author>
+        <description>Links buttons on the Terminal-wide skin's options page to the Pi, over ALSA's MIDI Through port. See pi/panel-link/README.md.</description>
+    </info>
+    <controller id="Midi Through Port-0">
+        <scriptfiles>
+            <file functionprefix="T1Panel" filename="T1-Panel-scripts.js"/>
+        </scriptfiles>
+        <controls>
+            <control>
+                <group>[TerminalWide]</group>
+                <key>T1Panel.heardLight</key>
+                <description>djm-panel: state of the WLED light</description>
+                <status>0xBF</status>
+                <midino>0x20</midino>
+                <options><script-binding/></options>
+            </control>
+        </controls>
+        <outputs/>
+    </controller>
+</MixxxControllerPreset>

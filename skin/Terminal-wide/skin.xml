@@ -100,6 +100,13 @@
            deck (a <Spinny> scratches on a press). Nothing sets it to 1. -->
       <attribute config_key="[TerminalWide],diag_scope_touch">0</attribute>
 
+      <!-- The options page's WLED button (pi/panel-link). Any change of
+           wled_tap is a press. wled_state is the button's text, set by the T1
+           panel link mapping: 0 off, 1 on, 2 looking, 3 no strip, 4 error,
+           5 no link, which it stays at without that mapping. -->
+      <attribute config_key="[TerminalWide],wled_tap">0</attribute>
+      <attribute config_key="[TerminalWide],wled_state">5</attribute>
+
       <attribute persist="true" config_key="[Skin],show_intro_outro_cues">1</attribute>
       <attribute persist="true" config_key="[Skin],show_library_coverart">0</attribute>
       <attribute persist="true" config_key="[Microphone],show_microphone">0</attribute>

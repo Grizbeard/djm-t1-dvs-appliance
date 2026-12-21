@@ -1,0 +1,15 @@
+# Does on the Pi what buttons on the panel's options page ask for
+# (pi/panel-link). A user service, like the appliance's others.
+[Unit]
+Description=DJM-T1 panel buttons that act on the Pi
+After=djm-midi-kernel.service
+
+[Service]
+ExecStart=/usr/bin/python3 %h/.local/bin/djm-panel.py
+Environment=PYTHONUNBUFFERED=1
+Restart=always
+RestartSec=3
+Nice=10
+
+[Install]
+WantedBy=default.target
