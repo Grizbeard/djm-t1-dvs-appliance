@@ -37,7 +37,7 @@
         <State><Number>1</Number><Text>on</Text></State>
         <Connection>
           <ConfigKey><Variable name="FxUnitGroup"/>,enabled</ConfigKey>
-          <BindProperty>displayValue</BindProperty>
+          <ConnectValueFromWidget>false</ConnectValueFromWidget>
         </Connection>
       </PushButton>
 
@@ -49,7 +49,7 @@
         <State><Number>1</Number><Text>1</Text></State>
         <Connection>
           <ConfigKey><Variable name="FxUnitGroup"/>,group_[Channel1]_enable</ConfigKey>
-          <BindProperty>displayValue</BindProperty>
+          <ConnectValueFromWidget>false</ConnectValueFromWidget>
         </Connection>
       </PushButton>
 
@@ -61,7 +61,7 @@
         <State><Number>1</Number><Text>2</Text></State>
         <Connection>
           <ConfigKey><Variable name="FxUnitGroup"/>,group_[Channel2]_enable</ConfigKey>
-          <BindProperty>displayValue</BindProperty>
+          <ConnectValueFromWidget>false</ConnectValueFromWidget>
         </Connection>
       </PushButton>
 

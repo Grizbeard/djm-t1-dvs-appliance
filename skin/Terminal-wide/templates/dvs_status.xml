@@ -18,8 +18,10 @@
     Rendered as text on a block rather than a pixmap, so it needs no image
     asset and recolours with the palette like everything else.
 
-    displayValue only: there is no ButtonState connection, so the widget has no
-    control to write to and a stray touch does nothing.
+    Display only: the connection has no ButtonState and ConnectValueFromWidget
+    is false, so the widget has no control to write to and a stray touch does
+    nothing. (Not <BindProperty>displayValue: that property is read-only, so the
+    text would stay at state 0 for ever, with a warning in mixxx.log.)
 
   Variables:
     ChanNum: deck number, 1 or 2
@@ -53,7 +55,7 @@ err  - no usable timecode</Tooltip>
     </State>
     <Connection>
       <ConfigKey>[Channel<Variable name="ChanNum"/>],vinylcontrol_status</ConfigKey>
-      <BindProperty>displayValue</BindProperty>
+      <ConnectValueFromWidget>false</ConnectValueFromWidget>
     </Connection>
   </PushButton>
 </Template>

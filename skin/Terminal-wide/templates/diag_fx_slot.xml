@@ -25,7 +25,7 @@
         <State><Number>1</Number><Text><Variable name="FxNum"/></Text></State>
         <Connection>
           <ConfigKey>[EffectRack1_EffectUnit<Variable name="FxUnit"/>_Effect<Variable name="FxNum"/>],enabled</ConfigKey>
-          <BindProperty>displayValue</BindProperty>
+          <ConnectValueFromWidget>false</ConnectValueFromWidget>
         </Connection>
       </PushButton>
       <EffectName>

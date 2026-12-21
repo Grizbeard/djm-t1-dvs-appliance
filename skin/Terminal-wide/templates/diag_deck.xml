@@ -85,7 +85,7 @@
             <State><Number>2</Number><Text>const</Text></State>
             <Connection>
               <ConfigKey><Variable name="Group"/>,vinylcontrol_mode</ConfigKey>
-              <BindProperty>displayValue</BindProperty>
+              <ConnectValueFromWidget>false</ConnectValueFromWidget>
             </Connection>
           </PushButton>
           <Template src="skin:templates/diag_flag.xml">

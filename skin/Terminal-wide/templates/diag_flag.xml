@@ -5,7 +5,7 @@
     treatment says whether the state is the expected one.
 
     Built like the deck header's tc status (dvs_status.xml): a push button
-    with a displayValue connection and no ButtonState, so it has nothing to
+    with a display-only connection and no ButtonState, so it has nothing to
     write and a stray touch changes nothing.
 
     Three object names, which the stylesheet treats differently:
@@ -34,7 +34,7 @@
     </State>
     <Connection>
       <ConfigKey><Variable name="ConfigKey"/></ConfigKey>
-      <BindProperty>displayValue</BindProperty>
+      <ConnectValueFromWidget>false</ConnectValueFromWidget>
     </Connection>
   </PushButton>
 </Template>
