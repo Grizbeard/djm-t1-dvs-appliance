@@ -1,0 +1,82 @@
+<!DOCTYPE template>
+<!--
+  Description:
+    One channel of a level meter on the diagnostics page: a caption, the bar,
+    and a clip light.
+
+    The bar is a <VuMeter> over two images generated per scheme by
+    tools/generate.py into diag/<scheme>/ (DiagDir is set in each <Scheme>
+    block): the unlit blocks as PathBack and the lit ones as PathVu, which the
+    meter reveals up to the level. The images are exactly the widget's size;
+    PathBack's default FIXED mode also fixes the widget to that size, so the
+    bar is drawn 1:1 and no block is stretched.
+
+    The bar's scale is Mixxx's, not dBFS: EngineVuMeter (enginevumeter.cpp)
+    shows log10(32767 * a / 1000 + 1) of the mean absolute sample a, which is
+    full at about -11 dB average. A loud master sits near the top. The clip
+    light is the hard fact: peak_indicator goes to 1 for half a second when a
+    sample in the buffer passes full scale (SampleUtil::sumAbsPerChannel).
+
+    Peak hold: one block (6px) held 600ms, then falling.
+
+  Variables:
+    Caption: L or R
+    VuKey:   the level control, e.g. [Channel1],vu_meter_left
+    PeakKey: its clip control, e.g. [Channel1],peak_indicator_left
+-->
+<Template>
+  <WidgetGroup>
+    <ObjectName>DiagMeterRow</ObjectName>
+    <Layout>horizontal</Layout>
+    <Size>0me,26f</Size>
+    <Children>
+
+      <Label>
+        <ObjectName>DiagMeterCaption</ObjectName>
+        <Size>28f,24f</Size>
+        <Text><Variable name="Caption"/></Text>
+      </Label>
+
+      <VuMeter>
+        <ObjectName>DiagMeter</ObjectName>
+        <Size>288f,18f</Size>
+        <PathBack><Variable name="DiagDir"/>/vu_back.svg</PathBack>
+        <PathVu><Variable name="DiagDir"/>/vu_lit.svg</PathVu>
+        <Horizontal>true</Horizontal>
+        <PeakHoldSize>6</PeakHoldSize>
+        <PeakHoldTime>600</PeakHoldTime>
+        <PeakFallTime>40</PeakFallTime>
+        <PeakFallStep>4</PeakFallStep>
+        <Connection>
+          <ConfigKey><Variable name="VuKey"/></ConfigKey>
+        </Connection>
+      </VuMeter>
+
+      <WidgetGroup>
+        <ObjectName>DiagGap</ObjectName>
+        <Size>8f,0me</Size>
+        <Children/>
+      </WidgetGroup>
+
+      <PushButton>
+        <ObjectName>DiagClip</ObjectName>
+        <Size>64f,24f</Size>
+        <NumberStates>2</NumberStates>
+        <State><Number>0</Number><Text>clip</Text></State>
+        <State><Number>1</Number><Text>clip</Text></State>
+        <Connection>
+          <ConfigKey><Variable name="PeakKey"/></ConfigKey>
+          <BindProperty>displayValue</BindProperty>
+        </Connection>
+      </PushButton>
+
+      <WidgetGroup>
+        <ObjectName>DiagFiller</ObjectName>
+        <Layout>horizontal</Layout>
+        <SizePolicy>me,me</SizePolicy>
+        <Children/>
+      </WidgetGroup>
+
+    </Children>
+  </WidgetGroup>
+</Template>

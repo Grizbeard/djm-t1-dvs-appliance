@@ -1,0 +1,40 @@
+<!DOCTYPE template>
+<!--
+  Description:
+    One read-only state on the diagnostics page: a word on a block, whose
+    treatment says whether the state is the expected one.
+
+    Built like the deck header's tc status (dvs_status.xml): a push button
+    with a displayValue connection and no ButtonState, so it has nothing to
+    write and a stray touch changes nothing.
+
+    Three object names, which the stylesheet treats differently:
+      DiagFlag       lit (accent) at 1, dim at 0 - neither state is a fault
+      DiagFlagWarn0  alarm at 0, quiet at 1 - 0 is the fault (no input...)
+      DiagFlagWarn1  alarm at 1, quiet at 0 - 1 is the fault (or a hazard)
+
+  Variables:
+    ObjectName: DiagFlag, DiagFlagWarn0 or DiagFlagWarn1
+    ConfigKey:  the control, fully qualified
+    Text0:      the word at 0
+    Text1:      the word at 1
+-->
+<Template>
+  <PushButton>
+    <ObjectName><Variable name="ObjectName"/></ObjectName>
+    <Size>0me,34f</Size>
+    <NumberStates>2</NumberStates>
+    <State>
+      <Number>0</Number>
+      <Text><Variable name="Text0"/></Text>
+    </State>
+    <State>
+      <Number>1</Number>
+      <Text><Variable name="Text1"/></Text>
+    </State>
+    <Connection>
+      <ConfigKey><Variable name="ConfigKey"/></ConfigKey>
+      <BindProperty>displayValue</BindProperty>
+    </Connection>
+  </PushButton>
+</Template>

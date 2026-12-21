@@ -1,0 +1,272 @@
+<!DOCTYPE template>
+<!--
+  Description:
+    The diagnostics page, for troubleshooting rather than playing: options ->
+    diagnostics opens it in place of the options page, and its back button
+    closes it, the same way the Wi-Fi panel works. [TerminalWide],diag_panel
+    is not persisted, so the options page always opens on its settings and
+    this page is only ever there because someone asked for it.
+
+    The playing pages have no meters on purpose (README, "There is no mixer
+    and there are no level meters"): the DJM-T1 does the mixing and has its
+    own. This page is the opt-in exception, for the questions the mixer cannot
+    answer: is Mixxx sending anything, is it clipping before it gets to the
+    mixer, is the timecode reaching the decoder and in what shape, and which
+    effect units are actually in the path.
+
+      deck 1: scope | state, levels, numbers || effect units | master || deck 2
+
+    Nothing on it writes to the mix. Every widget is display-only except back
+    and the two "scope" buttons, which only switch the scope drawing on.
+
+    Layout, at 1920x480 inside the options page's 8/12px margins: the tab bar
+    44px, this page's header 52px, and the body the remaining ~370px. Each
+    deck panel is 620px (a 212px scope and the state column), the centre what
+    is left, about 650px. Seen in no renderer yet; see skin/DIAG-PANEL.md.
+-->
+<Template>
+  <WidgetGroup>
+    <ObjectName>DiagPage</ObjectName>
+    <Layout>vertical</Layout>
+    <SizePolicy>me,me</SizePolicy>
+    <Connection>
+      <ConfigKey>[TerminalWide],diag_panel</ConfigKey>
+      <BindProperty>visible</BindProperty>
+    </Connection>
+    <Children>
+
+      <!-- Back, the title, and the audio engine's own health: the sample
+           rate and output latency Mixxx is running at, how much of each audio
+           callback the engine uses (audio_latency_usage, a fraction: near 1
+           means it is about to miss one), the count of missed callbacks
+           (xruns) since start, a light while one is happening, and the vinyl
+           input boost from Preferences > Vinyl Control. -->
+      <WidgetGroup>
+        <ObjectName>DiagHeader</ObjectName>
+        <Layout>horizontal</Layout>
+        <Size>0me,52f</Size>
+        <Children>
+
+          <PushButton>
+            <ObjectName>DiagBack</ObjectName>
+            <Size>160f,50f</Size>
+            <NumberStates>2</NumberStates>
+            <State><Number>0</Number><Text>&lt; back</Text></State>
+            <State><Number>1</Number><Text>&lt; back</Text></State>
+            <Connection>
+              <ConfigKey>[TerminalWide],diag_panel</ConfigKey>
+              <ButtonState>LeftButton</ButtonState>
+            </Connection>
+          </PushButton>
+
+          <Label>
+            <ObjectName>DiagTitle</ObjectName>
+            <Size>200f,50f</Size>
+            <Text>diagnostics</Text>
+          </Label>
+
+          <Template src="skin:templates/diag_readout.xml">
+            <SetVariable name="Caption">hz</SetVariable>
+            <SetVariable name="CaptionWidth">40</SetVariable>
+            <SetVariable name="ConfigKey">[App],samplerate</SetVariable>
+            <SetVariable name="Digits">0</SetVariable>
+            <SetVariable name="Format">%1</SetVariable>
+          </Template>
+          <Template src="skin:templates/diag_readout.xml">
+            <SetVariable name="Caption">ms</SetVariable>
+            <SetVariable name="CaptionWidth">40</SetVariable>
+            <SetVariable name="ConfigKey">[App],output_latency_ms</SetVariable>
+            <SetVariable name="Digits">1</SetVariable>
+            <SetVariable name="Format">%1</SetVariable>
+          </Template>
+          <Template src="skin:templates/diag_readout.xml">
+            <SetVariable name="Caption">dsp</SetVariable>
+            <SetVariable name="CaptionWidth">52</SetVariable>
+            <SetVariable name="ConfigKey">[App],audio_latency_usage</SetVariable>
+            <SetVariable name="Digits">2</SetVariable>
+            <SetVariable name="Format">%1</SetVariable>
+          </Template>
+          <Template src="skin:templates/diag_readout.xml">
+            <SetVariable name="Caption">xruns</SetVariable>
+            <SetVariable name="CaptionWidth">76</SetVariable>
+            <SetVariable name="ConfigKey">[App],audio_latency_overload_count</SetVariable>
+            <SetVariable name="Digits">0</SetVariable>
+            <SetVariable name="Format">%1</SetVariable>
+          </Template>
+          <WidgetGroup>
+            <ObjectName>DiagHeaderFlag</ObjectName>
+            <Layout>horizontal</Layout>
+            <Size>140f,50f</Size>
+            <Children>
+              <Template src="skin:templates/diag_flag.xml">
+                <SetVariable name="ObjectName">DiagFlagWarn1</SetVariable>
+                <SetVariable name="ConfigKey">[App],audio_latency_overload</SetVariable>
+                <SetVariable name="Text0">no xrun</SetVariable>
+                <SetVariable name="Text1">xrun</SetVariable>
+              </Template>
+            </Children>
+          </WidgetGroup>
+          <Template src="skin:templates/diag_readout.xml">
+            <SetVariable name="Caption">vinyl boost</SetVariable>
+            <SetVariable name="CaptionWidth">140</SetVariable>
+            <SetVariable name="ConfigKey">[VinylControl],gain</SetVariable>
+            <SetVariable name="Digits">1</SetVariable>
+            <SetVariable name="Format">x%1</SetVariable>
+          </Template>
+
+        </Children>
+      </WidgetGroup>
+
+      <WidgetGroup>
+        <ObjectName>DiagBody</ObjectName>
+        <Layout>horizontal</Layout>
+        <SizePolicy>me,me</SizePolicy>
+        <Children>
+
+          <!-- Deck 1, scope at the outer edge, as deck 2's is. -->
+          <WidgetGroup>
+            <ObjectName>DiagDeckPanel</ObjectName>
+            <Layout>horizontal</Layout>
+            <Size>620f,0me</Size>
+            <Children>
+              <Template src="skin:templates/diag_scope.xml">
+                <SetVariable name="ChanNum">1</SetVariable>
+              </Template>
+              <Template src="skin:templates/diag_deck.xml">
+                <SetVariable name="ChanNum">1</SetVariable>
+              </Template>
+            </Children>
+          </WidgetGroup>
+
+          <WidgetGroup>
+            <ObjectName>DiagCentre</ObjectName>
+            <Layout>vertical</Layout>
+            <SizePolicy>me,me</SizePolicy>
+            <Children>
+
+              <Label>
+                <ObjectName>DiagSection</ObjectName>
+                <Size>0me,26f</Size>
+                <Text>effect units</Text>
+              </Label>
+
+              <WidgetGroup>
+                <ObjectName>DiagFxHead</ObjectName>
+                <Layout>horizontal</Layout>
+                <Size>0me,22f</Size>
+                <Children>
+                  <Label>
+                    <ObjectName>DiagCaption</ObjectName>
+                    <Size>112f,20f</Size>
+                    <Text>unit</Text>
+                  </Label>
+                  <Label>
+                    <ObjectName>DiagCaption</ObjectName>
+                    <Size>80f,20f</Size>
+                    <Text>decks</Text>
+                  </Label>
+                  <Label>
+                    <ObjectName>DiagCaption</ObjectName>
+                    <Size>64f,20f</Size>
+                    <Text>mix</Text>
+                  </Label>
+                  <Label>
+                    <ObjectName>DiagCaption</ObjectName>
+                    <Size>0me,20f</Size>
+                    <Text>slots</Text>
+                  </Label>
+                </Children>
+              </WidgetGroup>
+
+              <Template src="skin:templates/diag_fx_row.xml">
+                <SetVariable name="FxUnit">1</SetVariable>
+              </Template>
+              <Template src="skin:templates/diag_fx_row.xml">
+                <SetVariable name="FxUnit">2</SetVariable>
+              </Template>
+              <Template src="skin:templates/diag_fx_row.xml">
+                <SetVariable name="FxUnit">3</SetVariable>
+              </Template>
+              <Template src="skin:templates/diag_fx_row.xml">
+                <SetVariable name="FxUnit">4</SetVariable>
+              </Template>
+
+              <!-- The master: a placeholder until a settings change gives it
+                   a signal. The real master is the DJM-T1's analogue mix,
+                   which Mixxx does not see; Mixxx's own Main is unassigned
+                   on the appliance and its meter would show only Mixxx's
+                   share of the mix (skin/DIAG-PANEL.md). The plan there:
+                   take the mixer's REC OUT on USB in 5/6 as Auxiliary 1,
+                   held out of every Mixxx mix, purely to be metered. Until
+                   that is set up these bars stay at zero and the first flag
+                   says so. The second flag is the safety check for that
+                   plan: aux 1 in Main would send REC OUT back out through
+                   the master return, a feedback loop. -->
+              <Label>
+                <ObjectName>DiagSection</ObjectName>
+                <Size>0me,26f</Size>
+                <Text>master (placeholder: usb in 5/6 as aux 1)</Text>
+              </Label>
+
+              <Template src="skin:templates/diag_meter.xml">
+                <SetVariable name="Caption">L</SetVariable>
+                <SetVariable name="VuKey">[Auxiliary1],vu_meter_left</SetVariable>
+                <SetVariable name="PeakKey">[Auxiliary1],peak_indicator_left</SetVariable>
+              </Template>
+              <Template src="skin:templates/diag_meter.xml">
+                <SetVariable name="Caption">R</SetVariable>
+                <SetVariable name="VuKey">[Auxiliary1],vu_meter_right</SetVariable>
+                <SetVariable name="PeakKey">[Auxiliary1],peak_indicator_right</SetVariable>
+              </Template>
+              <Template src="skin:templates/diag_meter_scale.xml"/>
+
+              <WidgetGroup>
+                <ObjectName>DiagFlagRow</ObjectName>
+                <Layout>horizontal</Layout>
+                <Size>0me,36f</Size>
+                <Children>
+                  <Template src="skin:templates/diag_flag.xml">
+                    <SetVariable name="ObjectName">DiagFlagWarn0</SetVariable>
+                    <SetVariable name="ConfigKey">[Auxiliary1],input_configured</SetVariable>
+                    <SetVariable name="Text0">not set up</SetVariable>
+                    <SetVariable name="Text1">aux 1 input</SetVariable>
+                  </Template>
+                  <Template src="skin:templates/diag_flag.xml">
+                    <SetVariable name="ObjectName">DiagFlagWarn1</SetVariable>
+                    <SetVariable name="ConfigKey">[Auxiliary1],main_mix</SetVariable>
+                    <SetVariable name="Text0">out of mix</SetVariable>
+                    <SetVariable name="Text1">in mix: feedback</SetVariable>
+                  </Template>
+                </Children>
+              </WidgetGroup>
+
+              <WidgetGroup>
+                <ObjectName>DiagFiller</ObjectName>
+                <Layout>vertical</Layout>
+                <SizePolicy>me,me</SizePolicy>
+                <Children/>
+              </WidgetGroup>
+
+            </Children>
+          </WidgetGroup>
+
+          <WidgetGroup>
+            <ObjectName>DiagDeckPanel</ObjectName>
+            <Layout>horizontal</Layout>
+            <Size>620f,0me</Size>
+            <Children>
+              <Template src="skin:templates/diag_deck.xml">
+                <SetVariable name="ChanNum">2</SetVariable>
+              </Template>
+              <Template src="skin:templates/diag_scope.xml">
+                <SetVariable name="ChanNum">2</SetVariable>
+              </Template>
+            </Children>
+          </WidgetGroup>
+
+        </Children>
+      </WidgetGroup>
+
+    </Children>
+  </WidgetGroup>
+</Template>

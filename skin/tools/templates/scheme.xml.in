@@ -118,4 +118,9 @@
       <SetVariable name="ArcColorFxParameter">{{fg}}</SetVariable>
       <!-- A sampler's level on the browse page's sample strip. -->
       <SetVariable name="ArcColorSampler">{{fg}}</SetVariable>
+
+      <!-- The diagnostics page's meter strips and timecode scope layers,
+           generated per scheme by tools/generate.py. A path without a
+           prefix resolves inside this skin (skin:). -->
+      <SetVariable name="DiagDir">diag/{{scheme_dir}}</SetVariable>
     </Scheme><!-- {{scheme_name}} -->

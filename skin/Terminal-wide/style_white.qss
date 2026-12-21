@@ -1052,3 +1052,147 @@ QProgressBar::chunk {
   border: 1px solid #32383c;
   color: #666f75;
 }
+
+/* ------------------------------------------------------ diagnostics page -- */
+/* diag.xml. The deck panels are boxed like the decks page's; everything in
+   them sits on the ground colour. */
+#DiagPage,
+#DiagHeader,
+#DiagHeaderFlag,
+#DiagBody,
+#DiagCentre,
+#DiagDeckBody,
+#DiagDeckHeader,
+#DiagScopeColumn,
+#DiagScopeGuard,
+#DiagFlagRow,
+#DiagReadoutRow,
+#DiagReadout,
+#DiagFxHead,
+#DiagFxRow,
+#DiagFxSlot,
+#DiagMeterRow,
+#DiagScale,
+#DiagGap,
+#DiagFiller {
+  background-color: #000000;
+}
+
+#DiagDeckPanel {
+  background-color: #000000;
+  border: 1px solid #32383c;
+}
+
+#Mixxx #DiagHeader WPushButton#DiagBack {
+  background-color: #2e3438;
+  color: #f7f7f8;
+  border: none;
+}
+
+#DiagTitle,
+#DiagSection {
+  color: #e4e6e7;
+  background: transparent;
+}
+
+#DiagDeckLabel,
+#DiagFxUnit {
+  color: #e4e6e7;
+  background: transparent;
+}
+
+#DiagCaption,
+#DiagMeterNote,
+#DiagMeterCaption {
+  color: #939a9f;
+  background: transparent;
+}
+
+#DiagValue {
+  color: #f7f7f8;
+  background: transparent;
+}
+
+#DiagFxName {
+  color: #e4e6e7;
+  background: transparent;
+}
+
+/* Flags. The same rule as the tc status light: each state is a different
+   treatment, not just a different colour, so the monochrome schemes read too.
+   A plain state at rest is a dim block; an engaged one is filled with the
+   accent; an expected state that matters (input there, deck in Main) is
+   outlined; a fault is full reverse video in the record colour. */
+#Mixxx WPushButton#DiagFlag[displayValue="0"],
+#Mixxx WPushButton#DiagFlagWarn1[displayValue="0"] {
+  background-color: #111415;
+  border: 1px solid #111415;
+  color: #666f75;
+}
+
+#Mixxx WPushButton#DiagFlag[displayValue="1"] {
+  background-color: #e4e6e7;
+  border: 1px solid #e4e6e7;
+  color: #000000;
+}
+
+#Mixxx WPushButton#DiagFlagWarn0[displayValue="1"] {
+  background-color: #111415;
+  border: 1px solid #e4e6e7;
+  color: #e4e6e7;
+}
+
+#Mixxx WPushButton#DiagFlagWarn0[displayValue="0"],
+#Mixxx WPushButton#DiagFlagWarn1[displayValue="1"] {
+  background-color: #e4e6e7;
+  border: 1px solid #e4e6e7;
+  color: #000000;
+}
+
+/* Vinyl mode is a selector: one block in every state, the word carries it. */
+#Mixxx WPushButton#DiagMode[displayValue="0"],
+#Mixxx WPushButton#DiagMode[displayValue="1"],
+#Mixxx WPushButton#DiagMode[displayValue="2"] {
+  background-color: #111415;
+  border: 1px solid #111415;
+  color: #e4e6e7;
+}
+
+#Mixxx WPushButton#DiagClip[displayValue="0"] {
+  background-color: #111415;
+  color: #666f75;
+}
+
+#Mixxx WPushButton#DiagClip[displayValue="1"] {
+  background-color: #e4e6e7;
+  color: #000000;
+}
+
+/* The effects table takes the fx page's hues: the unit's on in the fx hue,
+   routing in the deck colour, a slot's on in the accent. */
+#Mixxx WPushButton#DiagFxOn[displayValue="0"],
+#Mixxx WPushButton#DiagFxRoute[displayValue="0"],
+#Mixxx WPushButton#DiagFxSlotOn[displayValue="0"] {
+  background-color: #111415;
+  color: #666f75;
+}
+
+#Mixxx WPushButton#DiagFxOn[displayValue="1"] {
+  background-color: #e4e6e7;
+  color: #000000;
+}
+
+#Mixxx WPushButton#DiagFxRoute[displayValue="1"] {
+  background-color: #e4e6e7;
+  color: #000000;
+}
+
+#Mixxx WPushButton#DiagFxSlotOn[displayValue="1"] {
+  background-color: #e4e6e7;
+  color: #000000;
+}
+
+#Mixxx WPushButton#DiagScopeToggle[displayValue="1"] {
+  background-color: #e4e6e7;
+  color: #000000;
+}
