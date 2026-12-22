@@ -11,8 +11,8 @@ ssh griz@djm-t1.local 'bash /tmp/driver/install.sh /tmp/kernel'    # then reboot
 
 or `pc/deploy-extras.sh driver`. It installs `dkms`, builds for every installed kernel,
 replaces the one-kernel package that was there (`djmt1-audio-<kernel>`), and writes the
-options to `/etc/modprobe.d/djmt1_audio.conf`. Nothing is removed until the build for the
-running kernel has succeeded.
+options to `/etc/modprobe.d/djmt1_audio.conf`. The source is first compiled on the side; if
+that fails, nothing is changed. It can be run again to put a new version in.
 
 ## Updating the kernel
 

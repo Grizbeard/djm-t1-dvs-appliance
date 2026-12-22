@@ -5,7 +5,7 @@
 #   ./install.sh SOURCE       on the Pi; SOURCE is djm-t1-linux's kernel/ folder
 #
 # Replaces the driver built on a PC for one kernel (the djmt1-audio-<kernel> package).
-# Nothing of that is touched until the new one has been built for the running kernel.
+# The new source is first compiled on the side: if that fails, nothing is changed.
 # The loaded driver stays as it is: reboot to run the new one.
 #
 # SPDX-License-Identifier: MIT
@@ -23,8 +23,19 @@ fi
 echo "==> dkms"
 command -v dkms >/dev/null || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends dkms
 
+echo "==> does it build for $(uname -r)?"
+try=$(mktemp -d)
+trap 'rm -rf "$try"' EXIT
+cp "$src/$name.c" "$src/Makefile" "$try/"
+make -s -C "/lib/modules/$(uname -r)/build" M="$try" modules >"$try/log" 2>&1 || {
+    tail -20 "$try/log" >&2
+    echo "it does not: nothing has been changed" >&2
+    exit 1
+}
+
 echo "==> $name $version to /usr/src"
-if sudo dkms status "$name/$version" | grep -q .; then
+# (not "dkms status | grep -q": with pipefail, grep leaving early looks like a no)
+if [ -n "$(sudo dkms status "$name/$version")" ]; then
     sudo dkms remove "$name/$version" --all >/dev/null
 fi
 sudo rm -rf "/usr/src/$name-$version"
