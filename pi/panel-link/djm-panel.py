@@ -4,7 +4,8 @@
 A Mixxx skin button cannot run a command. The T1 panel link mapping turns a press
 into a MIDI message on ALSA's "Midi Through" port; this service hears it there,
 acts, and answers with the state the button should show. That is the WLED light
-(pi/wled-ddp), which it starts and stops as the user service djm-wled.service.
+(pi/wled-ddp) and its effect, and the radio (pi/radio): two user services it starts
+and stops.
 
 It also tells the panel the tempo of an ordinary record, which djmt1-bpm works out
 from the driver's monitor PCM (djm-t1-linux, bpm/ and monitor=1). Without either of
@@ -26,10 +27,14 @@ import threading
 import time
 
 PORT = "Midi Through"
-UNIT = "djm-wled.service"
+LIGHT, RADIO = "djm-wled.service", "djm-radio.service"
+LIGHT_CONF = os.path.expanduser("~/.config/djm-wled.env")
+EFFECTS = ["plasma", "flow", "meter", "spectrum", "beat"]   # as the panel's button counts them
 CC_LIGHT, CC_ASK = 0x10, 0x11       # from the panel
 CC_RESET = 0x12                     # from the panel: start deck 1 or 2's tempo again
+CC_RADIO, CC_EFFECT = 0x13, 0x14    # from the panel: radio on or off; the next effect
 CC_LIGHT_STATE = 0x20               # to the panel
+CC_RADIO_STATE, CC_EFFECT_STATE = 0x23, 0x24
 CC_BEAT = 0x20                      # + deck: 1 a beat, 2 a hit before there is a tempo
 OFF, ON, LOOKING, NO_STRIP, ERROR = range(5)
 EXIT_NO_STRIP = 3                   # djm-wled.py's exit status when no WLED answers
@@ -68,8 +73,8 @@ def run(*cmd):
     return subprocess.run(cmd, capture_output=True, text=True, timeout=20)
 
 
-def light_state(show):
-    """The button's state, from `systemctl show`'s KEY=VALUE lines."""
+def unit_state(show):
+    """A button's state, from `systemctl show`'s KEY=VALUE lines."""
     p = dict(l.split("=", 1) for l in show.splitlines() if "=" in l)
     if p.get("LoadState") == "not-found":
         return ERROR
@@ -83,20 +88,58 @@ def light_state(show):
     return OFF
 
 
-def read_light():
-    return light_state(run("systemctl", "--user", "show", UNIT, "-p", "LoadState",
-                           "-p", "ActiveState", "-p", "ExecMainStatus").stdout)
+def read_units():
+    """(light, radio)"""
+    show = run("systemctl", "--user", "show", LIGHT, RADIO, "-p", "LoadState",
+               "-p", "ActiveState", "-p", "ExecMainStatus").stdout
+    light, _, radio = show.partition("\n\n")
+    return unit_state(light), unit_state(radio)
 
 
-def set_light(on):
-    run("systemctl", "--user", "reset-failed", UNIT)    # forget an earlier "no strip"
-    r = run("systemctl", "--user", "--no-block", "start" if on else "stop", UNIT)
+def set_unit(unit, on):
+    run("systemctl", "--user", "reset-failed", unit)    # forget an earlier "no strip"
+    r = run("systemctl", "--user", "--no-block", "start" if on else "stop", unit)
     if r.returncode:
-        log(f"systemctl {'start' if on else 'stop'} {UNIT}: {r.stderr.strip()}")
+        log(f"systemctl {'start' if on else 'stop'} {unit}: {r.stderr.strip()}")
 
 
-def tell(state):
-    r = run("aseqsend", "-p", PORT, "BF", f"{CC_LIGHT_STATE:02X}", f"{state:02X}")
+def read_effect(text):
+    """The light's effect in its settings, as a number for the panel."""
+    names = re.findall(r"^DJM_WLED_EFFECT=(\w+)", text, re.M)
+    return EFFECTS.index(names[-1]) if names and names[-1] in EFFECTS else EFFECTS.index("beat")
+
+
+def with_effect(text, name):
+    line = f"DJM_WLED_EFFECT={name}"
+    new, n = re.subn(r"^DJM_WLED_EFFECT=.*$", line, text, flags=re.M)
+    return new if n else text.rstrip("\n") + f"\n{line}\n"
+
+
+def light_conf():
+    try:
+        with open(LIGHT_CONF) as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def next_effect(lit):
+    text = light_conf()
+    now = EFFECTS[read_effect(text)]
+    name = EFFECTS[(EFFECTS.index(now) + 1) % len(EFFECTS)]
+    with open(LIGHT_CONF + ".new", "w") as f:
+        f.write(with_effect(text, name))
+    os.replace(LIGHT_CONF + ".new", LIGHT_CONF)
+    log(f"effect: {name}")
+    if lit and "beat" in (now, name):       # drawn by somebody else: start over
+        run("systemctl", "--user", "--no-block", "restart", LIGHT)
+    elif lit:
+        run("systemctl", "--user", "kill", "--signal=HUP", "--kill-whom=main", LIGHT)
+
+
+def tell(light, radio, effect):
+    r = run("aseqsend", "-p", PORT, "BF", f"{CC_LIGHT_STATE:02X}", f"{light:02X}",
+            "BF", f"{CC_RADIO_STATE:02X}", f"{radio:02X}", "BF", f"{CC_EFFECT_STATE:02X}", f"{effect:02X}")
     if r.returncode:
         log(f"aseqsend: {r.stderr.strip()}")
 
@@ -107,7 +150,9 @@ def bpm_message(line):
     if len(p) != 5 or p[0] not in ("1", "2"):
         return None
     try:
-        value = round(float(p[2]) * 50) if p[1] == "locked" else 0
+        # 0: something plays, but no tempo to stand behind. 1: no record there at all.
+        value = (round(float(p[2]) * 50) if p[1] == "locked" else
+                 1 if p[1] in ("silent", "timecode") else 0)
     except ValueError:
         return None
     value = min(max(value, 0), 0x3FFF)
@@ -185,7 +230,7 @@ def main():
     def listen():
         for line in dump.stdout:
             event = parse(line)
-            if event and event[0] in (CC_LIGHT, CC_ASK, CC_RESET):
+            if event and event[0] in (CC_LIGHT, CC_ASK, CC_RESET, CC_RADIO, CC_EFFECT):
                 asked.put(event)
         asked.put(None)                                 # aseqdump ended
 
@@ -195,20 +240,24 @@ def main():
 
     said, watch_until = None, 0.0
     while True:
-        state = read_light()
-        if state != said:
-            log("light: " + ("off", "on", "looking for the strip", "no strip found", "error")[state])
-            said = state
-        tell(state)
-        busy = state == LOOKING or time.monotonic() < watch_until
+        light, radio = read_units()
+        if (light, radio) != said:
+            words = ("off", "on", "starting", "no strip found", "error")
+            log(f"light: {words[light]}, radio: {words[radio]}")
+            said = light, radio
+        tell(light, radio, read_effect(light_conf()))
+        busy = LOOKING in (light, radio) or time.monotonic() < watch_until
         try:
             event = asked.get(timeout=WATCH_S if busy else HEARTBEAT_S)
         except queue.Empty:
             continue
         if event is None:
             break
-        if event[0] == CC_LIGHT:
-            set_light(event[1] >= 64)
+        if event[0] in (CC_LIGHT, CC_RADIO, CC_EFFECT):
+            if event[0] == CC_EFFECT:
+                next_effect(light in (ON, LOOKING))
+            else:
+                set_unit(LIGHT if event[0] == CC_LIGHT else RADIO, event[1] >= 64)
             watch_until = time.monotonic() + WATCH_FOR_S
         elif event[0] == CC_RESET:
             reset_tempo(event[1])

@@ -15,6 +15,8 @@ var T1Panel = {};
 T1Panel.STATUS = 0xBF;
 T1Panel.CC_LIGHT = 0x10;    // to the Pi: 127 light on, 0 light off
 T1Panel.CC_ASK = 0x11;      // to the Pi: say how things are
+T1Panel.CC_RADIO = 0x13;    // to the Pi: 127 radio on, 0 radio off
+T1Panel.CC_EFFECT = 0x14;   // to the Pi: the light's next effect
 T1Panel.CC_RESET = 0x12;    // to the Pi: start deck 1 or 2's tempo again
 T1Panel.CC_BEAT = 0x20;     // + deck: a beat (1), or a hit before there is a tempo (2)
 
@@ -38,10 +40,27 @@ T1Panel.send = function (cc, value) {
 };
 
 // Any change of wled_tap is a press: the skin's button steps it round.
-T1Panel.pressed = function () {
-    var state = engine.getValue("[TerminalWide]", "wled_state");
+T1Panel.pressed = function (_value, _group, control) {
+    var radio = control === "radio_tap";
+    var state = engine.getValue("[TerminalWide]", radio ? "radio_state" : "wled_state");
     var lit = state === T1Panel.ON || state === T1Panel.LOOKING;
-    T1Panel.send(T1Panel.CC_LIGHT, lit ? 0 : 127);
+    T1Panel.send(radio ? T1Panel.CC_RADIO : T1Panel.CC_LIGHT, lit ? 0 : 127);
+};
+
+T1Panel.effectPressed = function () {
+    T1Panel.send(T1Panel.CC_EFFECT, 127);
+};
+
+T1Panel.heardRadio = function (_channel, _control, value) {
+    if (T1Panel.connected) {
+        engine.setValue("[TerminalWide]", "radio_state", value);
+    }
+};
+
+T1Panel.heardEffect = function (_channel, _control, value) {
+    if (T1Panel.connected) {
+        engine.setValue("[TerminalWide]", "effect_state", value);
+    }
 };
 
 T1Panel.heardLight = function (_channel, _control, value) {
@@ -52,13 +71,17 @@ T1Panel.heardLight = function (_channel, _control, value) {
 };
 
 // The tempo of an ordinary record: a pitch bend, deck 1 on channel 1 and deck 2
-// on channel 2, in fiftieths of a bpm. 0 is "not sure". Mixxx hands a script the
-// low seven bits as the control and the high seven as the value.
+// on channel 2, in fiftieths of a bpm. 0 is "not sure", 1 "no record". Mixxx hands a
+// script the low seven bits as the control and the high seven as the value.
 T1Panel.heardBpm = function (_channel, low, high, status) {
+    var n = (status & 0x0F) + 1;
+    var fiftieths = (high << 7) | low;
+    var bpm = fiftieths > 1 ? fiftieths / 50 : 0;
     T1Panel.lastBpm = Date.now();
+    T1Panel.wax[n].bpm = bpm;
+    T1Panel.wax[n].gone = fiftieths === 1;
     if (T1Panel.connected) {
-        engine.setValue("[TerminalWide]", "vinyl_bpm_" + ((status & 0x0F) + 1),
-            ((high << 7) | low) / 50);
+        engine.setValue("[TerminalWide]", "vinyl_bpm_" + n, bpm);
     }
 };
 
@@ -68,6 +91,7 @@ T1Panel.heardBeat = function (_channel, control, value) {
     if (!T1Panel.connected) {
         return;
     }
+    T1Panel.waxBeat(n, value);
     if (T1Panel.lampTimer[n]) {
         engine.stopTimer(T1Panel.lampTimer[n]);
     }
@@ -98,8 +122,7 @@ T1Panel.trackBeat = function (value, group) {
 T1Panel.showBpm = function () {
     for (var n = 1; n <= 2; n++) {
         var deck = "[Channel" + n + "]";
-        var live = engine.getValue(deck, "passthrough") || !engine.getValue(deck, "track_loaded");
-        engine.setValue("[TerminalWide]", "vinyl_bpm_show_" + n, live ? 1 : 0);
+        engine.setValue("[TerminalWide]", "vinyl_bpm_show_" + n, T1Panel.onWax(deck) ? 1 : 0);
     }
 };
 
@@ -107,10 +130,347 @@ T1Panel.checkLink = function () {
     if (Date.now() - T1Panel.lastBpm > T1Panel.SILENCE_MS) {
         engine.setValue("[TerminalWide]", "vinyl_bpm_1", 0);
         engine.setValue("[TerminalWide]", "vinyl_bpm_2", 0);
+        T1Panel.wax[1].bpm = T1Panel.wax[2].bpm = 0;
     }
     if (Date.now() - T1Panel.lastHeard > T1Panel.SILENCE_MS) {
         engine.setValue("[TerminalWide]", "wled_state", T1Panel.NO_LINK);
+        engine.setValue("[TerminalWide]", "radio_state", T1Panel.NO_LINK);
+        engine.setValue("[TerminalWide]", "effect_state", T1Panel.NO_LINK);
     }
+};
+
+// ---------------------------------------------------------------- SYNC to a record
+//
+// SYNC on a deck with a track follows the ordinary record on the other deck, once
+// djmt1-bpm has its tempo. Mixxx's own [InternalClock] is made the explicit sync
+// leader and steered from here; the deck follows it as it would follow a deck.
+//
+// Only the clock's tempo is ever written. Its beat_distance is not: Mixxx sets that
+// from the deck whenever the deck starts (EngineSync::notifyPlayingAudible), and
+// from then on clock and deck run on the same tempo, so they stay together with
+// quantize on or off. Being ahead or behind the record is therefore made up by
+// running a little slower or faster, never by a jump. Nothing is written to the
+// track.
+//
+// On real music djmt1-bpm changes its mind about where the beat is, by a quarter or a
+// half, about once a minute. A record cannot do that, and the DJ who pressed play on
+// the beat knows better: so what is corrected is the distance to the nearest quarter
+// of a beat, and only while it stays small. Only SYNC pressed on a track that is
+// already playing has to take djmt1-bpm's word for the beat.
+//
+// It finds the beat, not the one: starting on the phrase is up to the DJ.
+
+T1Panel.CLOCK = "[InternalClock]";
+T1Panel.EXPLICIT = 2;       // [InternalClock],sync_leader: it leads because we said so
+
+T1Panel.SYNC_TICK_MS = 100;
+T1Panel.SYNC_FIT = 0.15;    // follow a tempo this close to the track's own, or its half or
+                            // double; the detector's usual mistakes (2/3, 4/5) are further off
+T1Panel.SYNC_FADER = 0.085; // a playing track goes along with a change up to this (8 %)
+T1Panel.SYNC_SAME = 0.01;   // after a gap: the same record again
+T1Panel.SYNC_GLIDE = 0.03;  // how fast its tempo moves, per second
+T1Panel.SYNC_CAP = 0.03;    // most it runs fast or slow to catch the beat
+T1Panel.SYNC_EASE_MS = 3000;
+T1Panel.SYNC_BEATS = 5;     // the median of this many beats says how far off it is
+T1Panel.SYNC_CLOSE_MS = 12; // the lamp is lit within this
+T1Panel.SYNC_STRAY = 0.08;  // once there: further off than this part of a beat is a mistake
+T1Panel.SYNC_FADER_MS = 4300;   // how long djmt1-bpm trails the pitch fader (3.8 to 4.8 s)
+T1Panel.SYNC_SETTLE_MS = 3500;  // and then puts its beats in the wrong place for a while
+T1Panel.SYNC_FAR = 0.05;    // a move this big leaves the nearest quarter in doubt as well
+T1Panel.SYNC_ARMED_MS = 30000;
+T1Panel.SYNC_ONCE_MS = 450;
+
+// From the moment a beat's message arrives to the moment the clock's beat has to
+// fall for the two to be heard together, in ms. Worked out, not measured, for
+// Mixxx's 256-frame buffer and the driver's 4 x 1 ms (README.md has the sum): the
+// last few ms have to be found by ear, and are [TerminalWide],wax_sync_ms.
+T1Panel.SYNC_THRU_MS = 47;  // the record goes through Mixxx as well
+T1Panel.SYNC_PHONO_MS = 30; // the record goes straight through the mixer
+T1Panel.SYNC_STEP_MS = 3;
+T1Panel.SYNC_TRIM_MAX = 60;
+
+T1Panel.wax = [null, {bpm: 0, gone: true, heard: 0}, {bpm: 0, gone: true, heard: 0}];
+T1Panel.sync = null;        // the deck that follows, and how it is doing
+T1Panel.armed = [0, 0, 0];  // per deck: when SYNC was last switched on
+T1Panel.lampSync = [0, 0, 0];
+
+T1Panel.onWax = function (deck) {
+    return engine.getValue(deck, "passthrough") > 0 || !engine.getValue(deck, "track_loaded");
+};
+
+T1Panel.playing = function (n) {
+    return engine.getValue("[Channel" + n + "]", "play") > 0;
+};
+
+// How many of the track's beats go to one of the record's (1/2, 1 or 2), or 0 if
+// the tempos have nothing to do with each other.
+T1Panel.fit = function (record, track) {
+    var best = 0;
+    var off = T1Panel.SYNC_FIT;
+    [0.5, 1, 2].forEach(function (m) {
+        var d = track > 0 ? Math.abs(record * m / track - 1) : 1;
+        if (d <= off) {
+            off = d;
+            best = m;
+        }
+    });
+    return best;
+};
+
+// Held down, SYNC stays on. A short press is on and off again: Mixxx's way of asking
+// for the tempo once, so give it all of it rather than the start of a glide.
+T1Panel.syncPressed = function (value, group) {
+    var n = group === "[Channel2]" ? 2 : 1;
+    var s = T1Panel.sync;
+    var once = !(value > 0) && Date.now() - T1Panel.armed[n] < T1Panel.SYNC_ONCE_MS;
+    T1Panel.armed[n] = value > 0 ? Date.now() : 0;
+    T1Panel.syncTick();
+    if (once && s !== null && s.n === n && !s.doubt) {
+        engine.setValue(group, "bpm", s.target * s.m);
+    }
+};
+
+// Mixxx sets the clock from the deck as it starts: what was measured is void.
+T1Panel.syncPlay = function (_value, group) {
+    var s = T1Panel.sync;
+    if (s !== null && group === s.deck) {
+        s.off = [];
+        s.moved = s.nudge = s.settled = 0;
+        s.guess = false;
+        s.whole = s.held = false;   // the DJ has just said where the beat is
+    }
+};
+
+T1Panel.syncTrim = function (_value, _group, control) {
+    var step = control === "wax_sync_less" ? -T1Panel.SYNC_STEP_MS : T1Panel.SYNC_STEP_MS;
+    var ms = engine.getValue("[TerminalWide]", "wax_sync_ms") + step;
+    var max = T1Panel.SYNC_TRIM_MAX;
+    engine.setValue("[TerminalWide]", "wax_sync_ms", Math.max(-max, Math.min(max, ms)));
+};
+
+// 1 on the beat, 2 on its way there, holding or waiting, 0 not following.
+T1Panel.showSync = function (n, state) {
+    if (T1Panel.lampSync[n] !== state) {
+        T1Panel.lampSync[n] = state;
+        engine.setValue("[TerminalWide]", "wax_sync_" + n, state);
+    }
+};
+
+// Clock beats to one of the record's beats. Mixxx may itself run the deck at half
+// or twice the clock, and changes its mind when the deck starts, so that is read off
+// every time rather than assumed.
+T1Panel.clockShare = function (s) {
+    var ratio = engine.getValue(s.deck, "bpm") / engine.getValue(T1Panel.CLOCK, "bpm");
+    var share = s.m / (ratio > 1.41 ? 2 : ratio > 0 && ratio < 0.71 ? 0.5 : 1);
+    if (share !== s.share) {
+        s.share = share;
+        s.off = [];
+    }
+};
+
+T1Panel.syncBegin = function (n) {
+    var deck = "[Channel" + n + "]";
+    var record = T1Panel.wax[3 - n].bpm;
+    var m = T1Panel.fit(record, engine.getValue(deck, "file_bpm"));
+    if (!m) {
+        return;
+    }
+    // First the lead, then the tempo: the clock already runs at the deck's.
+    engine.setValue(T1Panel.CLOCK, "sync_leader", 1);
+    if (engine.getValue(T1Panel.CLOCK, "sync_leader") !== T1Panel.EXPLICIT) {
+        return;
+    }
+    var s = T1Panel.sync = {
+        n: n,
+        deck: deck,
+        m: m,               // the track's beats to one of the record's
+        share: 0,           // the clock's
+        tempo: record,
+        target: record,
+        steady: true,       // the record has had a tempo all along since the last one taken
+        doubt: false,       // it has another tempo now: hold
+        off: [],            // how far behind the clock was at the last beats, ms, before
+        moved: 0,           //   what has been made up since
+        guess: false,       // that is worked out from the fader, not heard
+        settled: 0,         // no beat is to be believed until then
+        whole: false,       // look for the beat itself, not the nearest quarter
+        held: false,        // it has been on the beat
+        nudge: 0,           // running fast or slow by this much
+        at: Date.now()
+    };
+    T1Panel.clockShare(s);
+    if (T1Panel.playing(n)) {       // it glides over from its own tempo
+        s.tempo = engine.getValue(T1Panel.CLOCK, "bpm") / s.share;
+        s.whole = true;
+    }
+};
+
+// Back to SYNC as Mixxx has it. The first 0 makes the clock an ordinary leader, the
+// second lets a deck have the lead. The deck keeps its tempo.
+T1Panel.syncEnd = function () {
+    if (T1Panel.sync === null) {
+        return;
+    }
+    T1Panel.sync = null;
+    for (var i = 0; i < 2 && engine.getValue(T1Panel.CLOCK, "sync_leader") > 0; i++) {
+        engine.setValue(T1Panel.CLOCK, "sync_leader", 0);
+    }
+};
+
+// What to do about the tempo the record has now. A stopped track takes any that
+// fits. A playing one goes along with the pitch fader, which moves the tempo while
+// it is there to be heard; anything else is another record or a mistake, and a
+// track people are hearing is not to be dragged after it.
+T1Panel.syncTempo = function (s, record) {
+    if (!(record > 0)) {
+        s.steady = false;
+        return;
+    }
+    var change = record / s.target - 1;
+    if (!T1Panel.playing(s.n)) {
+        var m = T1Panel.fit(record, engine.getValue(s.deck, "file_bpm"));
+        s.doubt = !m;
+        if (m) {
+            s.m = m;
+            s.tempo = s.target = record;
+            s.steady = true;
+        }
+    } else if (Math.abs(change) <= (s.steady ? T1Panel.SYNC_FADER : T1Panel.SYNC_SAME)) {
+        if (Math.abs(change) > 0.0015) {
+            s.held = false;     // it will be further off than usual, and rightly
+        }
+        if (Math.abs(change) > 0.003) {
+            // The record moved a while ago and has pulled away since, and will some more
+            // while the track glides after it. Make that up while the beats settle.
+            s.off = [s.moved + T1Panel.syncBehind(s) + change * T1Panel.SYNC_FADER_MS
+                + 500 * change * Math.abs(change) / T1Panel.SYNC_GLIDE];
+            s.guess = true;
+            s.whole = s.whole || Math.abs(change) > T1Panel.SYNC_FAR;
+            s.settled = Date.now() + T1Panel.SYNC_SETTLE_MS;
+        }
+        s.target = record;
+        s.steady = true;
+        s.doubt = false;
+    } else {
+        s.doubt = true;
+        s.steady = false;
+    }
+};
+
+// How far behind the record the clock is now, ms.
+T1Panel.syncBehind = function (s) {
+    var sorted = s.off.slice().sort(function (a, b) { return a - b; });
+    return sorted.length ? sorted[Math.floor(sorted.length / 2)] - s.moved : 0;
+};
+
+// A beat (1) or a hit (2) on deck n, just now.
+T1Panel.waxBeat = function (n, value) {
+    var s = T1Panel.sync;
+    var now = Date.now();
+    if (!T1Panel.onWax("[Channel" + n + "]")) {
+        return;             // our own message about a track's beat, come back
+    }
+    T1Panel.wax[n].heard = now;
+    if (value !== 1 || s === null || n !== 3 - s.n || s.doubt || !(T1Panel.wax[n].bpm > 0) ||
+            now < s.settled || !T1Panel.playing(s.n) || Math.abs(s.tempo / s.target - 1) > 0.003) {
+        return;
+    }
+    var beat = 60000 / engine.getValue(T1Panel.CLOCK, "bpm");
+    var due = (engine.getValue("[Channel" + n + "]", "passthrough") > 0
+        ? T1Panel.SYNC_THRU_MS : T1Panel.SYNC_PHONO_MS)
+        + engine.getValue("[TerminalWide]", "wax_sync_ms");
+    var apart = s.whole ? beat * Math.min(1, s.share) : beat * s.share / 4;
+    var behind = -due - engine.getValue(T1Panel.CLOCK, "beat_distance") * beat + s.moved;
+    var near = s.off.length ? s.off[s.off.length - 1] : s.moved;
+    behind += Math.round((near - behind) / apart) * apart;
+    if (s.guess) {
+        s.guess = false;
+        s.off = [];
+    }
+    s.off.push(behind);
+    if (s.off.length > T1Panel.SYNC_BEATS) {
+        s.off.shift();
+    }
+};
+
+T1Panel.syncTick = function () {
+    var now = Date.now();
+    var s = T1Panel.sync;
+    var n;
+    if (s !== null) {
+        var record = T1Panel.wax[3 - s.n];
+        if (!(engine.getValue(s.deck, "sync_enabled") > 0)) {
+            T1Panel.sync = null;            // Mixxx has stood the clock down itself
+        } else if (engine.getValue(T1Panel.CLOCK, "sync_leader") !== T1Panel.EXPLICIT) {
+            T1Panel.sync = null;            // SHIFT + SYNC: the deck was made to lead
+            T1Panel.armed[s.n] = 0;
+        } else if (record.gone || !T1Panel.onWax("[Channel" + (3 - s.n) + "]") || T1Panel.onWax(s.deck)) {
+            T1Panel.syncEnd();              // the needle is up, or it is a track now
+            T1Panel.armed[s.n] = 0;
+        }
+    }
+    if (T1Panel.sync === null) {
+        for (n = 1; n <= 2 && T1Panel.sync === null; n++) {
+            // While it plays only a fresh press will do: a record put on later is
+            // the DJ's to mix in, not something to chase.
+            if (engine.getValue("[Channel" + n + "]", "sync_enabled") > 0 &&
+                    T1Panel.wax[3 - n].bpm > 0 &&
+                    T1Panel.onWax("[Channel" + (3 - n) + "]") && !T1Panel.onWax("[Channel" + n + "]") &&
+                    (!T1Panel.playing(n) || now - T1Panel.armed[n] < T1Panel.SYNC_ARMED_MS)) {
+                T1Panel.syncBegin(n);
+            }
+        }
+    }
+    s = T1Panel.sync;
+    for (n = 1; n <= 2; n++) {
+        if (s === null || s.n !== n) {
+            T1Panel.showSync(n, 0);
+        }
+    }
+    if (s === null) {
+        return;
+    }
+
+    var dt = Math.min(1000, now - s.at);
+    s.at = now;
+    s.moved += s.nudge * dt;
+    T1Panel.syncTempo(s, T1Panel.wax[3 - s.n].bpm);
+    if (s.doubt && !T1Panel.playing(s.n)) {
+        // Another track went on, and the record's tempo is nowhere near its own.
+        T1Panel.syncEnd();
+        engine.setValue(s.deck, "rate", 0);
+        T1Panel.showSync(s.n, 0);
+        return;
+    }
+    T1Panel.clockShare(s);
+    var step = s.target * T1Panel.SYNC_GLIDE * dt / 1000;
+    s.tempo += Math.max(-step, Math.min(step, s.target - s.tempo));
+
+    // Without fresh beats, or with ones that cannot be trusted: hold the tempo.
+    var fresh = now - T1Panel.wax[3 - s.n].heard < 2500 && T1Panel.wax[3 - s.n].bpm > 0;
+    if (!fresh || s.doubt) {
+        s.off = [];
+        s.guess = false;
+    }
+    var close = false;
+    s.nudge = 0;
+    if (s.off.length) {
+        var behind = T1Panel.syncBehind(s);
+        var stray = s.held && Math.abs(behind) > T1Panel.SYNC_STRAY * 60000 / s.tempo;
+        if (!stray) {
+            s.nudge = Math.max(-T1Panel.SYNC_CAP, Math.min(T1Panel.SYNC_CAP, behind / T1Panel.SYNC_EASE_MS));
+        }
+        close = s.off.length >= 3 && Math.abs(behind) < T1Panel.SYNC_CLOSE_MS;
+        if (close && s.off.length === T1Panel.SYNC_BEATS) {
+            s.held = true;
+            s.whole = false;
+        }
+    }
+    var bpm = s.tempo * s.share * (1 + s.nudge);
+    if (Math.abs(engine.getValue(T1Panel.CLOCK, "bpm") - bpm) > 0.005) {
+        engine.setValue(T1Panel.CLOCK, "bpm", bpm);
+    }
+    T1Panel.showSync(s.n, close ? 1 : 2);
 };
 
 // The controls are the skin's, and the skin loads after the controllers start.
@@ -119,13 +479,20 @@ T1Panel.connect = function () {
         return false;
     }
     T1Panel.connected = true;
+    engine.makeConnection("[TerminalWide]", "radio_tap", T1Panel.pressed);
+    engine.makeConnection("[TerminalWide]", "effect_tap", T1Panel.effectPressed);
     engine.beginTimer(2000, T1Panel.checkLink);
     for (var n = 1; n <= 2; n++) {
         engine.makeConnection("[Channel" + n + "]", "passthrough", T1Panel.showBpm);
         engine.makeConnection("[Channel" + n + "]", "track_loaded", T1Panel.showBpm);
         engine.makeConnection("[Channel" + n + "]", "beat_active", T1Panel.trackBeat);
         engine.makeConnection("[TerminalWide]", "wax_tap_" + n, T1Panel.waxTapped);
+        engine.makeConnection("[Channel" + n + "]", "sync_enabled", T1Panel.syncPressed);
+        engine.makeConnection("[Channel" + n + "]", "play", T1Panel.syncPlay);
     }
+    engine.makeConnection("[TerminalWide]", "wax_sync_less", T1Panel.syncTrim);
+    engine.makeConnection("[TerminalWide]", "wax_sync_more", T1Panel.syncTrim);
+    engine.beginTimer(T1Panel.SYNC_TICK_MS, T1Panel.syncTick);
     T1Panel.showBpm();
     T1Panel.send(T1Panel.CC_ASK, 127);
     return true;
@@ -144,4 +511,6 @@ T1Panel.init = function () {
     });
 };
 
-T1Panel.shutdown = function () {};
+T1Panel.shutdown = function () {
+    T1Panel.syncEnd();
+};

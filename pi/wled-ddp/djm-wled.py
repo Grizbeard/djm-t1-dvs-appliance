@@ -643,18 +643,37 @@ def give_back():
     return False
 
 
+def chosen_effect(now):
+    """The effect in the settings file, if it is one of the WLED's own; else NOW."""
+    try:
+        with open(os.path.expanduser("~/.config/djm-wled.env")) as f:
+            names = re.findall(r"^DJM_WLED_EFFECT=(\w+)", f.read(), re.M)
+    except OSError:
+        return now
+    return names[-1] if names and names[-1] in EFFECTS else now
+
+
 def run_native(host, address, effect, stop):
     """The WLED draws, this only tells it what the music sounds like."""
     borrow(host, effect)
     log(f"{EFFECTS[effect][0]} on the WLED, listening to the mixer's master")
+    changed = threading.Event()             # SIGHUP: another of the WLED's own effects
+    signal.signal(signal.SIGHUP, lambda *_: changed.set())
     notify_ready()
     env = dict(os.environ, ALSA_CONFIG_PATH="/usr/share/alsa/alsa.conf:" + TAP_CONF)
     while not stop.is_set():
         rec = subprocess.Popen(RECORD, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env)
         bands = subprocess.Popen([BANDS, address], stdin=rec.stdout)
         rec.stdout.close()
-        while bands.poll() is None and not stop.wait(0.3):
-            pass
+        while bands.poll() is None and not stop.wait(0.2):
+            if changed.is_set():
+                changed.clear()
+                effect = chosen_effect(effect)
+                try:
+                    borrow(host, effect)
+                    log(f"now {EFFECTS[effect][0]}")
+                except (OSError, ValueError, KeyError) as exc:
+                    log(f"cannot change the effect: {exc}")
         for p in (rec, bands):
             p.terminate()
             p.wait()

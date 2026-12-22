@@ -24,7 +24,8 @@ It shows what the light is doing, not what was asked for:
 | error | the service failed: `~/.local/bin/djm-wled status` |
 | no link | Mixxx does not hear `djm-panel`, or the mapping is off |
 
-The light is off after a reboot.
+The light is off after a reboot. Under it, **effect** steps through the light's effects and
+**phone radio** switches [pi/radio](../radio) on and off.
 
 ## The tempo of an ordinary record
 
@@ -50,6 +51,75 @@ double), mostly on dotted and broken beats. It reads 75-150 bpm, so drum and bas
 87. On the Pi it uses about 1 % of one core.
 **Not yet tried on a real music record.**
 
+## SYNC to a record
+
+With an ordinary record on one deck and a track on the other, SYNC on the track's deck
+follows the record: its tempo, and its beat. **Hold SYNC for a third of a second** to
+keep it on; a short press only takes the tempo, once. Both are how SYNC works anyway.
+With no record in play nothing here does anything, and SYNC between two tracks is Mixxx's
+own.
+
+1. Start the record on thru (or on PHONO, with no track on that deck) and wait for its bpm.
+2. Load the track on the other deck and hold SYNC. It takes the record's tempo.
+3. Press play **on the beat, at the phrase**. It finds the beat, not the one.
+
+The lamp under the track's `bpm` is lit when it is on the beat, dim while it gets there or
+holds on without one. The track is only ever run a little fast or slow, by 3 % at most,
+never moved. Nothing is written to it: no beatgrid, no cues.
+
+- **Where the beat is, the DJ says.** `djmt1-bpm` moves its beat by a quarter or a half
+  about once a minute on real music, so what gets corrected is the distance to the nearest
+  quarter of a beat: a start up to 60 ms off at 120 bpm is put right, a worse one is not.
+  SYNC held on a track that is *already playing* has only `djmt1-bpm` to go by, and more
+  often ends up beside the beat.
+- **The pitch fader** is followed up to 8 %, but `djmt1-bpm` hears it 4 to 5 s late:
+  after a quick 4 % the two are apart by up to 190 ms and back together after 15 s. Ride it
+  gently, or not at all in a blend.
+- **No beat to hear** (a breakdown, a tap on the box): the track keeps the last tempo and
+  picks up again when the beat returns. The same if the tempo jumps somewhere else, which
+  is another record or a mistake: a playing track is not dragged after it. SYNC off and
+  held again takes the new tempo.
+- **Needle up, thru off, a track put on the record's deck:** it lets go, and the track
+  plays on at its tempo. To follow another record, press SYNC again.
+- A tempo more than 15 % from the track's own, its half or its double is not followed.
+- With `quant` off a hot cue lands where it was pressed and the track stays off by that
+  much; with it on, the jump keeps the beat.
+- SYNC turns vinyl control off on its deck, as always: a track on a control record cannot
+  follow.
+- Pitch bends (SHIFT + FX ASSIGN) move the track against the record, and it stays there.
+
+### The timing has to be set by ear
+
+**options > sync to a record > track later**, 3 ms a press, minus for earlier. It is
+kept. What it adds to is worked out, not measured, for Mixxx's 256-frame buffer and the
+driver's 4 x 1 ms:
+
+| ms | |
+|---|---|
+| 25 | a beat's message arrives this long before the needle reaches the beat (`--beat-lead 40`, less 5 ms frames, the way in, starting `aseqsend`, Mixxx looking every 5 ms) |
+| +18 | later, a record on thru is heard; on PHONO +1 |
+| -13 | the clock is read this long before that moment is heard |
+| +16 | Mixxx's grid lines sit this long after the hit (median of 59 of the owner's MP3s: half of them within 6 ms of it, one in five more than 25 ms away, so tracks differ) |
+| **47** | thru (PHONO 30), and 1 or 2 ms for the rounding |
+
+A different buffer size changes it, and so may keylock. If the record is on PHONO while
+thru is on, it is 17 ms out.
+
+### How
+
+[InternalClock] is made the explicit sync leader and only its `bpm` is written. Its
+`beat_distance` is only read: Mixxx sets it from the deck whenever that starts, and from then
+on the two run on the same tempo. Turning SYNC off makes Mixxx stand the clock down; otherwise
+`sync_leader` is written 0 twice, once to make the clock an ordinary leader and once to let a
+deck lead.
+
+Checked against a model of those parts of Mixxx (`node sync_model.js T1-Panel-scripts.js`),
+with the real detector listening to made-up drums with 0.2 % wow: 95 % of beats within 4 ms once
+settled, 4 to 5 s after a start 40 ms off. With 103 real tracks as the record and play pressed
+on the beat, 94 were followed, 85 of them steadily (typically within 4 ms of their usual place,
+80 on the beat, 5 beside it), and 9 wandered: live drummers, and tracks whose own grid is
+wrong. **Not yet heard by anyone.**
+
 ## Install
 
 ```sh
@@ -72,9 +142,11 @@ Look at it: `journalctl --user-unit djm-panel -n 20`, and
 | panel to Pi | 0x10 | light: 127 on, 0 off |
 | panel to Pi | 0x11 | asks for the state |
 | panel to Pi | 0x12 | start deck 1 or 2's tempo again |
+| panel to Pi | 0x13, 0x14 | the radio: 127 on, 0 off; the light's next effect |
 | Pi to panel | 0x21, 0x22 | deck 1, deck 2: 1 a beat, 2 a hit before there is a tempo. The mapping sends 1 as well, for the beats of a track Mixxx plays; `djm-wled` moves the strip on them |
 | Pi to panel | 0x20 | light: 0 off, 1 on, 2 looking, 3 no strip, 4 error; every 5 s, or twice a second while it changes |
-| Pi to panel | pitch bend, channel 1 = deck 1, channel 2 = deck 2 | tempo in fiftieths of a bpm, 0 not sure |
+| Pi to panel | 0x23, 0x24 | the radio, as 0x20; the light's effect: 0 plasma, 1 flow, 2 meter, 3 spectrum, 4 beat |
+| Pi to panel | pitch bend, channel 1 = deck 1, channel 2 = deck 2 | tempo in fiftieths of a bpm; 0 not sure, 1 no record there |
 
 Another button is a control in `skin.xml`, a controller number here, and a branch in
 `djm-panel.py`. "Restart Mixxx" and "restart Pi" (docs/backlog.md) would fit.

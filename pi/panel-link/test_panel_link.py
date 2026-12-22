@@ -30,7 +30,7 @@ class Service(unittest.TestCase):
 
     def test_states(self):
         def state(active, status=0, loaded="loaded"):
-            return panel.light_state(f"LoadState={loaded}\nActiveState={active}\nExecMainStatus={status}\n")
+            return panel.unit_state(f"LoadState={loaded}\nActiveState={active}\nExecMainStatus={status}\n")
         self.assertEqual(state("inactive"), panel.OFF)
         self.assertEqual(state("active"), panel.ON)
         self.assertEqual(state("activating"), panel.LOOKING)
@@ -39,11 +39,31 @@ class Service(unittest.TestCase):
         self.assertEqual(state("inactive", loaded="not-found"), panel.ERROR)
 
 
+    def test_effect_in_the_lights_settings(self):
+        text = "DJM_WLED_HOST=x.local\nDJM_WLED_EFFECT=plasma\nDJM_WLED_ARGS=\n"
+        self.assertEqual(panel.read_effect(text), 0)
+        text = panel.with_effect(text, "meter")
+        self.assertEqual(panel.EFFECTS[panel.read_effect(text)], "meter")
+        self.assertEqual(text.count("DJM_WLED_EFFECT"), 1)
+        self.assertIn("DJM_WLED_HOST=x.local\n", text)
+        self.assertEqual(panel.EFFECTS[panel.read_effect("DJM_WLED_HOST=\n")], "beat")
+        self.assertEqual(panel.read_effect(panel.with_effect("", "flow")), 1)
+
+    def test_two_units_from_one_answer(self):
+        show = ("LoadState=loaded\nActiveState=active\nExecMainStatus=0\n\n"
+                "LoadState=loaded\nActiveState=inactive\nExecMainStatus=0\n")
+        old, panel.run = panel.run, lambda *a: type("R", (), {"stdout": show})
+        try:
+            self.assertEqual(panel.read_units(), (panel.ON, panel.OFF))
+        finally:
+            panel.run = old
+
     def test_tempo_messages(self):
         self.assertEqual(panel.bpm_message("1 locked 124.02 0.71 -17.4"), (1, (0xE0, 0x39, 0x30)))
         self.assertEqual((0x30 << 7 | 0x39) / 50, 124.02)
         self.assertEqual(panel.bpm_message("2 listening 0.00 0.20 -17.4"), (2, (0xE1, 0, 0)))
-        self.assertEqual(panel.bpm_message("2 timecode 0.00 0.00 -19.3"), (2, (0xE1, 0, 0)))
+        self.assertEqual(panel.bpm_message("2 timecode 0.00 0.00 -19.3"), (2, (0xE1, 1, 0)))
+        self.assertEqual(panel.bpm_message("1 silent 0.00 0.00 -82.0"), (1, (0xE0, 1, 0)))
         self.assertEqual(panel.beat_message("2 beat 12.345"), (0xBF, 0x22, 1))
         self.assertEqual(panel.beat_message("1 hit 3.000"), (0xBF, 0x21, 2))
         self.assertIsNone(panel.beat_message("1 locked 124.02 0.71 -17.4"))
@@ -121,6 +141,10 @@ ctx.T.heardBeat(15, 0x22, 1); out.lampOn = ctl.wax_lamp_2; run(200); out.lampOff
 ctl.vinyl_bpm_2 = 119; fire("wax_tap_2", 1, "[TerminalWide]", "wax_tap_2"); out.tapped = [ctl.vinyl_bpm_2, sent.splice(0)];
 conns.filter((c) => c[0] === "beat_active")[1][1](1, "[Channel2]", "beat_active"); out.beatOnThru = sent.splice(0);
 ctl.passthrough = 0; conns.filter((c) => c[0] === "beat_active")[1][1](1, "[Channel2]", "beat_active"); out.trackBeat = sent.splice(0);
+sent.length = 0; ctl.radio_state = 0; fire("radio_tap", 1, "[TerminalWide]", "radio_tap");
+ctl.radio_state = 1; fire("radio_tap", 0, "[TerminalWide]", "radio_tap"); fire("effect_tap", 1, "[TerminalWide]", "effect_tap");
+out.radioAndEffect = sent.splice(0);
+ctx.T.heardRadio(15, 0x23, 1); ctx.T.heardEffect(15, 0x24, 3); out.shown = [ctl.radio_state, ctl.effect_state];
 console.log(JSON.stringify(out));
 """
 
@@ -140,7 +164,26 @@ class Mapping(unittest.TestCase):
             "after10s": 1, "after16s": 5, "back": 1,
             "showEmpty": [1, 1], "showTrack": [0, 0], "showThru": [1, 1],
             "bpm": [0, 124.02], "bpmStale": 0, "lampOn": 1, "lampOff": 0,
-            "tapped": [0, [[0xBF, 0x12, 2]]], "beatOnThru": [], "trackBeat": [[0xBF, 0x22, 1]]})
+            "tapped": [0, [[0xBF, 0x12, 2]]], "beatOnThru": [], "trackBeat": [[0xBF, 0x22, 1]],
+            "radioAndEffect": [[0xBF, 0x13, 127], [0xBF, 0x13, 0], [0xBF, 0x14, 127]], "shown": [1, 3]})
+
+
+@unittest.skipUnless(shutil.which("node"), "Node is not installed")
+class SyncToARecord(unittest.TestCase):
+    """The mapping's script against a model of Mixxx's clock and decks (sync_model.js)."""
+
+    def test_every_scenario(self):
+        r = subprocess.run(["node", os.path.join(HERE, "sync_model.js"),
+                            os.path.join(HERE, "T1-Panel-scripts.js"), "--json"],
+                           capture_output=True, text=True)
+        self.assertEqual(r.stderr, "")
+        got = json.loads(r.stdout)
+        self.assertEqual(got["fails"], [])
+        self.assertGreater(len(got["rows"]), 25)
+
+    def test_both_sides_agree_on_the_lead(self):
+        with open(os.path.join(HERE, "sync_model.js")) as f:
+            self.assertIn(f"const LEAD_MS = {panel.BEATS[-1]};", f.read())
 
 
 if __name__ == "__main__":
