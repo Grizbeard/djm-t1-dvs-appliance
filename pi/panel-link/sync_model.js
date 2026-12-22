@@ -38,6 +38,7 @@ class Mixxx {
         this.decks = [1, 2].map((n) => ({ n, g: `[Channel${n}]`, mode: NONE, adj: 1, local: 0, pos: 0,
             target: 0, unmult: 0, inst: 0, last: 1, reset: false, bd: 0, req: null, speed: 0, seeks: 0 }));
         for (const k of ["wled_tap", "wled_state", "wax_sync_ms"]) this.v["[TerminalWide]," + k] = 0;
+        this.v["[TerminalWide],wax_sync_on"] = 1;
         const self = this;
         const ctx = { console, Date: { now: () => Math.floor(self.now) },
             midi: { sendShortMsg() {} },
@@ -416,6 +417,7 @@ function mix(script, exe, o) {
     m.load(1, o.track);
     m.put("[Channel1]", "quantize", o.quantize ? 1 : 0);
     m.v["[TerminalWide],wax_sync_ms"] = o.trim || 0;
+    if (o.switchedOff) m.v["[TerminalWide],wax_sync_on"] = 0;
     let told;
     if (exe && !o.wrong) {
         told = toldReal(exe, o.seconds, beats, o.silent);
@@ -553,6 +555,18 @@ function scenarios(script, exe) {
         };
         for (let i = 0; i < runs; i++) { const a = go(script, i), b = go(null, i); if (JSON.stringify(a.trace) === JSON.stringify(b.trace)) same++; wrote += a.writes.length; }
         row("two digital decks, 60 random sessions", `${same} of ${runs} identical with and without the script; writes by it: ${wrote}`); check("digital decks untouched", same === runs && wrote === 0);
+    }
+    // 13. The switch: off, SYNC beside a playing record is Mixxx's own; switched off
+    // while following, it lets go.
+    {
+        const o = { tempo: steady(120), track: 121, seconds: 40, syncAt: 14, playAt: 20 };
+        const off = mix(script, exe, Object.assign({ switchedOff: true }, o));
+        row("vinyl sync switched off, a record playing", `writes by the script: ${off.m.writes.length}, clock leads ${off.m.get("[InternalClock]", "sync_leader")}`);
+        check("switched off", off.m.writes.length === 0 && off.m.clock.mode !== EXPLICIT);
+        const r = mix(script, exe, Object.assign({ also: [[30, (m) => m.set("[TerminalWide]", "wax_sync_on", 0)]] }, o));
+        const g = rates(r.m, 1, 31, 38, r.t0), later = r.m.writes.filter((w) => w[0] - r.t0 > 30600).length;
+        row("... switched off while following", `track keeps ${g.lo.toFixed(2)}-${g.hi.toFixed(2)}; writes afterwards: ${later}`);
+        check("switched off while following", later === 0 && r.m.clock.mode !== EXPLICIT && Math.abs(g.lo - 120) < 1.2);
     }
     // Nothing saved in a track is ever written, anywhere above.
     return { rows, fails };

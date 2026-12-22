@@ -135,6 +135,8 @@
       <attribute config_key="[TerminalWide],wax_sync_1">0</attribute>
       <attribute config_key="[TerminalWide],wax_sync_2">0</attribute>
       <attribute persist="true" config_key="[TerminalWide],wax_sync_ms">0</attribute>
+      <!-- Whether SYNC follows a record at all (options page). -->
+      <attribute persist="true" config_key="[TerminalWide],wax_sync_on">0</attribute>
       <attribute config_key="[TerminalWide],wax_sync_less">0</attribute>
       <attribute config_key="[TerminalWide],wax_sync_more">0</attribute>
 
