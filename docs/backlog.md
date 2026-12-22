@@ -109,7 +109,14 @@ the list from the handover.
   120.0, steady, beats 0.50 s apart. The deck's box says wax on thru or with
   no track; the lamp blinks on the beat; a tap or SHIFT + CH CUE starts again.
   Still open: broken beats (2/3 and 4/5 readings), 174 reading 87, and a
-  noisy gap holding the old number for up to 30 s.
+  noisy gap holding the old number for up to 30 s. **Run-out grooves:** the
+  panel read 133.2 at 21:46 on 2026-12-21, within 0.1 % of 4 x 33 1/3, and the
+  needle was in a run-out groove by 22:20, so that was probably not music. Two
+  minutes of the same groove (raw, -44 dBFS, music is -21 to -31) gave no
+  tempo, so it is rare. A fix to try: let go when the level stays well under the
+  record's own.
+- **Ready, not on the Pi yet (2026-12-21):** SYNC to a record, the key hint, and
+  the effect and radio rows on the options page. One Mixxx restart.
 - **Thru leaves the loaded track alone (2026-12-21, the owner's rule).** Mixxx
   itself does not check: on thru, four TAPs rewrote the hidden track's beatgrid
   and an empty hot cue pad set a cue in it. The mapping (`thru_guard`) and the
