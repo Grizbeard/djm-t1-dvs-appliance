@@ -104,8 +104,21 @@ the list from the handover.
   harmonic -16 to -18 dB in the raw capture, so it is the needle, cartridge,
   tracking force or record, not software. Swap needles and records to find
   which.
-- **Vinyl BPM** (in progress, branch `bpm/detector`): a monitor PCM in the
-  driver and a detector beside Mixxx, shown in the deck's bpm box on thru.
+- **Vinyl BPM: on the panel since 2026-12-21** (`bpm/` in djm-t1-linux,
+  `pi/panel-link`; the driver's `monitor=1`). First real record: 119.0, then
+  120.0, steady, beats 0.50 s apart. The deck's box says wax on thru or with
+  no track; the lamp blinks on the beat; a tap or SHIFT + CH CUE starts again.
+  Still open: broken beats (2/3 and 4/5 readings), 174 reading 87, and a
+  noisy gap holding the old number for up to 30 s.
+- **Thru leaves the loaded track alone (2026-12-21, the owner's rule).** Mixxx
+  itself does not check: on thru, four TAPs rewrote the hidden track's beatgrid
+  and an empty hot cue pad set a cue in it. The mapping (`thru_guard`) and the
+  skin now block CUE, hot cues, loops, rolls and beatjump there. LOAD, SYNC and
+  the pitch bends still act; a keyboard or a second controller is not covered. A
+  Mixxx patch would cover everything.
+- **Live waveform for thru** (idea): scrolling history of the record in the
+  empty waveform lane. It can only show what has played. A Mixxx patch, so it
+  needs a build set up on the Mac first.
 - **Thru off glitch:** switching thru off replays a short slice of the last
   audio (a stale buffer). Seen 2026-12-21 on deck 2.
 - **Kiosk start can race the PHONO register write;** the bridge ignores the
