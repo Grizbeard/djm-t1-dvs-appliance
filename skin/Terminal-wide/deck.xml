@@ -381,6 +381,11 @@
             <ObjectName>DeckKeyBox</ObjectName>
             <Layout>horizontal</Layout>
             <Size>0me,38f</Size>
+            <Connection>
+              <ConfigKey>[TerminalWide],vinyl_bpm_show_<Variable name="ChanNum"/></ConfigKey>
+              <Transform><Not/></Transform>
+              <BindProperty>visible</BindProperty>
+            </Connection>
             <Children>
               <Key>
                 <ObjectName>DeckKey</ObjectName>
@@ -424,6 +429,61 @@
                 </Connection>
               </Number>
 
+              <WidgetGroup>
+                <ObjectName>DeckKeyFiller</ObjectName>
+                <Layout>horizontal</Layout>
+                <SizePolicy>me,me</SizePolicy>
+                <Children/>
+              </WidgetGroup>
+            </Children>
+          </WidgetGroup>
+
+          <!-- On thru, or with no track: the record's key as djmt1-bpm hears it. A
+               guess, right about six times in ten, so it is dim and says ~. -->
+          <WidgetGroup>
+            <ObjectName>WaxKeyBox</ObjectName>
+            <Layout>horizontal</Layout>
+            <Size>0me,38f</Size>
+            <Connection>
+              <ConfigKey>[TerminalWide],vinyl_bpm_show_<Variable name="ChanNum"/></ConfigKey>
+              <BindProperty>visible</BindProperty>
+            </Connection>
+            <Children>
+              <PushButton>
+                <ObjectName>WaxKey</ObjectName>
+                <Tooltip>Key of the record that is playing: a guess, after about a minute</Tooltip>
+                <Size>100f,38f</Size>
+                <NumberStates>25</NumberStates>
+                <State><Number>0</Number><Text></Text><Alignment>left</Alignment></State>
+                <State><Number>1</Number><Text>~1A</Text><Alignment>left</Alignment></State>
+                <State><Number>2</Number><Text>~2A</Text><Alignment>left</Alignment></State>
+                <State><Number>3</Number><Text>~3A</Text><Alignment>left</Alignment></State>
+                <State><Number>4</Number><Text>~4A</Text><Alignment>left</Alignment></State>
+                <State><Number>5</Number><Text>~5A</Text><Alignment>left</Alignment></State>
+                <State><Number>6</Number><Text>~6A</Text><Alignment>left</Alignment></State>
+                <State><Number>7</Number><Text>~7A</Text><Alignment>left</Alignment></State>
+                <State><Number>8</Number><Text>~8A</Text><Alignment>left</Alignment></State>
+                <State><Number>9</Number><Text>~9A</Text><Alignment>left</Alignment></State>
+                <State><Number>10</Number><Text>~10A</Text><Alignment>left</Alignment></State>
+                <State><Number>11</Number><Text>~11A</Text><Alignment>left</Alignment></State>
+                <State><Number>12</Number><Text>~12A</Text><Alignment>left</Alignment></State>
+                <State><Number>13</Number><Text>~1B</Text><Alignment>left</Alignment></State>
+                <State><Number>14</Number><Text>~2B</Text><Alignment>left</Alignment></State>
+                <State><Number>15</Number><Text>~3B</Text><Alignment>left</Alignment></State>
+                <State><Number>16</Number><Text>~4B</Text><Alignment>left</Alignment></State>
+                <State><Number>17</Number><Text>~5B</Text><Alignment>left</Alignment></State>
+                <State><Number>18</Number><Text>~6B</Text><Alignment>left</Alignment></State>
+                <State><Number>19</Number><Text>~7B</Text><Alignment>left</Alignment></State>
+                <State><Number>20</Number><Text>~8B</Text><Alignment>left</Alignment></State>
+                <State><Number>21</Number><Text>~9B</Text><Alignment>left</Alignment></State>
+                <State><Number>22</Number><Text>~10B</Text><Alignment>left</Alignment></State>
+                <State><Number>23</Number><Text>~11B</Text><Alignment>left</Alignment></State>
+                <State><Number>24</Number><Text>~12B</Text><Alignment>left</Alignment></State>
+                <Connection>
+                  <ConfigKey>[TerminalWide],wax_key_<Variable name="ChanNum"/></ConfigKey>
+                  <ConnectValueFromWidget>false</ConnectValueFromWidget>
+                </Connection>
+              </PushButton>
               <WidgetGroup>
                 <ObjectName>DeckKeyFiller</ObjectName>
                 <Layout>horizontal</Layout>

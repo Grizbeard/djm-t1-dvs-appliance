@@ -64,6 +64,22 @@
                 <midino>0x24</midino>
                 <options><script-binding/></options>
             </control>
+            <control>
+                <group>[TerminalWide]</group>
+                <key>T1Panel.heardKey</key>
+                <description>djm-panel: key of the record on deck 1</description>
+                <status>0xBF</status>
+                <midino>0x25</midino>
+                <options><script-binding/></options>
+            </control>
+            <control>
+                <group>[TerminalWide]</group>
+                <key>T1Panel.heardKey</key>
+                <description>djm-panel: key of the record on deck 2</description>
+                <status>0xBF</status>
+                <midino>0x26</midino>
+                <options><script-binding/></options>
+            </control>
         </controls>
         <outputs/>
     </controller>

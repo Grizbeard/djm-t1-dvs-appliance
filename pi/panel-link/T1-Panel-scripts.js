@@ -31,6 +31,7 @@ T1Panel.RETRIES = 120;
 
 T1Panel.lastHeard = 0;
 T1Panel.lastBpm = 0;
+T1Panel.CC_KEY = 0x24;      // + deck: the record's key, 1-12 for 1A-12A, 13-24 for 1B-12B
 T1Panel.LAMP_MS = 90;
 T1Panel.lampTimer = [0, 0, 0];
 T1Panel.connected = false;
@@ -85,6 +86,12 @@ T1Panel.heardBpm = function (_channel, low, high, status) {
     }
 };
 
+T1Panel.heardKey = function (_channel, control, value) {
+    if (T1Panel.connected) {
+        engine.setValue("[TerminalWide]", "wax_key_" + (control - T1Panel.CC_KEY), value <= 24 ? value : 0);
+    }
+};
+
 // The lamp beside it: a blink for each beat.
 T1Panel.heardBeat = function (_channel, control, value) {
     var n = control - T1Panel.CC_BEAT;
@@ -106,6 +113,7 @@ T1Panel.heardBeat = function (_channel, control, value) {
 T1Panel.waxTapped = function (_value, _group, control) {
     var n = control === "wax_tap_2" ? 2 : 1;
     engine.setValue("[TerminalWide]", "vinyl_bpm_" + n, 0);
+    engine.setValue("[TerminalWide]", "wax_key_" + n, 0);
     T1Panel.send(T1Panel.CC_RESET, n);
 };
 
@@ -130,6 +138,8 @@ T1Panel.checkLink = function () {
     if (Date.now() - T1Panel.lastBpm > T1Panel.SILENCE_MS) {
         engine.setValue("[TerminalWide]", "vinyl_bpm_1", 0);
         engine.setValue("[TerminalWide]", "vinyl_bpm_2", 0);
+        engine.setValue("[TerminalWide]", "wax_key_1", 0);
+        engine.setValue("[TerminalWide]", "wax_key_2", 0);
         T1Panel.wax[1].bpm = T1Panel.wax[2].bpm = 0;
     }
     if (Date.now() - T1Panel.lastHeard > T1Panel.SILENCE_MS) {

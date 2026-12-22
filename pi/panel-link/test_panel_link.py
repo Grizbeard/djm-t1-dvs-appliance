@@ -68,6 +68,11 @@ class Service(unittest.TestCase):
         self.assertEqual(panel.beat_message("1 hit 3.000"), (0xBF, 0x21, 2))
         self.assertIsNone(panel.beat_message("1 locked 124.02 0.71 -17.4"))
         self.assertIsNone(panel.bpm_message("2 beat 12.345"))
+        self.assertEqual(panel.key_message("1 key 8A 0.74 -12"), (1, (0xBF, 0x25, 8)))
+        self.assertEqual(panel.key_message("2 key 12B 0.60 3"), (2, (0xBF, 0x26, 24)))
+        self.assertEqual(panel.key_message("2 key - 0.00 0"), (2, (0xBF, 0x26, 0)))
+        self.assertIsNone(panel.key_message("2 locked 124.02 0.71 -17.4"))
+        self.assertIsNone(panel.bpm_message("1 key 8A 0.74 -12"))
         for bad in ("", "3 locked 1 1 1", "1 locked x 0 0", "djmt1-bpm: hello"):
             self.assertIsNone(panel.bpm_message(bad))
 
@@ -144,6 +149,7 @@ ctl.passthrough = 0; conns.filter((c) => c[0] === "beat_active")[1][1](1, "[Chan
 sent.length = 0; ctl.radio_state = 0; fire("radio_tap", 1, "[TerminalWide]", "radio_tap");
 ctl.radio_state = 1; fire("radio_tap", 0, "[TerminalWide]", "radio_tap"); fire("effect_tap", 1, "[TerminalWide]", "effect_tap");
 out.radioAndEffect = sent.splice(0);
+ctx.T.heardKey(15, 0x26, 17); out.key = ctl.wax_key_2; fire("wax_tap_2", 0, "[TerminalWide]", "wax_tap_2"); out.keyAfterTap = ctl.wax_key_2;
 ctx.T.heardRadio(15, 0x23, 1); ctx.T.heardEffect(15, 0x24, 3); out.shown = [ctl.radio_state, ctl.effect_state];
 console.log(JSON.stringify(out));
 """
@@ -165,7 +171,7 @@ class Mapping(unittest.TestCase):
             "showEmpty": [1, 1], "showTrack": [0, 0], "showThru": [1, 1],
             "bpm": [0, 124.02], "bpmStale": 0, "lampOn": 1, "lampOff": 0,
             "tapped": [0, [[0xBF, 0x12, 2]]], "beatOnThru": [], "trackBeat": [[0xBF, 0x22, 1]],
-            "radioAndEffect": [[0xBF, 0x13, 127], [0xBF, 0x13, 0], [0xBF, 0x14, 127]], "shown": [1, 3]})
+            "radioAndEffect": [[0xBF, 0x13, 127], [0xBF, 0x13, 0], [0xBF, 0x14, 127]], "shown": [1, 3], "key": 17, "keyAfterTap": 0})
 
 
 @unittest.skipUnless(shutil.which("node"), "Node is not installed")

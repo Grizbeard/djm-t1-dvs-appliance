@@ -36,6 +36,7 @@ CC_RADIO, CC_EFFECT = 0x13, 0x14    # from the panel: radio on or off; the next 
 CC_LIGHT_STATE = 0x20               # to the panel
 CC_RADIO_STATE, CC_EFFECT_STATE = 0x23, 0x24
 CC_BEAT = 0x20                      # + deck: 1 a beat, 2 a hit before there is a tempo
+CC_KEY = 0x24                       # + deck: 1-12 for 1A-12A, 13-24 for 1B-12B, 0 not known
 OFF, ON, LOOKING, NO_STRIP, ERROR = range(5)
 EXIT_NO_STRIP = 3                   # djm-wled.py's exit status when no WLED answers
 
@@ -49,7 +50,7 @@ RECORD = ["arecord", "-q", "-D", "hw:DJMT1Audio,1", "-c", "6", "-f", "S24_3LE",
 # With the radio (pi/radio) installed the stream is shared with it, through its tap.
 TAP_CONF = os.path.expanduser("~/.local/share/djm-radio/djm-tap.conf")
 DETECTOR = os.path.expanduser("~/.local/bin/djmt1-bpm")
-BEATS = ["--beats", "--beat-lead", "40"]    # 40 ms is about what the way to the panel takes
+BEATS = ["--key", "--beats", "--beat-lead", "40"]    # 40 ms is about what the way to the panel takes
 detector = None                     # the running djmt1-bpm, for resets
 BPM_REPEAT_S = 4.0                  # the panel clears a tempo it has not heard for 12 s
 
@@ -147,7 +148,7 @@ def tell(light, radio, effect):
 def bpm_message(line):
     """(deck, the three bytes for the panel) from a line of djmt1-bpm, or None."""
     p = line.split()
-    if len(p) != 5 or p[0] not in ("1", "2"):
+    if len(p) != 5 or p[0] not in ("1", "2") or p[1] == "key":
         return None
     try:
         # 0: something plays, but no tempo to stand behind. 1: no record there at all.
@@ -165,6 +166,15 @@ def beat_message(line):
     if len(p) != 3 or p[0] not in ("1", "2") or p[1] not in ("beat", "hit"):
         return None
     return 0xBF, CC_BEAT + int(p[0]), 1 if p[1] == "beat" else 2
+
+
+def key_message(line):
+    """(deck, three bytes) for a key line of djmt1-bpm (`1 key 8A 0.74 -12`), or None."""
+    m = re.fullmatch(r"([12]) key (?:(\d+)([AB])|-) [\d.]+ -?\d+", line.strip())
+    if not m:
+        return None
+    value = int(m[2]) + (12 if m[3] == "B" else 0) if m[2] else 0
+    return int(m[1]), (0xBF, CC_KEY + int(m[1]), value if value <= 24 else 0)
 
 
 def reset_tempo(deck):
@@ -204,6 +214,10 @@ def follow_bpm(stop):
             beat = beat_message(line)
             if beat:
                 send(beat)
+                continue
+            key = key_message(line)
+            if key:
+                send(key[1])
                 continue
             msg = bpm_message(line)
             if not msg:
