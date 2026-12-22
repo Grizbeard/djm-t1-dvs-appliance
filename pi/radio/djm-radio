@@ -1,0 +1,16 @@
+#!/bin/bash
+# Turn the radio on and off (pi/radio).   djm-radio on | off | status
+# SPDX-License-Identifier: MIT
+set -euo pipefail
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+UNIT=djm-radio.service
+where() { echo "http://$(hostname).local:8000/   or   http://$(hostname -I | awk '{print $1}'):8000/"; }
+case ${1:-} in
+on)     systemctl --user reset-failed "$UNIT" 2>/dev/null || true
+        systemctl --user start "$UNIT" && echo "on: $(where)" ||
+            { echo "it did not start:" >&2; journalctl --user-unit "$UNIT" -n 10 --no-pager -o cat >&2; exit 1; } ;;
+off)    systemctl --user stop "$UNIT"; echo "off" ;;
+status) echo "djm-radio: $(systemctl --user is-active "$UNIT" || true)   $(where)"
+        journalctl --user-unit "$UNIT" -n 6 --no-pager -o cat 2>/dev/null || true ;;
+*)      sed -n 2p "$0" | sed 's/^# //'; exit 2 ;;
+esac

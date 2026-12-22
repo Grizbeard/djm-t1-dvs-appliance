@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#000000">
+<title>DJM-T1 radio</title>
+<style>
+:root{color-scheme:dark;--bg:#000;--fg:#ddf0d1;--dim:#929e8a;--line:#3b4037;--block:#181a16;--green:#93d64a;--cyan:#42c9d6;--pink:#ea3c96}
+*{box-sizing:border-box}
+body{margin:0;min-height:100dvh;background:var(--bg);color:var(--fg);font:18px/1.4 ui-monospace,Menlo,Consolas,monospace;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;padding:24px max(24px,env(safe-area-inset-left)) calc(24px + env(safe-area-inset-bottom))}
+h1{margin:0;font-size:20px;font-weight:600;color:var(--dim)}
+#play{width:200px;height:200px;border-radius:50%;border:3px solid var(--green);background:none;color:var(--green);font:inherit;font-size:28px;font-weight:700;cursor:pointer;touch-action:manipulation}
+#play.on{background:var(--green);color:#000}
+#play:focus-visible,label:focus-within{outline:3px solid var(--fg);outline-offset:3px}
+fieldset{border:0;margin:0;padding:0;display:flex;width:100%;max-width:420px;gap:4px}
+legend{position:absolute;clip-path:inset(50%)}
+label{flex:1;text-align:center;padding:14px 4px;background:var(--block);color:var(--dim);cursor:pointer}
+label:has(:checked){background:var(--cyan);color:#000;font-weight:700}
+input{position:absolute;opacity:0;pointer-events:none}
+#live{font:inherit;color:var(--fg);background:var(--block);border:1px solid var(--line);padding:14px 22px;cursor:pointer}
+#state{min-height:1.4em;margin:0;color:var(--dim);text-align:center}
+</style></head><body>
+<h1>DJM-T1 radio</h1>
+<button id="play" aria-pressed="false">play</button>
+<fieldset><legend>What to hear</legend>
+<label><input type="radio" name="s" value="mix" checked>the mix</label>
+<label><input type="radio" name="s" value="deck1">deck 1</label>
+<label><input type="radio" name="s" value="deck2">deck 2</label>
+</fieldset>
+<button id="live">jump to live</button>
+<p id="state" role="status">Press play.</p>
+<script>
+const $=id=>document.getElementById(id),a=new Audio();let on=false,again;
+a.preload="none";
+const src=()=>document.querySelector("input[name=s]:checked").value;
+function say(t){$("state").textContent=t}
+function start(){clearTimeout(again);on=true;a.src="/"+src()+".mp3?"+Date.now();say("Connecting…");
+ a.play().catch(e=>{if(e.name==="NotAllowedError"){stop();say("Tap play once more.")}});
+ $("play").textContent="stop";$("play").classList.add("on");$("play").setAttribute("aria-pressed","true");
+ if("mediaSession" in navigator){navigator.mediaSession.metadata=new MediaMetadata({title:src()==="mix"?"The mix":"Deck "+src().slice(-1),artist:"DJM-T1 radio"});
+  navigator.mediaSession.setActionHandler("play",start);navigator.mediaSession.setActionHandler("pause",stop)}}
+function stop(){on=false;clearTimeout(again);a.pause();a.removeAttribute("src");a.load();
+ $("play").textContent="play";$("play").classList.remove("on");$("play").setAttribute("aria-pressed","false");say("Stopped.")}
+function retry(){if(on){say("Lost it, trying again…");clearTimeout(again);again=setTimeout(start,1500)}}
+$("play").onclick=()=>on?stop():start();
+$("live").onclick=start;
+document.querySelectorAll("input[name=s]").forEach(i=>i.onchange=()=>{if(on)start()});
+a.onplaying=()=>say("Live, a few seconds behind the needle.");
+a.onended=a.onerror=()=>{if(a.getAttribute("src"))retry()};
+a.onwaiting=()=>{if(on){say("Waiting for sound…");clearTimeout(again);again=setTimeout(start,8000)}};
+a.ontimeupdate=()=>{if(on)clearTimeout(again)};
+</script></body></html>

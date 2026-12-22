@@ -1,0 +1,17 @@
+# Listen to the mixer on a phone over the local network (pi/radio). A user service,
+# not enabled: nothing starts it at boot. `djm-radio on` and `djm-radio off`.
+[Unit]
+Description=DJM-T1 radio on the local network
+After=djm-midi-kernel.service
+
+[Service]
+Type=notify
+Environment=PYTHONUNBUFFERED=1 DJM_RADIO_SHARE=%h/.local/share/djm-radio DJM_RADIO_ENCODE=%h/.local/bin/djm-mp3
+ExecStart=/usr/bin/python3 %h/.local/bin/djm-radio.py
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=5
+Nice=5
+
+[Install]
+WantedBy=default.target
