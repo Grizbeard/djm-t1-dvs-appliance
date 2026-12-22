@@ -72,14 +72,9 @@ the list from the handover.
     intact: carrier phase noise 3.56 deg in the bursts, 3.71 deg between them,
     where one lost sample per swing would give 4.6. Playback is not measured:
     listen. If it is ever audible, try not answering single +/-1 swings.
-  - Installed: djmt1_audio from djm-t1-linux branch `driver/review-2026-12-21`
-    (worktree `.claude/worktrees/driver-review`), as
-    `/lib/modules/$(uname -r)/updates/djmt1_audio.ko`, options in
-    `/etc/modprobe.d/djmt1_audio.conf`: `implicit_fb=1 npkt=1 nurb=4`
-    (checked across a reboot). The
-    original module is in `~/djm-t1-backups/driver-20261221/` on the Pi. Not
-    DKMS: a kernel update needs a rebuild (`make -C /lib/modules/$(uname
-    -r)/build M=$PWD modules` in `kernel/`).
+  - Installed through DKMS since 2026-12-22 ([pi/driver](../pi/driver)): it is
+    built again for every kernel, and following the clock is its default. The
+    earlier modules are in `~/djm-t1-backups/driver-20261221/` on the Pi.
   - The same branch fixes six driver bugs found in review (lost URBs stalled
     silently, an unplug use-after-free, a wrong iso interval, periods shorter
     than a URB, a missing memory barrier, a half-failed START) and adds

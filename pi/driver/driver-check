@@ -1,0 +1,20 @@
+#!/bin/bash
+# Has every installed kernel got the DJM-T1's audio driver? Exit status 1 if not.
+#   driver-check            on the Pi
+# SPDX-License-Identifier: MIT
+name=djmt1_audio
+bad=0
+for d in /lib/modules/*/; do
+    k=$(basename "$d")
+    [ -f "$d/modules.dep" ] && [ -d "$d/kernel" ] || continue       # left over, not a kernel
+    here=; [ "$k" != "$(uname -r)" ] || here=" (running)"
+    if f=$(/usr/sbin/modinfo -k "$k" -n $name 2>/dev/null); then
+        echo "ok       $k$here: ${f#/lib/modules/"$k"/}, $(/usr/sbin/modinfo -k "$k" -F srcversion $name)"
+    else
+        echo "MISSING  $k$here: the mixer would have no sound with this kernel"
+        bad=1
+    fi
+done
+loaded=$(cat /sys/module/$name/srcversion 2>/dev/null)
+echo "loaded   ${loaded:-none}"
+exit $bad
