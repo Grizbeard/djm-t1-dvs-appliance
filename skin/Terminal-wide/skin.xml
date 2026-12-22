@@ -106,6 +106,12 @@
            5 no link, which it stays at without that mapping. -->
       <attribute config_key="[TerminalWide],wled_tap">0</attribute>
       <attribute config_key="[TerminalWide],wled_state">5</attribute>
+      <!-- The same for its effect (0 plasma, 1 flow, 2 meter, 3 spectrum, 4 beat)
+           and for the phone radio. -->
+      <attribute config_key="[TerminalWide],effect_tap">0</attribute>
+      <attribute config_key="[TerminalWide],effect_state">5</attribute>
+      <attribute config_key="[TerminalWide],radio_tap">0</attribute>
+      <attribute config_key="[TerminalWide],radio_state">5</attribute>
 
       <!-- The tempo of an ordinary record, per deck, and whether the deck's bpm
            box shows it instead of the track's. Set by the T1 panel link mapping;

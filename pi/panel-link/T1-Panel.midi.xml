@@ -48,6 +48,22 @@
                 <midino>0x22</midino>
                 <options><script-binding/></options>
             </control>
+            <control>
+                <group>[TerminalWide]</group>
+                <key>T1Panel.heardRadio</key>
+                <description>djm-panel: state of the radio</description>
+                <status>0xBF</status>
+                <midino>0x23</midino>
+                <options><script-binding/></options>
+            </control>
+            <control>
+                <group>[TerminalWide]</group>
+                <key>T1Panel.heardEffect</key>
+                <description>djm-panel: the light's effect</description>
+                <status>0xBF</status>
+                <midino>0x24</midino>
+                <options><script-binding/></options>
+            </control>
         </controls>
         <outputs/>
     </controller>

@@ -24,7 +24,8 @@ It shows what the light is doing, not what was asked for:
 | error | the service failed: `~/.local/bin/djm-wled status` |
 | no link | Mixxx does not hear `djm-panel`, or the mapping is off |
 
-The light is off after a reboot.
+The light is off after a reboot. Under it, **effect** steps through the light's effects and
+**phone radio** switches [pi/radio](../radio) on and off.
 
 ## The tempo of an ordinary record
 
@@ -141,8 +142,10 @@ Look at it: `journalctl --user-unit djm-panel -n 20`, and
 | panel to Pi | 0x10 | light: 127 on, 0 off |
 | panel to Pi | 0x11 | asks for the state |
 | panel to Pi | 0x12 | start deck 1 or 2's tempo again |
+| panel to Pi | 0x13, 0x14 | the radio: 127 on, 0 off; the light's next effect |
 | Pi to panel | 0x21, 0x22 | deck 1, deck 2: 1 a beat, 2 a hit before there is a tempo. The mapping sends 1 as well, for the beats of a track Mixxx plays; `djm-wled` moves the strip on them |
 | Pi to panel | 0x20 | light: 0 off, 1 on, 2 looking, 3 no strip, 4 error; every 5 s, or twice a second while it changes |
+| Pi to panel | 0x23, 0x24 | the radio, as 0x20; the light's effect: 0 plasma, 1 flow, 2 meter, 3 spectrum, 4 beat |
 | Pi to panel | pitch bend, channel 1 = deck 1, channel 2 = deck 2 | tempo in fiftieths of a bpm; 0 not sure, 1 no record there |
 
 Another button is a control in `skin.xml`, a controller number here, and a branch in
