@@ -554,6 +554,114 @@ def notify_ready():
             sock.sendto(b"READY=1", "\0" + path[1:] if path[0] == "@" else path)
 
 
+# ---------------------------------------------------- the WLED's own audio effects
+
+# What `--effect` may be besides "beat": (WLED effect, palette, speed, intensity).
+# Calm ones; the WLED app can switch to any other of its audio effects while the
+# light is on.
+EFFECTS = {
+    "flow": ("Pixelwave", "Rainbow", 200, 100),
+    "plasma": ("Plasmoid", "Rainbow", 60, 70),
+    "meter": ("Gravcentric", "Rainbow", 110, 140),
+    "spectrum": ("Freqwave", "Rainbow", 200, 128),
+}
+SHORTEST = 20               # segments with fewer LEDs (a lantern, a relay) are left alone
+BANDS = os.path.expanduser("~/.local/bin/djm-bands")
+TAP_CONF = os.path.expanduser("~/.local/share/djm-radio/djm-tap.conf")
+RECORD = ["arecord", "-q", "-D", "djm_tap", "-c", "6", "-f", "S24_3LE", "-r", "48000",
+          "-t", "raw", "--period-size=240", "--buffer-size=9600"]
+
+
+def before_file():
+    return os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "djm-wled-before.json")
+
+
+def wled_get(host, what):
+    with urllib.request.urlopen(f"http://{host}/json/{what}", timeout=4) as r:
+        return json.loads(r.read())
+
+
+def wled_set(host, state):
+    req = urllib.request.Request(f"http://{host}/json/state", json.dumps(state).encode(),
+                                 {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=4) as r:
+        r.read()
+
+
+LOOKS = ("on", "bri", "fx", "pal", "sx", "ix", "col")       # what a segment shows
+
+
+def same_look(a, b):
+    segs = {s["id"]: s for s in b.get("seg", [])}
+    return a["on"] == b["on"] and a["bri"] == b["bri"] and all(
+        s["id"] in segs and all(s.get(k) == segs[s["id"]].get(k) for k in LOOKS)
+        for s in a["seg"])
+
+
+def borrow(host, effect):
+    """Show EFFECT on the strip, having written down what it showed before. What is
+    already written down stays: then the last run ended without giving it back."""
+    path = before_file()
+    if not os.path.exists(path):
+        state = wled_get(host, "state")
+        with open(path + ".new", "w") as f:
+            json.dump({"host": host, "state": state}, f)
+        os.replace(path + ".new", path)
+    with open(path) as f:
+        state = json.load(f)["state"]
+    fx, pal, speed, intensity = EFFECTS[effect]
+    fx, pal = wled_get(host, "effects").index(fx), wled_get(host, "palettes").index(pal)
+    wled_set(host, {"on": True, "bri": state["bri"] or 128, "transition": 7, "seg": [
+        {"id": s["id"], "on": True, "bri": 255, "fx": fx, "pal": pal, "sx": speed, "ix": intensity,
+         "col": [[255, 255, 255], [0, 0, 0], [0, 0, 0]]}
+        for s in state["seg"] if s["stop"] - s["start"] >= SHORTEST]})
+
+
+def give_back():
+    """Put the strip back as it was. True if there is nothing left to give back."""
+    path = before_file()
+    try:
+        with open(path) as f:
+            saved = json.load(f)
+    except (OSError, ValueError):
+        return True
+    host, state = saved["host"], saved["state"]
+    for _ in range(3):
+        try:
+            if state.get("ps", -1) > 0 and state["on"]:
+                wled_set(host, {"ps": state["ps"]})
+                time.sleep(1.0)
+            if not same_look(state, wled_get(host, "state")):
+                wled_set(host, {"on": state["on"], "bri": state["bri"], "transition": state["transition"],
+                                "seg": [{k: s[k] for k in ("id", *LOOKS) if k in s} for s in state["seg"]]})
+            os.unlink(path)
+            log("the strip is as it was before")
+            return True
+        except (OSError, ValueError, KeyError) as exc:
+            log(f"cannot give the strip back yet: {exc}")
+            time.sleep(1.0)
+    return False
+
+
+def run_native(host, address, effect, stop):
+    """The WLED draws, this only tells it what the music sounds like."""
+    borrow(host, effect)
+    log(f"{EFFECTS[effect][0]} on the WLED, listening to the mixer's master")
+    notify_ready()
+    env = dict(os.environ, ALSA_CONFIG_PATH="/usr/share/alsa/alsa.conf:" + TAP_CONF)
+    while not stop.is_set():
+        rec = subprocess.Popen(RECORD, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env)
+        bands = subprocess.Popen([BANDS, address], stdin=rec.stdout)
+        rec.stdout.close()
+        while bands.poll() is None and not stop.wait(0.3):
+            pass
+        for p in (rec, bands):
+            p.terminate()
+            p.wait()
+        stop.wait(1.0)                      # Mixxx is restarting: listen again
+    give_back()
+
+
 # ------------------------------------------------------------------- main
 
 def parse_args(argv):
@@ -568,6 +676,12 @@ def parse_args(argv):
                    help=f"its DDP port (default {DDP_PORT})")
     p.add_argument("--leds", type=int, default=env.get("DJM_WLED_LEDS") or "0",
                    help="LEDs to drive (default: $DJM_WLED_LEDS, else ask the WLED)")
+    p.add_argument("--effect", default=env.get("DJM_WLED_EFFECT") or "beat",
+                   choices=["beat", *EFFECTS],
+                   help="beat: drawn here, from the mixer's controls and the beat (default). "
+                        "The others are the WLED's own audio effects")
+    p.add_argument("--restore", action="store_true",
+                   help="only put the strip back as it was before an audio effect")
     p.add_argument("--fps", type=float, default=40.0,
                    help="frames a second, 1-60 (default 40)")
     src = p.add_mutually_exclusive_group()
@@ -599,6 +713,8 @@ def parse_args(argv):
 
 def main(argv=None):
     args = parse_args(argv)
+    if args.restore:
+        return 0 if give_back() else 1
     mixing = args.demo is None and not args.stdin
     if mixing and not (shutil.which("aseqdump") and shutil.which("aconnect")):
         log("aseqdump and aconnect are needed to read the mixer: "
@@ -618,6 +734,19 @@ def main(argv=None):
         return 3
     if not args.leds:
         log(f"{args.host or addr[0]} has {leds} LEDs")
+
+    if mixing and args.effect != "beat":
+        if not (os.access(BANDS, os.X_OK) and os.path.exists(TAP_CONF)):
+            log(f"{args.effect} needs {BANDS} and pi/radio's tap; drawing the beat instead")
+        else:
+            try:
+                run_native(addr[0], addr[0], args.effect, stop)
+                return 0
+            except (OSError, ValueError, KeyError) as exc:
+                log(f"the WLED would not show {args.effect} ({exc}); drawing the beat instead")
+                give_back()
+    else:
+        give_back()                         # left over from a run that was cut off
 
     sender = DdpSender(addr)
     mixer = Mixer(args.flash_notes)
