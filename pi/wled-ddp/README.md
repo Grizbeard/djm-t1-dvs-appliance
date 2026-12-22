@@ -150,7 +150,31 @@ restart, and the demo; each ends on a black frame and exit status 0.
 - **On the panel (built):** options > lights > wled strip. The press reaches this
   service through [pi/panel-link](../panel-link).
 
-## Moving with the beat
+## Effects
+
+`DJM_WLED_EFFECT` in `~/.config/djm-wled.env` (then `djm-wled off; djm-wled on`):
+
+| Effect | Drawn by | What it does |
+|---|---|---|
+| `plasma` | the WLED (Plasmoid) | slow rainbow that swells with the loudness; the calm one |
+| `flow` | the WLED (Pixelwave) | the sound itself running outwards |
+| `meter` | the WLED (Gravcentric) | a level meter from the middle |
+| `spectrum` | the WLED (Freqwave) | colour from the pitch, running outwards |
+| `beat` | the Pi, over DDP | the mixer's crossfader, faders and pads, and the beat (below) |
+
+For the WLED's own effects the Pi only listens: `djm-bands` reads the mixer's master (USB
+5/6) and sends WLED's UDP Sound Sync packets, 44 bytes 50 times a second, to its address.
+The WLED needs the AudioReactive usermod set to receive. While the light is on, the WLED
+app can switch to any of its other audio effects.
+
+The strip is borrowed: what it showed is written down first and put back when the light
+goes off, also if the program dies. Segments under 20 LEDs are left alone. If the Pi loses
+power meanwhile, the effect stays until somebody picks another one in the WLED app.
+
+Measured on the strip (2026-12-21, one record): `beat` flipped between bright and dim twice
+a second, `plasma` never, going from 63 to 191 of 255 with the music.
+
+## Moving with the beat (`beat`)
 
 With a beat to follow, the strip jumps up on each one and falls back to about a fifth of
 its light, and a bright wave runs along it once a beat, one way for deck 1 and the other

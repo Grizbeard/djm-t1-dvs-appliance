@@ -24,6 +24,11 @@ fi
 echo "==> ~/.local/bin/djm-wled.py, ~/.local/bin/djm-wled, djm-wled.service"
 install -Dm755 djm-wled.py "$HOME/.local/bin/djm-wled.py"
 install -Dm755 djm-wled "$HOME/.local/bin/djm-wled"
+if command -v gcc >/dev/null; then          # for the WLED's own audio effects
+    tmp=$(mktemp -d)
+    gcc -O2 -o "$tmp/djm-bands" djm_bands.c -lm && install -Dm755 "$tmp/djm-bands" "$HOME/.local/bin/djm-bands"
+    rm -rf "$tmp"
+fi
 install -Dm644 djm-wled.service "$HOME/.config/systemd/user/djm-wled.service"
 
 if [ -n "${1:-}" ] || [ ! -e "$CONF" ]; then
@@ -34,6 +39,8 @@ if [ -n "${1:-}" ] || [ ! -e "$CONF" ]; then
 DJM_WLED_HOST=${1:-}
 # How many LEDs. Empty: ask the WLED (GET /json/info).
 DJM_WLED_LEDS=
+# beat (drawn on the Pi), or the WLED's own audio effects: flow, plasma, meter, spectrum
+DJM_WLED_EFFECT=plasma
 # Any other djm-wled.py options, e.g. --colour-a d8d84a --colour-b ea3c96
 DJM_WLED_ARGS=
 EOF

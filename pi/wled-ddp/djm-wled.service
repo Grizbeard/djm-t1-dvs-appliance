@@ -15,11 +15,13 @@ EnvironmentFile=-%h/.config/djm-wled.env
 Environment=PYTHONUNBUFFERED=1
 # $DJM_WLED_ARGS: any other djm-wled.py options, split at spaces; may be empty.
 ExecStart=/usr/bin/python3 %h/.local/bin/djm-wled.py $DJM_WLED_ARGS
+# After an audio effect, however it ended: the strip as it was before.
+ExecStopPost=/usr/bin/python3 %h/.local/bin/djm-wled.py --restore
 # Stopping sends SIGTERM: one black frame, then exit 0. The WLED goes back to
 # its own effect after its realtime timeout. mixed: the signal goes to the
 # program alone, which ends its aseqdump itself.
 KillMode=mixed
-TimeoutStopSec=5
+TimeoutStopSec=15
 Restart=on-failure
 RestartSec=5
 # 2: alsa-utils are missing. 3: no WLED answers. A restart won't help.

@@ -41,6 +41,8 @@ WATCH_FOR_S = 15.0
 MONITOR = "/proc/asound/DJMT1Audio/pcm1c"
 RECORD = ["arecord", "-q", "-D", "hw:DJMT1Audio,1", "-c", "6", "-f", "S24_3LE",
           "-r", "48000", "-t", "raw", "--period-size=240", "--buffer-size=9600"]
+# With the radio (pi/radio) installed the stream is shared with it, through its tap.
+TAP_CONF = os.path.expanduser("~/.local/share/djm-radio/djm-tap.conf")
 DETECTOR = os.path.expanduser("~/.local/bin/djmt1-bpm")
 BEATS = ["--beats", "--beat-lead", "40"]    # 40 ms is about what the way to the panel takes
 detector = None                     # the running djmt1-bpm, for resets
@@ -143,7 +145,11 @@ def follow_bpm(stop):
             stop.wait(30)
             continue
         told = False
-        rec = subprocess.Popen(RECORD, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        cmd, env = list(RECORD), dict(os.environ)
+        if os.path.exists(TAP_CONF):
+            cmd[cmd.index("hw:DJMT1Audio,1")] = "djm_tap"
+            env["ALSA_CONFIG_PATH"] = "/usr/share/alsa/alsa.conf:" + TAP_CONF
+        rec = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env)
         detector = det = subprocess.Popen([DETECTOR, *BEATS], stdin=rec.stdout, stdout=subprocess.PIPE, text=True)
         rec.stdout.close()                              # the detector's now
         sent, at = {}, {}

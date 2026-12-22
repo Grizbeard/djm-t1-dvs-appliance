@@ -8,13 +8,17 @@ SPDX-License-Identifier: MIT
 """
 
 import hashlib
+import http.server
 import importlib.util
+import json
+import math
 import os
+import shutil
 import signal
 import socket
+import struct
 import subprocess
 import sys
-import struct
 import tempfile
 import threading
 import time
@@ -551,6 +555,111 @@ class FindingTheStrip(unittest.TestCase):
         def never(host):
             raise AssertionError("asked")
         self.assertEqual(self.find("127.0.0.1", {}, ask=never, leds=9), (("127.0.0.1", 4048), 9))
+
+
+class NativeEffects(unittest.TestCase):
+    """Borrowing the strip for one of the WLED's own effects, and giving it back."""
+
+    def setUp(self):
+        test = self
+        self.state = {"on": True, "bri": 211, "ps": 37, "transition": 7, "seg": [
+            {"id": 0, "start": 0, "stop": 2, "on": True, "bri": 255, "fx": 1, "pal": 2, "sx": 3, "ix": 4, "col": [[1, 2, 3]]},
+            {"id": 1, "start": 2, "stop": 502, "on": True, "bri": 255, "fx": 65, "pal": 11, "sx": 5, "ix": 6, "col": [[9, 9, 9]]}]}
+        self.preset = json.loads(json.dumps(self.state))
+        self.posts = []
+
+        class Fake(http.server.BaseHTTPRequestHandler):
+            def answer(self, body):
+                body = json.dumps(body).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                self.answer({"/json/state": test.state, "/json/effects": ["Solid"] * 129 + ["Pixelwave", "Plasmoid", "Gravcentric", "Freqwave"],
+                             "/json/palettes": ["Default", "Rainbow"]}[self.path])
+
+            def do_POST(self):
+                new = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                test.posts.append(new)
+                if "ps" in new:
+                    test.state = json.loads(json.dumps(test.preset))
+                for k in ("on", "bri"):
+                    test.state[k] = new.get(k, test.state[k])
+                for seg in new.get("seg", []):
+                    test.state["seg"][seg["id"]].update(seg)
+                self.answer({"success": True})
+
+            def log_message(self, *_):
+                pass
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Fake)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.host = f"127.0.0.1:{self.server.server_port}"
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        old = djm.before_file
+        djm.before_file = lambda: os.path.join(d.name, "before.json")
+        self.addCleanup(setattr, djm, "before_file", old)
+        self.addCleanup(setattr, djm.time, "sleep", djm.time.sleep)
+        djm.time.sleep = lambda s: None
+
+    def test_borrow_and_give_back(self):
+        was = json.loads(json.dumps(self.state))
+        djm.borrow(self.host, "flow")
+        self.assertEqual(self.state["seg"][1]["fx"], 129)
+        self.assertEqual(self.state["seg"][0], was["seg"][0])       # two LEDs: not ours
+        djm.borrow(self.host, "plasma")                             # again, without giving back
+        self.assertTrue(djm.give_back())
+        self.assertEqual(self.state, was)
+        self.assertFalse(os.path.exists(djm.before_file()))
+        n = len(self.posts)
+        self.assertTrue(djm.give_back())                            # nothing left to do
+        self.assertEqual(len(self.posts), n)
+
+    def test_a_look_that_is_not_the_preset_comes_back_too(self):
+        self.state["seg"][1]["fx"] = 99
+        self.state["bri"] = 20
+        was = json.loads(json.dumps(self.state))
+        djm.borrow(self.host, "meter")
+        self.assertTrue(djm.give_back())
+        self.assertEqual(self.state, was)
+
+    def test_a_strip_that_was_off_goes_off_again(self):
+        self.state["on"] = False
+        djm.borrow(self.host, "flow")
+        self.assertTrue(self.state["on"])
+        self.assertTrue(djm.give_back())
+        self.assertFalse(self.state["on"])
+
+
+@unittest.skipUnless(shutil.which("cc"), "no C compiler")
+class Bands(unittest.TestCase):
+    def packets(self, hz, level, seconds=1.0):
+        with tempfile.TemporaryDirectory() as d:
+            exe = os.path.join(d, "djm-bands")
+            subprocess.run(["cc", "-O2", "-Wall", "-Werror", "-o", exe, os.path.join(HERE, "djm_bands.c"), "-lm"], check=True)
+            pcm = b"".join(bytes(12) + (int(level * math.sin(2 * math.pi * hz * i / 48000) * 8388607) & 0xFFFFFF).to_bytes(3, "little") * 2
+                           for i in range(int(48000 * seconds)))
+            out = subprocess.run([exe, "-"], input=pcm, capture_output=True, check=True).stdout
+        self.assertEqual(len(out) % 44, 0)
+        return [struct.unpack("<6s2xffBx16s2xff", out[i:i + 44]) for i in range(0, len(out), 44)]
+
+    def test_a_tone_lights_its_own_band_at_any_level(self):
+        for hz, band in ((100, 1), (1000, 7), (4000, 13)):
+            for level in (0.5, 0.005):
+                p = self.packets(hz, level)[-1]
+                self.assertEqual(p[0], b"00002\0")
+                self.assertEqual(max(range(16), key=p[4].__getitem__), band, (hz, level))
+                self.assertGreater(p[4][band], 200)
+                self.assertAlmostEqual(p[6], hz, delta=24)
+
+    def test_silence_is_dark_and_50_a_second(self):
+        ps = self.packets(1000, 0.00005)
+        self.assertEqual(len(ps), 50)
+        self.assertEqual((ps[-1][1], max(ps[-1][4])), (0.0, 0))
 
 
 if __name__ == "__main__":
