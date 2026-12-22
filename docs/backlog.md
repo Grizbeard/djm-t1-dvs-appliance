@@ -115,8 +115,10 @@ the list from the handover.
   minutes of the same groove (raw, -44 dBFS, music is -21 to -31) gave no
   tempo, so it is rare. A fix to try: let go when the level stays well under the
   record's own.
-- **Ready, not on the Pi yet (2026-12-21):** SYNC to a record, the key hint, and
-  the effect and radio rows on the options page. One Mixxx restart.
+- **On the Pi since 2026-12-21, never yet used with a real record:** SYNC to a
+  record (options > sync to a record > vinyl sync, off by default; the timing is
+  to be set by ear with "track later") and the key hint (~8A). The buttons were
+  all pressed on the panel; SYNC itself has only run in the model.
 - **Thru leaves the loaded track alone (2026-12-21, the owner's rule).** Mixxx
   itself does not check: on thru, four TAPs rewrote the hidden track's beatgrid
   and an empty hot cue pad set a cue in it. The mapping (`thru_guard`) and the
