@@ -384,17 +384,17 @@ WTrackProperty,
   background: transparent;
   border: none;
 }
-#Mixxx #DeckWaxStack WPushButton#WaxLamp[displayValue="0"] {
+#Mixxx #DeckBpmBox WPushButton#WaxLamp[displayValue="0"] {
   background: transparent;
   border: 2px solid {{accent_dim}};
   border-radius: 8px;
 }
-#Mixxx #DeckWaxStack WPushButton#WaxLamp[displayValue="1"] {
+#Mixxx #DeckBpmBox WPushButton#WaxLamp[displayValue="1"] {
   background: {{bg}};
   border: 2px solid {{bg}};
   border-radius: 8px;
 }
-#Mixxx #DeckWaxStack WPushButton#WaxLamp[displayValue="2"] {
+#Mixxx #DeckBpmBox WPushButton#WaxLamp[displayValue="2"] {
   background: {{accent_dim}};
   border: 2px solid {{accent_dim}};
   border-radius: 8px;

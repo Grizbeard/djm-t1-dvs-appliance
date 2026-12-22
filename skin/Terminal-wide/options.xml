@@ -349,6 +349,66 @@
           <Label>
             <ObjectName>OptionsSection</ObjectName>
             <Size>0me,32f</Size>
+            <Text>sync to a record</Text>
+          </Label>
+
+          <!-- When SYNC follows a record (pi/panel-link), how much later than
+               worked out the track plays, in ms. Set by ear, 3 ms a press; the
+               mapping does the counting. -->
+          <WidgetGroup>
+            <ObjectName>OptionRow</ObjectName>
+            <Layout>horizontal</Layout>
+            <Size>0me,56f</Size>
+            <Children>
+
+              <Label>
+                <ObjectName>OptionCaption</ObjectName>
+                <Size>0me,54f</Size>
+                <Text>track later</Text>
+              </Label>
+
+              <PushButton>
+                <ObjectName>OptSyncLess</ObjectName>
+                <Size>64f,54f</Size>
+                <NumberStates>2</NumberStates>
+                <State><Number>0</Number><Text>-</Text></State>
+                <State><Number>1</Number><Text>-</Text></State>
+                <Connection>
+                  <ConfigKey>[TerminalWide],wax_sync_less</ConfigKey>
+                  <ButtonState>LeftButton</ButtonState>
+                  <ConnectValueToWidget>false</ConnectValueToWidget>
+                </Connection>
+              </PushButton>
+
+              <Number>
+                <ObjectName>OptionNumber</ObjectName>
+                <Tooltip>Milliseconds. Minus is earlier.</Tooltip>
+                <Size>72f,54f</Size>
+                <NumberOfDigits>0</NumberOfDigits>
+                <Connection>
+                  <ConfigKey>[TerminalWide],wax_sync_ms</ConfigKey>
+                </Connection>
+              </Number>
+
+              <PushButton>
+                <ObjectName>OptSyncMore</ObjectName>
+                <Size>64f,54f</Size>
+                <NumberStates>2</NumberStates>
+                <State><Number>0</Number><Text>+</Text></State>
+                <State><Number>1</Number><Text>+</Text></State>
+                <Connection>
+                  <ConfigKey>[TerminalWide],wax_sync_more</ConfigKey>
+                  <ButtonState>LeftButton</ButtonState>
+                  <ConnectValueToWidget>false</ConnectValueToWidget>
+                </Connection>
+              </PushButton>
+
+            </Children>
+          </WidgetGroup>
+
+          <Label>
+            <ObjectName>OptionsSection</ObjectName>
+            <Size>0me,32f</Size>
             <Text>lights</Text>
           </Label>
 

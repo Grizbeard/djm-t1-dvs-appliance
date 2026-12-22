@@ -105,7 +105,9 @@ def bpm_message(line):
     if len(p) != 5 or p[0] not in ("1", "2"):
         return None
     try:
-        value = round(float(p[2]) * 50) if p[1] == "locked" else 0
+        # 0: something plays, but no tempo to stand behind. 1: no record there at all.
+        value = (round(float(p[2]) * 50) if p[1] == "locked" else
+                 1 if p[1] in ("silent", "timecode") else 0)
     except ValueError:
         return None
     value = min(max(value, 0), 0x3FFF)

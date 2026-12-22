@@ -508,6 +508,11 @@ QMenu QCheckBox::indicator {
   qproperty-alignment: 'AlignLeft | AlignVCenter';
 }
 
+#OptionNumber {
+  font-size: 24px;
+  qproperty-alignment: 'AlignCenter';
+}
+
 #OptionRow WPushButton {
   font-size: 24px;
   font-weight: bold;

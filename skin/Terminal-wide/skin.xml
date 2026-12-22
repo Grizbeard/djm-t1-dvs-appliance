@@ -120,6 +120,14 @@
       <attribute config_key="[TerminalWide],wax_lamp_2">0</attribute>
       <attribute config_key="[TerminalWide],wax_tap_1">0</attribute>
       <attribute config_key="[TerminalWide],wax_tap_2">0</attribute>
+      <!-- SYNC to a record (pi/panel-link): per deck 0 not following, 1 on its beat, 2 on
+           the way or holding. The options page's timing, in ms, + for the track later,
+           and its two buttons, any change of which is a press. -->
+      <attribute config_key="[TerminalWide],wax_sync_1">0</attribute>
+      <attribute config_key="[TerminalWide],wax_sync_2">0</attribute>
+      <attribute persist="true" config_key="[TerminalWide],wax_sync_ms">0</attribute>
+      <attribute config_key="[TerminalWide],wax_sync_less">0</attribute>
+      <attribute config_key="[TerminalWide],wax_sync_more">0</attribute>
 
       <attribute persist="true" config_key="[Skin],show_intro_outro_cues">1</attribute>
       <attribute persist="true" config_key="[Skin],show_library_coverart">0</attribute>

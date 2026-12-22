@@ -43,7 +43,8 @@ class Service(unittest.TestCase):
         self.assertEqual(panel.bpm_message("1 locked 124.02 0.71 -17.4"), (1, (0xE0, 0x39, 0x30)))
         self.assertEqual((0x30 << 7 | 0x39) / 50, 124.02)
         self.assertEqual(panel.bpm_message("2 listening 0.00 0.20 -17.4"), (2, (0xE1, 0, 0)))
-        self.assertEqual(panel.bpm_message("2 timecode 0.00 0.00 -19.3"), (2, (0xE1, 0, 0)))
+        self.assertEqual(panel.bpm_message("2 timecode 0.00 0.00 -19.3"), (2, (0xE1, 1, 0)))
+        self.assertEqual(panel.bpm_message("1 silent 0.00 0.00 -82.0"), (1, (0xE0, 1, 0)))
         self.assertEqual(panel.beat_message("2 beat 12.345"), (0xBF, 0x22, 1))
         self.assertEqual(panel.beat_message("1 hit 3.000"), (0xBF, 0x21, 2))
         self.assertIsNone(panel.beat_message("1 locked 124.02 0.71 -17.4"))
@@ -141,6 +142,24 @@ class Mapping(unittest.TestCase):
             "showEmpty": [1, 1], "showTrack": [0, 0], "showThru": [1, 1],
             "bpm": [0, 124.02], "bpmStale": 0, "lampOn": 1, "lampOff": 0,
             "tapped": [0, [[0xBF, 0x12, 2]]], "beatOnThru": [], "trackBeat": [[0xBF, 0x22, 1]]})
+
+
+@unittest.skipUnless(shutil.which("node"), "Node is not installed")
+class SyncToARecord(unittest.TestCase):
+    """The mapping's script against a model of Mixxx's clock and decks (sync_model.js)."""
+
+    def test_every_scenario(self):
+        r = subprocess.run(["node", os.path.join(HERE, "sync_model.js"),
+                            os.path.join(HERE, "T1-Panel-scripts.js"), "--json"],
+                           capture_output=True, text=True)
+        self.assertEqual(r.stderr, "")
+        got = json.loads(r.stdout)
+        self.assertEqual(got["fails"], [])
+        self.assertGreater(len(got["rows"]), 25)
+
+    def test_both_sides_agree_on_the_lead(self):
+        with open(os.path.join(HERE, "sync_model.js")) as f:
+            self.assertIn(f"const LEAD_MS = {panel.BEATS[-1]};", f.read())
 
 
 if __name__ == "__main__":
