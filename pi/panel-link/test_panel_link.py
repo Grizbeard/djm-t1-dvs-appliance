@@ -42,12 +42,30 @@ class Service(unittest.TestCase):
     def test_effect_in_the_lights_settings(self):
         text = "DJM_WLED_HOST=x.local\nDJM_WLED_EFFECT=plasma\nDJM_WLED_ARGS=\n"
         self.assertEqual(panel.read_effect(text), 0)
-        text = panel.with_effect(text, "meter")
+        text = panel.with_setting(text, "DJM_WLED_EFFECT", "meter")
         self.assertEqual(panel.EFFECTS[panel.read_effect(text)], "meter")
         self.assertEqual(text.count("DJM_WLED_EFFECT"), 1)
         self.assertIn("DJM_WLED_HOST=x.local\n", text)
         self.assertEqual(panel.EFFECTS[panel.read_effect("DJM_WLED_HOST=\n")], "beat")
-        self.assertEqual(panel.read_effect(panel.with_effect("", "flow")), 1)
+        self.assertEqual(panel.read_effect(panel.with_setting("", "DJM_WLED_EFFECT", "flow")), 1)
+
+    def test_key_detection_can_be_switched_off(self):
+        self.assertTrue(panel.wants_key(""))
+        off = panel.with_setting("", "DJM_KEY", "off")
+        self.assertFalse(panel.wants_key(off))
+        self.assertTrue(panel.wants_key(panel.with_setting(off, "DJM_KEY", "on")))
+        with tempfile.TemporaryDirectory() as d:
+            old, panel.PANEL_CONF = panel.PANEL_CONF, os.path.join(d, "djm-panel.env")
+            try:
+                panel.again.clear()
+                panel.set_key(True)                     # as it is: nothing to do
+                self.assertFalse(panel.again.is_set())
+                panel.set_key(False)
+                self.assertTrue(panel.again.is_set())
+                self.assertFalse(panel.wants_key(panel.conf(panel.PANEL_CONF)))
+            finally:
+                panel.PANEL_CONF = old
+                panel.again.clear()
 
     def test_two_units_from_one_answer(self):
         show = ("LoadState=loaded\nActiveState=active\nExecMainStatus=0\n\n"
@@ -151,6 +169,8 @@ ctl.radio_state = 1; fire("radio_tap", 0, "[TerminalWide]", "radio_tap"); fire("
 out.radioAndEffect = sent.splice(0);
 ctx.T.heardKey(15, 0x26, 17); out.key = ctl.wax_key_2; fire("wax_tap_2", 0, "[TerminalWide]", "wax_tap_2"); out.keyAfterTap = ctl.wax_key_2;
 ctx.T.heardRadio(15, 0x23, 1); ctx.T.heardEffect(15, 0x24, 3); out.shown = [ctl.radio_state, ctl.effect_state];
+sent.length = 0; ctl.key_state = 1; fire("key_tap", 1, "[TerminalWide]", "key_tap"); ctl.wax_key_1 = 9; ctx.T.heardKeyState(15, 0x27, 0);
+out.keyOff = [sent.splice(0), ctl.key_state, ctl.wax_key_1]; fire("key_tap", 0, "[TerminalWide]", "key_tap"); out.keyOn = sent.splice(0);
 console.log(JSON.stringify(out));
 """
 
@@ -171,7 +191,7 @@ class Mapping(unittest.TestCase):
             "showEmpty": [1, 1], "showTrack": [0, 0], "showThru": [1, 1],
             "bpm": [0, 124.02], "bpmStale": 0, "lampOn": 1, "lampOff": 0,
             "tapped": [0, [[0xBF, 0x12, 2]]], "beatOnThru": [], "trackBeat": [[0xBF, 0x22, 1]],
-            "radioAndEffect": [[0xBF, 0x13, 127], [0xBF, 0x13, 0], [0xBF, 0x14, 127]], "shown": [1, 3], "key": 17, "keyAfterTap": 0})
+            "radioAndEffect": [[0xBF, 0x13, 127], [0xBF, 0x13, 0], [0xBF, 0x14, 127]], "shown": [1, 3], "keyOff": [[[0xBF, 0x15, 0]], 0, 0], "keyOn": [[0xBF, 0x15, 127]], "key": 17, "keyAfterTap": 0})
 
 
 @unittest.skipUnless(shutil.which("node"), "Node is not installed")

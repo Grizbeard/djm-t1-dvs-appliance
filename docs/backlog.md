@@ -116,7 +116,7 @@ the list from the handover.
   tempo, so it is rare. A fix to try: let go when the level stays well under the
   record's own.
 - **On the Pi since 2026-12-21, never yet used with a real record:** SYNC to a
-  record (options > sync to a record > vinyl sync, off by default; the timing is
+  record (options > records > vinyl sync, off by default; the timing is
   to be set by ear with "track later") and the key hint (~8A). The buttons were
   all pressed on the panel; SYNC itself has only run in the model.
 - **Thru leaves the loaded track alone (2026-12-21, the owner's rule).** Mixxx
