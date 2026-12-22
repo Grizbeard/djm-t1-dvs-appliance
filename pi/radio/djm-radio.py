@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""djm-radio: listen to the DJM-T1 on a phone, over the local network.
+
+    http://djm-t1.local:8000/            a page with a play button
+    http://djm-t1.local:8000/mix.mp3     the mixer's master (REC OUT)
+    .../deck1.mp3, .../deck2.mp3         a turntable by itself, before the faders
+
+Any browser, VLC or internet radio app will play the streams. Each one is encoded
+only while somebody listens. The audio is the driver's monitor stream, shared with
+the tempo detector (djm-tap.conf), so Mixxx is not involved.
+
+It answers only addresses on private networks. There is no password: whoever is on
+the Wi-Fi can listen while it is on.
+
+SPDX-License-Identifier: MIT
+"""
+import http.server
+import ipaddress
+import os
+import queue
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+from collections import deque
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SHARE = os.environ.get("DJM_RADIO_SHARE", HERE)
+PORT = int(os.environ.get("DJM_RADIO_PORT", "8000"))
+KBPS = int(os.environ.get("DJM_RADIO_KBPS", "256"))
+SOURCES = {"mix": "5", "deck1": "1", "deck2": "3"}      # its first USB channel
+RECORD = os.environ.get("DJM_RADIO_RECORD", "arecord -q -D djm_tap -c 6 -f S24_3LE "
+                        "-r 48000 -t raw --period-size=240 --buffer-size=9600").split()
+ENCODE = os.environ.get("DJM_RADIO_ENCODE", os.path.join(HERE, "djm-mp3"))
+TAP_CONF = "/usr/share/alsa/alsa.conf:" + os.path.join(SHARE, "djm-tap.conf")
+
+START_WITH_S = 1.0          # sound a new listener gets at once, so play starts quickly
+BEHIND_S = 6.0              # a listener this far behind is dropped; its player comes back
+LINGER_S = 10.0             # keep encoding this long after the last one leaves
+MAX_LISTENERS = 12
+
+
+def log(msg):
+    print(msg, file=sys.stderr, flush=True)
+
+
+class Station:
+    """One source: recorded and encoded once, however many listen."""
+
+    def __init__(self, name):
+        self.name = name
+        self.lock = threading.Lock()
+        self.listeners = set()
+        self.recent = deque()           # the last second, for whoever comes next
+        self.thread = None
+
+    def join(self):
+        q = queue.Queue(maxsize=int(BEHIND_S * KBPS * 125 / 1024) + 64)
+        with self.lock:
+            for chunk in self.recent:
+                q.put_nowait(chunk)
+            self.listeners.add(q)
+            if self.thread is None:
+                self.thread = threading.Thread(target=self.run, daemon=True, name=self.name)
+                self.thread.start()
+        return q
+
+    def leave(self, q):
+        with self.lock:
+            self.listeners.discard(q)
+
+    def send(self, chunk):
+        with self.lock:
+            self.recent.append(chunk)
+            while sum(map(len, self.recent)) > START_WITH_S * KBPS * 125:
+                self.recent.popleft()
+            for q in list(self.listeners):
+                try:
+                    q.put_nowait(chunk)
+                except queue.Full:
+                    self.listeners.discard(q)
+                    while not q.empty():
+                        q.get_nowait()
+                    q.put_nowait(None)      # hang up
+
+    def run(self):
+        log(f"{self.name}: on")
+        wanted = time.monotonic()
+        while True:
+            env = dict(os.environ, ALSA_CONFIG_PATH=TAP_CONF)
+            rec = subprocess.Popen(RECORD, stdout=subprocess.PIPE, env=env)
+            enc = subprocess.Popen([ENCODE, SOURCES[self.name], str(KBPS)],
+                                   stdin=rec.stdout, stdout=subprocess.PIPE)
+            rec.stdout.close()
+            fd = enc.stdout.fileno()
+            while True:
+                chunk = os.read(fd, 1024)
+                if not chunk:
+                    break                   # Mixxx is restarting, or the mixer is off
+                self.send(chunk)
+                if self.listeners:
+                    wanted = time.monotonic()
+                elif time.monotonic() - wanted > LINGER_S:
+                    break
+            for p in (rec, enc):
+                p.terminate()
+                p.wait()
+            enc.stdout.close()
+            with self.lock:
+                if not self.listeners and time.monotonic() - wanted > LINGER_S:
+                    self.recent.clear()
+                    self.thread = None
+                    log(f"{self.name}: off, nobody is listening")
+                    return
+            if not self.listeners:
+                time.sleep(0.5)
+                continue
+            wanted = time.monotonic()
+            time.sleep(1)
+
+
+STATIONS = {name: Station(name) for name in SOURCES}
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    server_version = "djm-radio"
+
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_GET(self):
+        if not ipaddress.ip_address(self.client_address[0].split("%")[0].removeprefix("::ffff:")).is_private:
+            self.send_error(403)
+            return
+        path = self.path.split("?")[0]
+        if path == "/":
+            with open(os.path.join(SHARE, "page.html"), "rb") as f:
+                body = f.read()
+            self.reply("text/html; charset=utf-8", len(body))
+            if self.command == "GET":
+                self.wfile.write(body)
+        elif path.endswith(".mp3") and path[1:-4] in STATIONS:
+            self.stream(STATIONS[path[1:-4]])
+        else:
+            self.send_error(404)
+
+    def reply(self, kind, length=None):
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Cache-Control", "no-store")
+        if length is not None:
+            self.send_header("Content-Length", str(length))
+        else:
+            self.send_header("icy-name", "DJM-T1")
+            self.send_header("Connection", "close")
+        self.end_headers()
+
+    def stream(self, station):
+        if self.command == "HEAD":
+            self.reply("audio/mpeg")
+            return
+        if sum(len(s.listeners) for s in STATIONS.values()) >= MAX_LISTENERS:
+            self.send_error(503, "Full")
+            return
+        self.close_connection = True
+        self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        self.connection.settimeout(10)
+        q = station.join()
+        log(f"{station.name}: {self.client_address[0]} listening")
+        try:
+            self.reply("audio/mpeg")
+            while (chunk := q.get()) is not None:
+                self.wfile.write(chunk)
+        except (OSError, ValueError):       # gone: closed the page, left the Wi-Fi
+            pass
+        finally:
+            station.leave(q)
+            log(f"{station.name}: {self.client_address[0]} left")
+
+    def log_message(self, *_):
+        pass
+
+
+class Server(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+def notify_ready():
+    path = os.environ.get("NOTIFY_SOCKET")
+    if path:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
+            sock.sendto(b"READY=1", "\0" + path[1:] if path[0] == "@" else path)
+
+
+def main():
+    server = Server(("0.0.0.0", PORT), Handler)
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: threading.Thread(target=server.shutdown).start())
+    log(f"on the air at http://{socket.gethostname()}.local:{server.server_address[1]}/")
+    notify_ready()
+    server.serve_forever(poll_interval=0.2)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
