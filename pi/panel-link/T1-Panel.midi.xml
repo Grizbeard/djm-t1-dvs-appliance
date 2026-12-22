@@ -80,6 +80,14 @@
                 <midino>0x26</midino>
                 <options><script-binding/></options>
             </control>
+            <control>
+                <group>[TerminalWide]</group>
+                <key>T1Panel.heardKeyState</key>
+                <description>djm-panel: whether it listens for a record's key</description>
+                <status>0xBF</status>
+                <midino>0x27</midino>
+                <options><script-binding/></options>
+            </control>
         </controls>
         <outputs/>
     </controller>

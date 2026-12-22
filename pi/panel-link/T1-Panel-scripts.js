@@ -17,6 +17,7 @@ T1Panel.CC_LIGHT = 0x10;    // to the Pi: 127 light on, 0 light off
 T1Panel.CC_ASK = 0x11;      // to the Pi: say how things are
 T1Panel.CC_RADIO = 0x13;    // to the Pi: 127 radio on, 0 radio off
 T1Panel.CC_EFFECT = 0x14;   // to the Pi: the light's next effect
+T1Panel.CC_KEY_ON = 0x15;   // to the Pi: 127 listen for a record's key, 0 do not
 T1Panel.CC_RESET = 0x12;    // to the Pi: start deck 1 or 2's tempo again
 T1Panel.CC_BEAT = 0x20;     // + deck: a beat (1), or a hit before there is a tempo (2)
 
@@ -50,6 +51,21 @@ T1Panel.pressed = function (_value, _group, control) {
 
 T1Panel.effectPressed = function () {
     T1Panel.send(T1Panel.CC_EFFECT, 127);
+};
+
+T1Panel.keyPressed = function () {
+    var on = engine.getValue("[TerminalWide]", "key_state") === T1Panel.ON;
+    T1Panel.send(T1Panel.CC_KEY_ON, on ? 0 : 127);
+};
+
+T1Panel.heardKeyState = function (_channel, _control, value) {
+    if (T1Panel.connected) {
+        engine.setValue("[TerminalWide]", "key_state", value);
+        if (value === 0) {
+            engine.setValue("[TerminalWide]", "wax_key_1", 0);
+            engine.setValue("[TerminalWide]", "wax_key_2", 0);
+        }
+    }
 };
 
 T1Panel.heardRadio = function (_channel, _control, value) {
@@ -146,6 +162,7 @@ T1Panel.checkLink = function () {
         engine.setValue("[TerminalWide]", "wled_state", T1Panel.NO_LINK);
         engine.setValue("[TerminalWide]", "radio_state", T1Panel.NO_LINK);
         engine.setValue("[TerminalWide]", "effect_state", T1Panel.NO_LINK);
+        engine.setValue("[TerminalWide]", "key_state", T1Panel.NO_LINK);
     }
 };
 
@@ -170,7 +187,7 @@ T1Panel.checkLink = function () {
 //
 // It finds the beat, not the one: starting on the phrase is up to the DJ.
 //
-// All of it is behind options > sync to a record > vinyl sync, [TerminalWide],wax_sync_on:
+// All of it is behind options > records > vinyl sync, [TerminalWide],wax_sync_on:
 // off, nothing below writes anything, and SYNC is Mixxx's own.
 
 T1Panel.CLOCK = "[InternalClock]";
@@ -501,6 +518,7 @@ T1Panel.connect = function () {
     T1Panel.connected = true;
     engine.makeConnection("[TerminalWide]", "radio_tap", T1Panel.pressed);
     engine.makeConnection("[TerminalWide]", "effect_tap", T1Panel.effectPressed);
+    engine.makeConnection("[TerminalWide]", "key_tap", T1Panel.keyPressed);
     engine.beginTimer(2000, T1Panel.checkLink);
     for (var n = 1; n <= 2; n++) {
         engine.makeConnection("[Channel" + n + "]", "passthrough", T1Panel.showBpm);

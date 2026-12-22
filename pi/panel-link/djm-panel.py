@@ -29,12 +29,14 @@ import time
 PORT = "Midi Through"
 LIGHT, RADIO = "djm-wled.service", "djm-radio.service"
 LIGHT_CONF = os.path.expanduser("~/.config/djm-wled.env")
+PANEL_CONF = os.path.expanduser("~/.config/djm-panel.env")
 EFFECTS = ["plasma", "flow", "meter", "spectrum", "beat"]   # as the panel's button counts them
 CC_LIGHT, CC_ASK = 0x10, 0x11       # from the panel
 CC_RESET = 0x12                     # from the panel: start deck 1 or 2's tempo again
 CC_RADIO, CC_EFFECT = 0x13, 0x14    # from the panel: radio on or off; the next effect
+CC_KEY_ON = 0x15                    # from the panel: listen for the key, or do not
 CC_LIGHT_STATE = 0x20               # to the panel
-CC_RADIO_STATE, CC_EFFECT_STATE = 0x23, 0x24
+CC_RADIO_STATE, CC_EFFECT_STATE, CC_KEY_STATE = 0x23, 0x24, 0x27
 CC_BEAT = 0x20                      # + deck: 1 a beat, 2 a hit before there is a tempo
 CC_KEY = 0x24                       # + deck: 1-12 for 1A-12A, 13-24 for 1B-12B, 0 not known
 OFF, ON, LOOKING, NO_STRIP, ERROR = range(5)
@@ -50,8 +52,9 @@ RECORD = ["arecord", "-q", "-D", "hw:DJMT1Audio,1", "-c", "6", "-f", "S24_3LE",
 # With the radio (pi/radio) installed the stream is shared with it, through its tap.
 TAP_CONF = os.path.expanduser("~/.local/share/djm-radio/djm-tap.conf")
 DETECTOR = os.path.expanduser("~/.local/bin/djmt1-bpm")
-BEATS = ["--key", "--beats", "--beat-lead", "40"]    # 40 ms is about what the way to the panel takes
+BEATS = ["--beats", "--beat-lead", "40"]    # 40 ms is about what the way to the panel takes
 detector = None                     # the running djmt1-bpm, for resets
+again = threading.Event()           # it was ended to start with other options
 BPM_REPEAT_S = 4.0                  # the panel clears a tempo it has not heard for 12 s
 
 LINE = re.compile(r"Control change\s+(\d+), controller (\d+), value (\d+)")
@@ -110,27 +113,45 @@ def read_effect(text):
     return EFFECTS.index(names[-1]) if names and names[-1] in EFFECTS else EFFECTS.index("beat")
 
 
-def with_effect(text, name):
-    line = f"DJM_WLED_EFFECT={name}"
-    new, n = re.subn(r"^DJM_WLED_EFFECT=.*$", line, text, flags=re.M)
-    return new if n else text.rstrip("\n") + f"\n{line}\n"
+def with_setting(text, name, value):
+    new, n = re.subn(rf"^{name}=.*$", f"{name}={value}", text, flags=re.M)
+    return new if n else (text.rstrip("\n") + f"\n{name}={value}\n").lstrip("\n")
 
 
-def light_conf():
+def conf(path):
     try:
-        with open(LIGHT_CONF) as f:
+        with open(path) as f:
             return f.read()
     except OSError:
         return ""
 
 
+def save(path, name, value):
+    text = with_setting(conf(path), name, value)
+    with open(path + ".new", "w") as f:
+        f.write(text)
+    os.replace(path + ".new", path)
+
+
+def wants_key(text):
+    """Whether to listen for a record's key: yes, unless switched off."""
+    return not re.search(r"^DJM_KEY=off$", text, re.M)
+
+
+def set_key(on):
+    if on == wants_key(conf(PANEL_CONF)):
+        return
+    save(PANEL_CONF, "DJM_KEY", "on" if on else "off")
+    log(f"key detection: {'on' if on else 'off'}")
+    again.set()
+    if detector and detector.poll() is None:
+        detector.terminate()            # follow_bpm starts it with the new options
+
+
 def next_effect(lit):
-    text = light_conf()
-    now = EFFECTS[read_effect(text)]
+    now = EFFECTS[read_effect(conf(LIGHT_CONF))]
     name = EFFECTS[(EFFECTS.index(now) + 1) % len(EFFECTS)]
-    with open(LIGHT_CONF + ".new", "w") as f:
-        f.write(with_effect(text, name))
-    os.replace(LIGHT_CONF + ".new", LIGHT_CONF)
+    save(LIGHT_CONF, "DJM_WLED_EFFECT", name)
     log(f"effect: {name}")
     if lit and "beat" in (now, name):       # drawn by somebody else: start over
         run("systemctl", "--user", "--no-block", "restart", LIGHT)
@@ -138,9 +159,10 @@ def next_effect(lit):
         run("systemctl", "--user", "kill", "--signal=HUP", "--kill-whom=main", LIGHT)
 
 
-def tell(light, radio, effect):
+def tell(light, radio, effect, key):
     r = run("aseqsend", "-p", PORT, "BF", f"{CC_LIGHT_STATE:02X}", f"{light:02X}",
-            "BF", f"{CC_RADIO_STATE:02X}", f"{radio:02X}", "BF", f"{CC_EFFECT_STATE:02X}", f"{effect:02X}")
+            "BF", f"{CC_RADIO_STATE:02X}", f"{radio:02X}", "BF", f"{CC_EFFECT_STATE:02X}", f"{effect:02X}",
+            "BF", f"{CC_KEY_STATE:02X}", f"{int(key):02X}")
     if r.returncode:
         log(f"aseqsend: {r.stderr.strip()}")
 
@@ -205,7 +227,8 @@ def follow_bpm(stop):
             cmd[cmd.index("hw:DJMT1Audio,1")] = "djm_tap"
             env["ALSA_CONFIG_PATH"] = "/usr/share/alsa/alsa.conf:" + TAP_CONF
         rec = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env)
-        detector = det = subprocess.Popen([DETECTOR, *BEATS], stdin=rec.stdout, stdout=subprocess.PIPE, text=True)
+        options = (["--key"] if wants_key(conf(PANEL_CONF)) else []) + BEATS
+        detector = det = subprocess.Popen([DETECTOR, *options], stdin=rec.stdout, stdout=subprocess.PIPE, text=True)
         rec.stdout.close()                              # the detector's now
         sent, at = {}, {}
         for line in det.stdout:
@@ -230,7 +253,8 @@ def follow_bpm(stop):
             proc.terminate()
             proc.wait()
         det.stdout.close()
-        stop.wait(3)
+        stop.wait(0.1 if again.is_set() else 3)
+        again.clear()
 
 
 def main():
@@ -244,7 +268,7 @@ def main():
     def listen():
         for line in dump.stdout:
             event = parse(line)
-            if event and event[0] in (CC_LIGHT, CC_ASK, CC_RESET, CC_RADIO, CC_EFFECT):
+            if event and event[0] in (CC_LIGHT, CC_ASK, CC_RESET, CC_RADIO, CC_EFFECT, CC_KEY_ON):
                 asked.put(event)
         asked.put(None)                                 # aseqdump ended
 
@@ -259,7 +283,7 @@ def main():
             words = ("off", "on", "starting", "no strip found", "error")
             log(f"light: {words[light]}, radio: {words[radio]}")
             said = light, radio
-        tell(light, radio, read_effect(light_conf()))
+        tell(light, radio, read_effect(conf(LIGHT_CONF)), wants_key(conf(PANEL_CONF)))
         busy = LOOKING in (light, radio) or time.monotonic() < watch_until
         try:
             event = asked.get(timeout=WATCH_S if busy else HEARTBEAT_S)
@@ -273,6 +297,8 @@ def main():
             else:
                 set_unit(LIGHT if event[0] == CC_LIGHT else RADIO, event[1] >= 64)
             watch_until = time.monotonic() + WATCH_FOR_S
+        elif event[0] == CC_KEY_ON:
+            set_key(event[1] >= 64)
         elif event[0] == CC_RESET:
             reset_tempo(event[1])
 

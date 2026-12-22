@@ -112,6 +112,9 @@
       <attribute config_key="[TerminalWide],effect_state">5</attribute>
       <attribute config_key="[TerminalWide],radio_tap">0</attribute>
       <attribute config_key="[TerminalWide],radio_state">5</attribute>
+      <!-- And for listening for the key of a record. -->
+      <attribute config_key="[TerminalWide],key_tap">0</attribute>
+      <attribute config_key="[TerminalWide],key_state">5</attribute>
 
       <!-- The tempo of an ordinary record, per deck, and whether the deck's bpm
            box shows it instead of the track's. Set by the T1 panel link mapping;

@@ -59,9 +59,13 @@ not tuned on it agreed with Mixxx 59 % of the time and was mixable with Mixxx's 
 one in six showed a key that would clash. It says the key as it sounds, pitch fader included.
 **Not yet tried on a real record.**
 
+**options > records > key hint** switches it off: `djmt1-bpm` then does not listen for it
+(the tempo starts afresh, about 8 s). It costs 0.3 % of one core of the Pi, for both decks;
+tempo and beats cost 1.1 %.
+
 ## SYNC to a record
 
-**It is off until switched on:** options > sync to a record > vinyl sync. Off, SYNC is
+**It is off until switched on:** options > records > vinyl sync. Off, SYNC is
 Mixxx's own whatever is playing. It is Mixxx's sync either way: this only makes the record
 lead, by steering Mixxx's internal clock.
 
@@ -102,7 +106,7 @@ never moved. Nothing is written to it: no beatgrid, no cues.
 
 ### The timing has to be set by ear
 
-**options > sync to a record > track later**, 3 ms a press, minus for earlier. It is
+**options > records > track later**, 3 ms a press, minus for earlier. It is
 kept. What it adds to is worked out, not measured, for Mixxx's 256-frame buffer and the
 driver's 4 x 1 ms:
 
@@ -155,10 +159,12 @@ Look at it: `journalctl --user-unit djm-panel -n 20`, and
 | panel to Pi | 0x11 | asks for the state |
 | panel to Pi | 0x12 | start deck 1 or 2's tempo again |
 | panel to Pi | 0x13, 0x14 | the radio: 127 on, 0 off; the light's next effect |
+| panel to Pi | 0x15 | listen for a record's key: 127 yes, 0 no |
 | Pi to panel | 0x21, 0x22 | deck 1, deck 2: 1 a beat, 2 a hit before there is a tempo. The mapping sends 1 as well, for the beats of a track Mixxx plays; `djm-wled` moves the strip on them |
 | Pi to panel | 0x20 | light: 0 off, 1 on, 2 looking, 3 no strip, 4 error; every 5 s, or twice a second while it changes |
 | Pi to panel | 0x23, 0x24 | the radio, as 0x20; the light's effect: 0 plasma, 1 flow, 2 meter, 3 spectrum, 4 beat |
 | Pi to panel | 0x25, 0x26 | deck 1, deck 2: the record's key, 1-12 for 1A-12A, 13-24 for 1B-12B, 0 not known |
+| Pi to panel | 0x27 | whether it listens for the key |
 | Pi to panel | pitch bend, channel 1 = deck 1, channel 2 = deck 2 | tempo in fiftieths of a bpm; 0 not sure, 1 no record there |
 
 Another button is a control in `skin.xml`, a controller number here, and a branch in
