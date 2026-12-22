@@ -65,8 +65,7 @@ The button manual is [docs/manual/DJM-T1-Mixxx-Manual.pdf](docs/manual/).
    [mixxx/README.md](mixxx/README.md), which also has the sound routing. The
    MIDI bridge tells the mixer, at every start, to send the turntables' phono
    signal to the computer whatever the selectors say. With a selector on PHONO
-   vinyl control still works, but the channel plays the timecode itself. If
-   vinyl control stops on USB, see *Not finished* below.
+   vinyl control still works, but the channel plays the timecode itself.
 
 ## GitHub
 
@@ -84,8 +83,8 @@ fork, and Mixxx's own rules for those are in its `AGENTS.md`.
 
 ## Setting up a computer to build on
 
-Everything builds on a PC and is copied to the Pi; nothing is compiled on the
-Pi. The scripts were written for Windows with WSL (a Debian distribution);
+Mixxx and the MIDI bridge build on a PC and are copied to the Pi; the audio driver and
+the small helper programs are compiled on the Pi itself, which takes seconds. The scripts were written for Windows with WSL (a Debian distribution);
 any Debian or Ubuntu machine should do, run as root, though that has not been
 tried.
 
@@ -131,7 +130,9 @@ the Pi.
 | The skin's colours | `skin/tools/palettes/`, `skin/tools/templates/` | `python skin/tools/generate.py`, then deploy |
 | What a button does | the mapping-studio profile, in the submodule (below) | export, then `pc/deploy.sh --mapping-only` |
 | Mixxx itself | the `mixxx` checkout, on `appliance/integration-skin` | commit, `pc/build/build-mixxx.sh`, `pc/deploy.sh --deb ../appliance-debs/mixxx-appliance_*.deb` |
-| The driver or MIDI bridge | `external/djm-t1-linux` (`kernel/`, `djm_midi`) | `pc/build/build-djm.sh`, install the debs on the Pi, reboot |
+| The audio driver | `external/djm-t1-linux/kernel/` | `pc/deploy-extras.sh driver`, then reboot the Pi |
+| The MIDI bridge | `external/djm-t1-linux` (`djm_midi`) | `pc/build/build-djm.sh`, install the deb on the Pi, reboot |
+| Tempo and key, panel link, radio, lights | `external/djm-t1-linux/bpm/`, `pi/panel-link/`, `pi/radio/`, `pi/wled-ddp/` | `pc/deploy-extras.sh` |
 | The Pi's system | `pi/` | the install script in that folder, on the Pi |
 
 **The mapping** is generated, not written by hand. Its source is
@@ -184,25 +185,18 @@ update` first, which takes care of it.
 - **Screenshots of the panel** over SSH: `grim /tmp/screen.png` with the two
   variables above set. `wlrctl pointer move X Y` and `wlrctl pointer click left`
   tap it.
-- **Kernel updates** are held: the audio driver is built for one kernel
-  (6.18.50), so a new kernel means rebuilding `djmt1-audio` for it first
-  ([pi/lean/README.md](pi/lean/README.md)).
+- **Kernel updates** are held, so an ordinary `apt upgrade` leaves the kernel alone.
+  `update-kernel` on the Pi moves to the newest one: the audio driver is rebuilt for it
+  automatically (DKMS), and it only says to reboot once the driver is there
+  ([pi/driver/](pi/driver/)).
 
 ## Not finished
 
 Known open ends at the handover, roughly in order of how much they matter:
 
-- **DVS sometimes stops following the records with the selectors on USB**
-  (seen on 18 December, at the handover). After a fresh boot it works; more
-  than once a deck stopped after a while. PHONO has always worked. Restarting
-  the MIDI bridge (`systemctl --user restart djm-midi-kernel`, which also
-  restarts Mixxx) or rebooting brings it back. What is known, the suspects
-  and the tools to catch it are in djm-t1-linux `docs/dvs-timecode.md`, *Open:
-  DVS stopping on USB*. At the handover the Pi's mapping script still had the
-  vinyl-state logger appended (`VCDBG` lines in `~/.mixxx/mixxx.log`); the
-  original is in `~/.cache/before-vcdebug/`, and `pc/deploy.sh
-  --mapping-only` also puts the clean one back.
-
+- ~~DVS sometimes stops following the records with the selectors on USB.~~ **Solved on
+  21 December 2026:** the audio driver did not follow the mixer's clock
+  ([docs/day-one.md](docs/day-one.md#the-dropout)).
 - **The root filesystem is still writable.** `pi/lean/readonly.sh` makes it
   read-only (settings and music move to `/data`), so pulling the power is
   safe. Written and ready, never run: run it once the box is set up the way

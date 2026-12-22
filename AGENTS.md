@@ -73,6 +73,24 @@ each cost hours the first time.
 - A `REMOTE HOST IDENTIFICATION HAS CHANGED` error means a different SD card
   is in the Pi. Ask before replacing the known host key.
 
+## Ordinary records, the tap and the panel link (docs/day-one.md)
+
+- `/proc/asound/DJMT1Audio/stats` says whether the mixer's audio stopped (`capture.zero_onset`),
+  and since when. It is lost at a reboot: read it first.
+- `djm-panel` keeps the driver's monitor stream open. Stop it (`systemctl --user stop
+  djm-panel djm-radio djm-wled`) before `rmmod djmt1_audio`.
+- The bridge's port has more than one listener now. To press a mixer button in Mixxx with
+  `aseqsend`, send to **Mixxx's** port, not to the first one `aconnect -l` lists: it is the
+  client that is also "Connected From" the bridge's.
+- A tap on the tab that is already open switches to another page. Check a screenshot before
+  tapping, or the taps land on a deck.
+- In the skin, `<BindProperty>displayValue` does nothing (the property is read-only). To show a
+  control in a button, use a `<Connection>` with `<ConnectValueFromWidget>false`.
+- On thru, nothing may touch the track still loaded on that deck (the owner's rule). A new deck
+  button in the mapping needs the `thru_guard` check, in the skin the `passthrough` connection.
+- The house lights are borrowed: `djm-wled off` puts back what the strip showed before. Never
+  write to that WLED's settings or presets.
+
 ## Editing Mixxx's settings on the Pi
 
 `~/.mixxx/mixxx.cfg`, `soundconfig.xml` and the library database must only be

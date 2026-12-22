@@ -1,0 +1,35 @@
+#!/bin/bash
+# Move the appliance to the newest Raspberry Pi kernel, and make sure the audio driver
+# came along before anybody reboots into it.
+#
+#   update-kernel           on the Pi
+#
+# The kernel packages are otherwise held (apt-mark), so an ordinary apt upgrade never
+# changes the kernel: this is the one door. DKMS builds the driver as the new kernel is
+# installed. If that fails the box keeps working until it is rebooted, and this says so.
+#
+# SPDX-License-Identifier: MIT
+set -euo pipefail
+images=(linux-image-rpi-2712 linux-image-rpi-v8)
+headers=(linux-headers-rpi-2712 linux-headers-rpi-v8)
+hold() { sudo apt-mark hold "${images[@]}" >/dev/null; }
+trap hold EXIT
+
+driver-check || { echo "the driver is not right as it is: run pi/driver/install.sh first" >&2; exit 1; }
+before=$(uname -r)
+sudo apt-get update -qq
+sudo apt-mark unhold "${images[@]}" >/dev/null
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${headers[@]}" "${images[@]}"
+newest=$(find /lib/modules -mindepth 1 -maxdepth 1 -name '*-rpi-2712' -printf '%f\n' | sort -V | tail -1)
+if [ "$newest" = "$before" ]; then
+    echo "already on the newest kernel, $before"
+    exit 0
+fi
+/usr/sbin/modinfo -k "$newest" -n djmt1_audio >/dev/null 2>&1 || sudo dkms autoinstall -k "$newest" || true
+if driver-check; then
+    echo "$newest is installed and has the driver. Reboot to use it: sudo systemctl reboot"
+else
+    echo "DO NOT REBOOT: the driver did not build for $newest, so the mixer would have no sound." >&2
+    echo "The log is under /var/lib/dkms/djmt1_audio/. To go back: sudo apt-get remove linux-image-$newest" >&2
+    exit 1
+fi

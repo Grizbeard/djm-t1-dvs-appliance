@@ -85,10 +85,10 @@ being unplugged. Why, and what was decided: [`docs/lean-build.md`](../../docs/le
 | Wi-Fi added with `nmcli` | saved on `/data`, kept |
 | Anything else written at runtime | in RAM; gone at the next boot |
 
-A kernel update is a rebuild: run `KERNEL=<version> pc/build/build-djm.sh` on
-the PC, then install the new kernel and the new `djmt1-audio-<version>`
-together with `appliance-update install`. The kernel packages are held, so
-nothing upgrades them by accident.
+The kernel packages are held, so nothing upgrades them by accident. `update-kernel`
+([pi/driver](../driver)) moves to the newest one and rebuilds the audio driver for it on the
+Pi (DKMS). A card provisioned from scratch starts with the one-kernel `djmt1-audio-<version>`
+package built on the PC; `pc/deploy-extras.sh driver` replaces it.
 
 If Mixxx crashes three times in two minutes, the session ends and the panel
 shows a text login. To bring the kiosk back (over SSH, or at that login):
