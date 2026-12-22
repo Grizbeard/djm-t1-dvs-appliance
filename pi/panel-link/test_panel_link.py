@@ -39,6 +39,19 @@ class Service(unittest.TestCase):
         self.assertEqual(state("inactive", loaded="not-found"), panel.ERROR)
 
 
+    def test_tempo_messages(self):
+        self.assertEqual(panel.bpm_message("1 locked 124.02 0.71 -17.4"), (1, (0xE0, 0x39, 0x30)))
+        self.assertEqual((0x30 << 7 | 0x39) / 50, 124.02)
+        self.assertEqual(panel.bpm_message("2 listening 0.00 0.20 -17.4"), (2, (0xE1, 0, 0)))
+        self.assertEqual(panel.bpm_message("2 timecode 0.00 0.00 -19.3"), (2, (0xE1, 0, 0)))
+        self.assertEqual(panel.beat_message("2 beat 12.345"), (0xBF, 0x22, 1))
+        self.assertEqual(panel.beat_message("1 hit 3.000"), (0xBF, 0x21, 2))
+        self.assertIsNone(panel.beat_message("1 locked 124.02 0.71 -17.4"))
+        self.assertIsNone(panel.bpm_message("2 beat 12.345"))
+        for bad in ("", "3 locked 1 1 1", "1 locked x 0 0", "djmt1-bpm: hello"):
+            self.assertIsNone(panel.bpm_message(bad))
+
+
 class Settings(unittest.TestCase):
     TEXT = "[ControllerPreset]\nA_1 /x.xml\n\n[Controller]\nA_1 1\n\n[Controls]\nCueDefault 0\n"
 
@@ -76,7 +89,7 @@ const ctx = {
   midi: { sendShortMsg: (a, b, c) => sent.push([a, b, c]) },
   engine: {
     makeConnection: (g, k, f) => { if (!skin) return undefined; conns.push([k, f]); return {}; },
-    beginTimer: (ms, f) => timers.push({ ms, f, next: now + ms }),
+    beginTimer: (ms, f, once) => timers.push({ ms, f, once, next: now + ms }),
     stopTimer: (id) => { timers[id - 1].f = null; },
     getValue: (g, k) => ctl[k],
     setValue: (g, k, v) => { ctl[k] = v; },
@@ -84,19 +97,30 @@ const ctx = {
 };
 vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8") + "\nthis.T = T1Panel;", ctx);
 const run = (ms) => { for (const end = now + ms; now < end;) { now += 100;
-  for (const t of timers) if (t.f && now >= t.next) { t.next = now + t.ms; t.f(); } } };
+  for (const t of timers) if (t.f && now >= t.next) { const f = t.f; t.next = now + t.ms; if (t.once) t.f = null; f(); } } };
 const tap = () => conns.filter((c) => c[0] === "wled_tap").forEach((c) => c[1](1));
 const hear = (v) => ctx.T.heardLight(15, 0x20, v, 0xBF, "[TerminalWide]");
 const out = {};
 ctx.T.init(); run(5000); out.beforeSkin = sent.length;
 skin = true; ctl.wled_state = 5; run(1500); out.asks = sent.splice(0);
-out.connections = conns.length;
+out.connections = conns.filter((c) => c[0] === "wled_tap").length;
 hear(0); out.off = ctl.wled_state; tap(); out.pressOff = sent.splice(0);
 hear(2); tap(); out.pressLooking = sent.splice(0);
 hear(1); tap(); out.pressOn = sent.splice(0);
 hear(3); tap(); out.pressNoStrip = sent.splice(0);
 hear(1); run(10000); out.after10s = ctl.wled_state; run(6000); out.after16s = ctl.wled_state;
 hear(1); out.back = ctl.wled_state;
+const shows = () => [ctl.vinyl_bpm_show_1, ctl.vinyl_bpm_show_2];
+out.showEmpty = shows(); ctl.track_loaded = 1; conns.find((c) => c[0] === "track_loaded")[1](1);
+out.showTrack = shows(); ctl.passthrough = 1; conns.find((c) => c[0] === "passthrough")[1](1);
+out.showThru = shows();
+ctx.T.heardBpm(1, 0x39, 0x30, 0xE1, "[TerminalWide]"); out.bpm = [ctl.vinyl_bpm_1, ctl.vinyl_bpm_2];
+run(15000); out.bpmStale = ctl.vinyl_bpm_2;
+sent.length = 0; const fire = (k, ...a) => conns.filter((c) => c[0] === k).forEach((c) => c[1](...a));
+ctx.T.heardBeat(15, 0x22, 1); out.lampOn = ctl.wax_lamp_2; run(200); out.lampOff = ctl.wax_lamp_2;
+ctl.vinyl_bpm_2 = 119; fire("wax_tap_2", 1, "[TerminalWide]", "wax_tap_2"); out.tapped = [ctl.vinyl_bpm_2, sent.splice(0)];
+conns.filter((c) => c[0] === "beat_active")[1][1](1, "[Channel2]", "beat_active"); out.beatOnThru = sent.splice(0);
+ctl.passthrough = 0; conns.filter((c) => c[0] === "beat_active")[1][1](1, "[Channel2]", "beat_active"); out.trackBeat = sent.splice(0);
 console.log(JSON.stringify(out));
 """
 
@@ -113,7 +137,10 @@ class Mapping(unittest.TestCase):
             "beforeSkin": 0, "asks": [[0xBF, 0x11, 127]], "connections": 1, "off": 0,
             "pressOff": [[0xBF, 0x10, 127]], "pressLooking": [[0xBF, 0x10, 0]],
             "pressOn": [[0xBF, 0x10, 0]], "pressNoStrip": [[0xBF, 0x10, 127]],
-            "after10s": 1, "after16s": 5, "back": 1})
+            "after10s": 1, "after16s": 5, "back": 1,
+            "showEmpty": [1, 1], "showTrack": [0, 0], "showThru": [1, 1],
+            "bpm": [0, 124.02], "bpmStale": 0, "lampOn": 1, "lampOff": 0,
+            "tapped": [0, [[0xBF, 0x12, 2]]], "beatOnThru": [], "trackBeat": [[0xBF, 0x22, 1]]})
 
 
 if __name__ == "__main__":
