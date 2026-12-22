@@ -61,6 +61,10 @@ one in six showed a key that would clash. It says the key as it sounds, pitch fa
 
 ## SYNC to a record
 
+**It is off until switched on:** options > sync to a record > vinyl sync. Off, SYNC is
+Mixxx's own whatever is playing. It is Mixxx's sync either way: this only makes the record
+lead, by steering Mixxx's internal clock.
+
 With an ordinary record on one deck and a track on the other, SYNC on the track's deck
 follows the record: its tempo, and its beat. **Hold SYNC for a third of a second** to
 keep it on; a short press only takes the tempo, once. Both are how SYNC works anyway.

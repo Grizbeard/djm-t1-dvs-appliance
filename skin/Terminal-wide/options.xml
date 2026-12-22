@@ -427,6 +427,34 @@
             <Text>sync to a record</Text>
           </Label>
 
+          <!-- Off, SYNC is Mixxx's own whatever is playing. -->
+          <WidgetGroup>
+            <ObjectName>OptionRow</ObjectName>
+            <Layout>horizontal</Layout>
+            <Size>0me,56f</Size>
+            <Children>
+
+              <Label>
+                <ObjectName>OptionCaption</ObjectName>
+                <Size>0me,54f</Size>
+                <Text>vinyl sync</Text>
+              </Label>
+
+              <PushButton>
+                <ObjectName>OptVinylSync</ObjectName>
+                <Size>200f,54f</Size>
+                <NumberStates>2</NumberStates>
+                <State><Number>0</Number><Text>off</Text></State>
+                <State><Number>1</Number><Text>on</Text></State>
+                <Connection>
+                  <ConfigKey persist="true">[TerminalWide],wax_sync_on</ConfigKey>
+                  <ButtonState>LeftButton</ButtonState>
+                </Connection>
+              </PushButton>
+
+            </Children>
+          </WidgetGroup>
+
           <!-- When SYNC follows a record (pi/panel-link), how much later than
                worked out the track plays, in ms. Set by ear, 3 ms a press; the
                mapping does the counting. -->

@@ -169,6 +169,9 @@ T1Panel.checkLink = function () {
 // already playing has to take djmt1-bpm's word for the beat.
 //
 // It finds the beat, not the one: starting on the phrase is up to the DJ.
+//
+// All of it is behind options > sync to a record > vinyl sync, [TerminalWide],wax_sync_on:
+// off, nothing below writes anything, and SYNC is Mixxx's own.
 
 T1Panel.CLOCK = "[InternalClock]";
 T1Panel.EXPLICIT = 2;       // [InternalClock],sync_leader: it leads because we said so
@@ -407,6 +410,13 @@ T1Panel.syncTick = function () {
     var now = Date.now();
     var s = T1Panel.sync;
     var n;
+    if (!(engine.getValue("[TerminalWide]", "wax_sync_on") > 0)) {
+        T1Panel.syncEnd();                  // the track plays on at its tempo
+        T1Panel.armed = [0, 0, 0];
+        T1Panel.showSync(1, 0);
+        T1Panel.showSync(2, 0);
+        return;
+    }
     if (s !== null) {
         var record = T1Panel.wax[3 - s.n];
         if (!(engine.getValue(s.deck, "sync_enabled") > 0)) {
