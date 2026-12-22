@@ -122,6 +122,9 @@
       <attribute config_key="[TerminalWide],vinyl_bpm_show_2">0</attribute>
       <!-- Its lamp (1 a beat, 2 a hit before there is a tempo), and a tap on the
            box: any change of wax_tap starts the tempo again. -->
+      <!-- The record's key: 0 not known, 1-12 for 1A-12A, 13-24 for 1B-12B. -->
+      <attribute config_key="[TerminalWide],wax_key_1">0</attribute>
+      <attribute config_key="[TerminalWide],wax_key_2">0</attribute>
       <attribute config_key="[TerminalWide],wax_lamp_1">0</attribute>
       <attribute config_key="[TerminalWide],wax_lamp_2">0</attribute>
       <attribute config_key="[TerminalWide],wax_tap_1">0</attribute>

@@ -384,6 +384,14 @@ WTrackProperty,
   background: transparent;
   border: none;
 }
+#Mixxx #WaxKeyBox WPushButton#WaxKey,
+#Mixxx #WaxKeyBox WPushButton#WaxKey:hover,
+#Mixxx #WaxKeyBox WPushButton#WaxKey[displayValue="0"],
+#Mixxx #WaxKeyBox WPushButton#WaxKey[displayValue="1"] {
+  background: transparent;
+  border: none;
+  color: #929e8a;
+}
 #Mixxx #DeckBpmBox WPushButton#WaxLamp[displayValue="0"] {
   background: transparent;
   border: 2px solid #446322;

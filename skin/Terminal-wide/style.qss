@@ -175,6 +175,11 @@ QToolTip {
   qproperty-alignment: 'AlignLeft | AlignVCenter';
 }
 
+#WaxKey {
+  font-size: 28px;
+  padding: 0px;
+}
+
 /************** deck buttons *************************************************/
 
 /* At least 50px tall, 1px apart, and taller when other rows are hidden. The

@@ -51,6 +51,14 @@ double), mostly on dotted and broken beats. It reads 75-150 bpm, so drum and bas
 87. On the Pi it uses about 1 % of one core.
 **Not yet tried on a real music record.**
 
+## Its key
+
+Where a track shows its key, a record shows a dim **~8A** once `djmt1-bpm` has one: usually
+after about a minute, and for one record in ten never. It is a hint. On 58 tracks it was
+not tuned on it agreed with Mixxx 59 % of the time and was mixable with Mixxx's key 74 %;
+one in six showed a key that would clash. It says the key as it sounds, pitch fader included.
+**Not yet tried on a real record.**
+
 ## SYNC to a record
 
 With an ordinary record on one deck and a track on the other, SYNC on the track's deck
@@ -146,6 +154,7 @@ Look at it: `journalctl --user-unit djm-panel -n 20`, and
 | Pi to panel | 0x21, 0x22 | deck 1, deck 2: 1 a beat, 2 a hit before there is a tempo. The mapping sends 1 as well, for the beats of a track Mixxx plays; `djm-wled` moves the strip on them |
 | Pi to panel | 0x20 | light: 0 off, 1 on, 2 looking, 3 no strip, 4 error; every 5 s, or twice a second while it changes |
 | Pi to panel | 0x23, 0x24 | the radio, as 0x20; the light's effect: 0 plasma, 1 flow, 2 meter, 3 spectrum, 4 beat |
+| Pi to panel | 0x25, 0x26 | deck 1, deck 2: the record's key, 1-12 for 1A-12A, 13-24 for 1B-12B, 0 not known |
 | Pi to panel | pitch bend, channel 1 = deck 1, channel 2 = deck 2 | tempo in fiftieths of a bpm; 0 not sure, 1 no record there |
 
 Another button is a control in `skin.xml`, a controller number here, and a branch in
