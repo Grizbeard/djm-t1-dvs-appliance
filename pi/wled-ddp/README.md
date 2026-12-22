@@ -150,29 +150,17 @@ restart, and the demo; each ends on a black frame and exit status 0.
 - **On the panel (built):** options > lights > wled strip. The press reaches this
   service through [pi/panel-link](../panel-link).
 
-## Later: light from DVS (not built)
+## Moving with the beat
 
-The light follows the mixer's controls, not the music. Mixxx knows the music,
-vinyl-controlled decks included: `[ChannelN],beat_active` is 1 at each beat of
-the beatgrid (2 playing backwards) and 0 again a fifth of a beat later, and
-there are `bpm`, `play_indicator` and `vu_meter`. A mapping cannot open a
-socket, but it can send MIDI to its controller, and this program reads MIDI:
+With a beat to follow, the strip jumps up on each one and falls back to about a fifth of
+its light, and a bright wave runs along it once a beat, one way for deck 1 and the other
+for deck 2. The crossfader chooses: its colour as before, and the beat of the deck it
+favours (the other deck's if only that has one and can be heard). Without a beat for 2.5 s
+it stands still in one colour.
 
-1. **A port for Mixxx to send to.** Mixxx hides the kernel's "MIDI Through
-   Port" unless Preferences > Controllers > *Enable MIDI Through Port* is
-   ticked (`[Controller] midi_through_enabled`). Then it is a controller like
-   any other, and Midi Through (client 14) passes whatever Mixxx sends it to
-   every reader, `aseqdump -p 14:0` included. It is always there, so Mixxx
-   finds it at start.
-2. **A second, small mapping** for that port: in `init`, connect each deck's
-   `beat_active`, `bpm` and `vu_meter` and send them on, say a note per deck
-   for the beat, the BPM as two CCs (whole and fraction), the level as a CC no
-   more than 20 times a second. It binds no inputs: Mixxx gets its own
-   messages back through the port. It has its own script engine, shares only
-   controls with DJM-T1_Custom, and Mixxx lists it only after a restart.
-3. **Here**, a second port for aseqdump (`-p` takes a list), and the looks:
-   beats as flashes in the playing deck's colour, the level as brightness, the
-   tempo as the speed of a chase.
+The beats are messages on ALSA's Midi Through port ([pi/panel-link](../panel-link)): from
+Mixxx for a track, digital or on a control record, and from `djmt1-bpm` for an ordinary
+record on thru or with no track on the deck.
 
 ## Limits
 

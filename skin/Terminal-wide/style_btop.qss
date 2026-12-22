@@ -370,6 +370,36 @@ WTrackProperty,
 
 /* Deck controls get their own hues, so "engaged" says which thing is engaged
    without reading the word. */
+/* A deck's track buttons while it is on thru (deck.xml): there, but asleep. */
+#Mixxx WPushButton:disabled {
+  color: #596154;
+}
+
+/* The record's bpm box: a button with nothing to see over the whole of it, and
+   a lamp in the box's own ink. */
+#Mixxx #DeckWaxStack WPushButton#WaxReset,
+#Mixxx #DeckWaxStack WPushButton#WaxReset:hover,
+#Mixxx #DeckWaxStack WPushButton#WaxReset[displayValue="0"],
+#Mixxx #DeckWaxStack WPushButton#WaxReset[displayValue="1"] {
+  background: transparent;
+  border: none;
+}
+#Mixxx #DeckWaxStack WPushButton#WaxLamp[displayValue="0"] {
+  background: transparent;
+  border: 2px solid #446322;
+  border-radius: 8px;
+}
+#Mixxx #DeckWaxStack WPushButton#WaxLamp[displayValue="1"] {
+  background: #000000;
+  border: 2px solid #000000;
+  border-radius: 8px;
+}
+#Mixxx #DeckWaxStack WPushButton#WaxLamp[displayValue="2"] {
+  background: #446322;
+  border: 2px solid #446322;
+  border-radius: 8px;
+}
+
 #Mixxx WPushButton#PlayDeck[displayValue="1"] {
   background-color: #93d64a;
   color: #000000;

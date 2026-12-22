@@ -225,28 +225,69 @@
                the deck, Mixxx has no tempo to show, and the number is what
                djmt1-bpm hears on the turntable (pi/panel-link). -->
           <WidgetGroup>
-            <ObjectName>DeckBpmBox</ObjectName>
-            <Layout>horizontal</Layout>
+            <ObjectName>DeckWaxStack</ObjectName>
+            <Layout>stacked</Layout>
             <Size>176f,72f</Size>
             <Connection>
               <ConfigKey>[TerminalWide],vinyl_bpm_show_<Variable name="ChanNum"/></ConfigKey>
               <BindProperty>visible</BindProperty>
             </Connection>
             <Children>
-              <Label>
-                <ObjectName>DeckBpmCaption</ObjectName>
-                <Size>44f,0me</Size>
-                <Text>wax</Text>
-              </Label>
-              <Number>
-                <ObjectName>DeckBpm</ObjectName>
-                <Tooltip>Tempo of the record that is playing, 0.0 until it is sure</Tooltip>
+              <!-- On top, with nothing to see: a tap forgets the tempo. -->
+              <PushButton>
+                <ObjectName>WaxReset</ObjectName>
+                <Tooltip>Tempo of the record that is playing, 0.0 until it is sure. Tap to start again.</Tooltip>
                 <Size>0me,0me</Size>
-                <NumberOfDigits>1</NumberOfDigits>
+                <NumberStates>2</NumberStates>
+                <State><Number>0</Number><Text></Text></State>
+                <State><Number>1</Number><Text></Text></State>
                 <Connection>
-                  <ConfigKey>[TerminalWide],vinyl_bpm_<Variable name="ChanNum"/></ConfigKey>
+                  <ConfigKey>[TerminalWide],wax_tap_<Variable name="ChanNum"/></ConfigKey>
+                  <ButtonState>LeftButton</ButtonState>
+                  <ConnectValueToWidget>false</ConnectValueToWidget>
                 </Connection>
-              </Number>
+              </PushButton>
+              <WidgetGroup>
+                <ObjectName>DeckBpmBox</ObjectName>
+                <Layout>horizontal</Layout>
+                <Size>0me,0me</Size>
+                <Children>
+                  <WidgetGroup>
+                    <ObjectName>WaxColumn</ObjectName>
+                    <Layout>vertical</Layout>
+                    <Size>44f,0me</Size>
+                    <Children>
+                      <Label>
+                        <ObjectName>DeckBpmCaption</ObjectName>
+                        <Size>44f,40f</Size>
+                        <Text>wax</Text>
+                      </Label>
+                      <!-- Blinks on each beat, fainter on what it hears before
+                           it has a tempo. -->
+                      <PushButton>
+                        <ObjectName>WaxLamp</ObjectName>
+                        <Size>16f,16f</Size>
+                        <NumberStates>3</NumberStates>
+                        <State><Number>0</Number><Text></Text></State>
+                        <State><Number>1</Number><Text></Text></State>
+                        <State><Number>2</Number><Text></Text></State>
+                        <Connection>
+                          <ConfigKey>[TerminalWide],wax_lamp_<Variable name="ChanNum"/></ConfigKey>
+                          <ConnectValueFromWidget>false</ConnectValueFromWidget>
+                        </Connection>
+                      </PushButton>
+                    </Children>
+                  </WidgetGroup>
+                  <Number>
+                    <ObjectName>DeckBpm</ObjectName>
+                    <Size>0me,0me</Size>
+                    <NumberOfDigits>1</NumberOfDigits>
+                    <Connection>
+                      <ConfigKey>[TerminalWide],vinyl_bpm_<Variable name="ChanNum"/></ConfigKey>
+                    </Connection>
+                  </Number>
+                </Children>
+              </WidgetGroup>
             </Children>
           </WidgetGroup>
         </Children>
@@ -408,6 +449,13 @@
         <ObjectName>DeckHotcuesFour</ObjectName>
         <Layout>vertical</Layout>
         <Size>0me,44me</Size>
+        <!-- Dead on thru: the record is playing, and the track behind it
+             is not to be touched. The mapping does the same for the mixer. -->
+        <Connection>
+          <ConfigKey><Variable name="Group"/>,passthrough</ConfigKey>
+          <Transform><Not/></Transform>
+          <BindProperty>enabled</BindProperty>
+        </Connection>
         <Children>
           <Template src="skin:templates/hotcue_row.xml">
             <SetVariable name="C1">1</SetVariable>
@@ -463,6 +511,13 @@
         <ObjectName>DeckLoopJumpRow</ObjectName>
         <Layout>horizontal</Layout>
         <SizePolicy>me,p</SizePolicy>
+        <!-- Dead on thru: the record is playing, and the track behind it
+             is not to be touched. The mapping does the same for the mixer. -->
+        <Connection>
+          <ConfigKey><Variable name="Group"/>,passthrough</ConfigKey>
+          <Transform><Not/></Transform>
+          <BindProperty>enabled</BindProperty>
+        </Connection>
         <Children>
 
           <WidgetGroup>
@@ -656,6 +711,13 @@
         <ObjectName>DeckTransport</ObjectName>
         <Layout>horizontal</Layout>
         <Size>0me,52me</Size>
+        <!-- Dead on thru: the record is playing, and the track behind it
+             is not to be touched. The mapping does the same for the mixer. -->
+        <Connection>
+          <ConfigKey><Variable name="Group"/>,passthrough</ConfigKey>
+          <Transform><Not/></Transform>
+          <BindProperty>enabled</BindProperty>
+        </Connection>
         <Children>
           <Template src="skin:templates/deck_button.xml">
             <SetVariable name="ObjectName">PlayDeck</SetVariable>

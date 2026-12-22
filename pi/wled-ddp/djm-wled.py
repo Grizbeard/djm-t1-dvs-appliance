@@ -38,6 +38,7 @@ SPDX-License-Identifier: MIT
 
 import argparse
 import json
+import math
 import os
 import re
 import select
@@ -65,6 +66,15 @@ DEST_DISPLAY = 1
 CROSSFADER = (0x17, 0x57)                       # CC 23, SHIFT 87
 FADERS = ((0x15, 0x55), (0x16, 0x56))           # CH1 CC 21/85, CH2 CC 22/86
 PADS = "27-42"                                  # hot cue and sampler pads, both decks
+
+# Beats, from the panel link (pi/panel-link): control changes on channel 16 of
+# ALSA's Midi Through port, one a beat, whoever found it - Mixxx for a track,
+# djmt1-bpm for a record.
+THROUGH = "Midi Through"
+BEAT_CHANNEL = 16
+BEATS = {0x21: 0, 0x22: 1}                      # controller: deck
+BEAT_LOST_S = 2.5                               # no beat for this long: stand still
+BEAT_DIM = 0.45                                 # how far the strip falls between beats
 
 # The skin's deck colours (skin/tools/palettes/btop.json, roles deck12 and
 # deck34: the waveform colours of deck 1 and deck 2).
@@ -206,12 +216,16 @@ class Mixer:
         self.faders = [127, 127]
         self.flash_at = None
         self.flash_notes = flash_notes
+        self.beats = [None, None]               # per deck: (last beat, beat length)
         self.lock = threading.Lock()
 
     def apply(self, event, now):
-        kind, _channel, number, value = event
+        kind, channel, number, value = event
         with self.lock:
-            if kind == "cc":
+            if channel == BEAT_CHANNEL:
+                if kind == "cc" and number in BEATS and value == 1:
+                    self.beat(BEATS[number], now)
+            elif kind == "cc":
                 if number in CROSSFADER:
                     self.crossfader = value
                 for i, numbers in enumerate(FADERS):
@@ -219,6 +233,28 @@ class Mixer:
                         self.faders[i] = value
             elif kind == "note_on" and number in self.flash_notes:
                 self.flash_at = now
+
+    def beat(self, deck, now):
+        last, length = self.beats[deck] or (None, 0.5)
+        if last is not None:
+            gap = now - last
+            if gap < 0.2:                       # the same beat told twice
+                return
+            if gap < 1.2:
+                length += 0.5 * (gap - length)
+        self.beats[deck] = (now, length)
+
+    def moving(self, now):
+        """(deck, how far into its beat, 0-1) for the deck the crossfader favours,
+        or the other one if only that has a beat and can be heard; else None."""
+        with self.lock:
+            first = 0 if self.crossfader < 64 else 1
+            hard_over = self.crossfader in (0, 127)
+            for deck in (first,) if hard_over else (first, 1 - first):
+                if self.beats[deck] and now - self.beats[deck][0] < BEAT_LOST_S:
+                    at, length = self.beats[deck]
+                    return deck, min(1.0, max(0.0, now - at) / length)
+        return None
 
     def snapshot(self):
         with self.lock:
@@ -285,6 +321,9 @@ class BridgeReader(threading.Thread):
                     self.stop.wait(BRIDGE_CHECK_S)
                     continue
                 port = f"{bridge[0]}:0"
+                through = find_bridge(THROUGH)
+                if through:                         # the beats
+                    port += f",{through[0]}:0"
             self._waiting_logged = False
             self.follow(port, bridge)
             self.stop.wait(1.0)
@@ -348,15 +387,31 @@ def gamma_table(gamma):
     return bytes(round(255 * (i / 255) ** gamma) for i in range(256))
 
 
-def mixer_frame(state, leds, now, colour_a, colour_b, table):
+def mixer_frame(state, leds, now, colour_a, colour_b, table, moving=None):
     """The whole strip in one colour: the crossfader's blend of the two deck
-    colours, scaled by the faders, washed towards white by a pad's flash."""
+    colours, scaled by the faders, washed towards white by a pad's flash. With a
+    beat (MOVING, from Mixer.moving) it jumps up on each one and falls back, and a
+    bright wave runs along it once a beat, one way for deck 1, the other for 2."""
     crossfader, fader, flash_at = state
     x, level = crossfader / 127, fader / 127
     flash = 0.0 if flash_at is None else max(0.0, 1 - (now - flash_at) / FLASH_S)
-    pixel = bytes(table[round((a + (b - a) * x) * level * (1 - flash) + 255 * flash)]
-                  for a, b in zip(colour_a, colour_b))
-    return pixel * leds
+
+    def pixel(share):
+        return bytes(table[round((a + (b - a) * x) * level * share * (1 - flash) + 255 * flash)]
+                     for a, b in zip(colour_a, colour_b))
+
+    if moving is None:
+        return pixel(1.0) * leds
+    deck, phase = moving
+    low = BEAT_DIM + (1 - BEAT_DIM) * (1 - phase) ** 3
+    frame = bytearray(pixel(low) * leds)
+    width = max(2, leds // 8)
+    start = round(phase * (leds + width)) - width
+    for i in range(max(0, start), min(leds, start + width)):
+        lift = math.sin(math.pi * (i - start + 0.5) / width)
+        at = 3 * (i if deck == 0 else leds - 1 - i)
+        frame[at:at + 3] = pixel(low + (1 - low) * lift)
+    return bytes(frame)
 
 
 def demo_frame(leds, t, colour_a, colour_b, table):
@@ -597,8 +652,8 @@ def main(argv=None):
                 break
             frame = demo_frame(leds, now - start, args.colour_a, args.colour_b, table)
         else:
-            frame = mixer_frame(mixer.snapshot(), leds, now,
-                                args.colour_a, args.colour_b, table)
+            frame = mixer_frame(mixer.snapshot(), leds, now, args.colour_a,
+                                args.colour_b, table, mixer.moving(now))
         sender.send(frame)
         next_at += period
         delay = next_at - time.monotonic()

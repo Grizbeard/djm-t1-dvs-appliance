@@ -28,7 +28,9 @@ import time
 PORT = "Midi Through"
 UNIT = "djm-wled.service"
 CC_LIGHT, CC_ASK = 0x10, 0x11       # from the panel
+CC_RESET = 0x12                     # from the panel: start deck 1 or 2's tempo again
 CC_LIGHT_STATE = 0x20               # to the panel
+CC_BEAT = 0x20                      # + deck: 1 a beat, 2 a hit before there is a tempo
 OFF, ON, LOOKING, NO_STRIP, ERROR = range(5)
 EXIT_NO_STRIP = 3                   # djm-wled.py's exit status when no WLED answers
 
@@ -38,8 +40,10 @@ WATCH_FOR_S = 15.0
 
 MONITOR = "/proc/asound/DJMT1Audio/pcm1c"
 RECORD = ["arecord", "-q", "-D", "hw:DJMT1Audio,1", "-c", "6", "-f", "S24_3LE",
-          "-r", "48000", "-t", "raw"]
+          "-r", "48000", "-t", "raw", "--period-size=240", "--buffer-size=9600"]
 DETECTOR = os.path.expanduser("~/.local/bin/djmt1-bpm")
+BEATS = ["--beats", "--beat-lead", "40"]    # 40 ms is about what the way to the panel takes
+detector = None                     # the running djmt1-bpm, for resets
 BPM_REPEAT_S = 4.0                  # the panel clears a tempo it has not heard for 12 s
 
 LINE = re.compile(r"Control change\s+(\d+), controller (\d+), value (\d+)")
@@ -108,9 +112,28 @@ def bpm_message(line):
     return int(p[0]), (0xDF + int(p[0]), value & 0x7F, value >> 7)
 
 
+def beat_message(line):
+    """The three bytes for a beat or hit line of djmt1-bpm, or None."""
+    p = line.split()
+    if len(p) != 3 or p[0] not in ("1", "2") or p[1] not in ("beat", "hit"):
+        return None
+    return 0xBF, CC_BEAT + int(p[0]), 1 if p[1] == "beat" else 2
+
+
+def reset_tempo(deck):
+    if detector and detector.poll() is None and deck in (1, 2):
+        detector.send_signal(signal.SIGUSR1 if deck == 1 else signal.SIGUSR2)
+        log(f"deck {deck}: tempo reset")
+
+
+def send(data):
+    run("aseqsend", "-p", PORT, *(f"{b:02X}" for b in data))
+
+
 def follow_bpm(stop):
     """Pass the detector's tempo on, and start it again whenever it ends: arecord
     gives up when Mixxx is not recording, as while it restarts."""
+    global detector
     told = False
     while not stop.is_set():
         if not (os.path.exists(MONITOR) and os.access(DETECTOR, os.X_OK)):
@@ -121,18 +144,22 @@ def follow_bpm(stop):
             continue
         told = False
         rec = subprocess.Popen(RECORD, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        det = subprocess.Popen([DETECTOR], stdin=rec.stdout, stdout=subprocess.PIPE, text=True)
+        detector = det = subprocess.Popen([DETECTOR, *BEATS], stdin=rec.stdout, stdout=subprocess.PIPE, text=True)
         rec.stdout.close()                              # the detector's now
         sent, at = {}, {}
         for line in det.stdout:
             if stop.is_set():
                 break
+            beat = beat_message(line)
+            if beat:
+                send(beat)
+                continue
             msg = bpm_message(line)
             if not msg:
                 continue
             deck, data = msg
             if sent.get(deck) != data or time.monotonic() - at[deck] > BPM_REPEAT_S:
-                run("aseqsend", "-p", PORT, *(f"{b:02X}" for b in data))
+                send(data)
                 sent[deck], at[deck] = data, time.monotonic()
         for proc in (rec, det):
             proc.terminate()
@@ -152,7 +179,7 @@ def main():
     def listen():
         for line in dump.stdout:
             event = parse(line)
-            if event and event[0] in (CC_LIGHT, CC_ASK):
+            if event and event[0] in (CC_LIGHT, CC_ASK, CC_RESET):
                 asked.put(event)
         asked.put(None)                                 # aseqdump ended
 
@@ -177,6 +204,8 @@ def main():
         if event[0] == CC_LIGHT:
             set_light(event[1] >= 64)
             watch_until = time.monotonic() + WATCH_FOR_S
+        elif event[0] == CC_RESET:
+            reset_tempo(event[1])
 
     dump.terminate()
     if stop.is_set():

@@ -44,6 +44,10 @@ class Service(unittest.TestCase):
         self.assertEqual((0x30 << 7 | 0x39) / 50, 124.02)
         self.assertEqual(panel.bpm_message("2 listening 0.00 0.20 -17.4"), (2, (0xE1, 0, 0)))
         self.assertEqual(panel.bpm_message("2 timecode 0.00 0.00 -19.3"), (2, (0xE1, 0, 0)))
+        self.assertEqual(panel.beat_message("2 beat 12.345"), (0xBF, 0x22, 1))
+        self.assertEqual(panel.beat_message("1 hit 3.000"), (0xBF, 0x21, 2))
+        self.assertIsNone(panel.beat_message("1 locked 124.02 0.71 -17.4"))
+        self.assertIsNone(panel.bpm_message("2 beat 12.345"))
         for bad in ("", "3 locked 1 1 1", "1 locked x 0 0", "djmt1-bpm: hello"):
             self.assertIsNone(panel.bpm_message(bad))
 
@@ -85,7 +89,7 @@ const ctx = {
   midi: { sendShortMsg: (a, b, c) => sent.push([a, b, c]) },
   engine: {
     makeConnection: (g, k, f) => { if (!skin) return undefined; conns.push([k, f]); return {}; },
-    beginTimer: (ms, f) => timers.push({ ms, f, next: now + ms }),
+    beginTimer: (ms, f, once) => timers.push({ ms, f, once, next: now + ms }),
     stopTimer: (id) => { timers[id - 1].f = null; },
     getValue: (g, k) => ctl[k],
     setValue: (g, k, v) => { ctl[k] = v; },
@@ -93,7 +97,7 @@ const ctx = {
 };
 vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8") + "\nthis.T = T1Panel;", ctx);
 const run = (ms) => { for (const end = now + ms; now < end;) { now += 100;
-  for (const t of timers) if (t.f && now >= t.next) { t.next = now + t.ms; t.f(); } } };
+  for (const t of timers) if (t.f && now >= t.next) { const f = t.f; t.next = now + t.ms; if (t.once) t.f = null; f(); } } };
 const tap = () => conns.filter((c) => c[0] === "wled_tap").forEach((c) => c[1](1));
 const hear = (v) => ctx.T.heardLight(15, 0x20, v, 0xBF, "[TerminalWide]");
 const out = {};
@@ -112,6 +116,11 @@ out.showTrack = shows(); ctl.passthrough = 1; conns.find((c) => c[0] === "passth
 out.showThru = shows();
 ctx.T.heardBpm(1, 0x39, 0x30, 0xE1, "[TerminalWide]"); out.bpm = [ctl.vinyl_bpm_1, ctl.vinyl_bpm_2];
 run(15000); out.bpmStale = ctl.vinyl_bpm_2;
+sent.length = 0; const fire = (k, ...a) => conns.filter((c) => c[0] === k).forEach((c) => c[1](...a));
+ctx.T.heardBeat(15, 0x22, 1); out.lampOn = ctl.wax_lamp_2; run(200); out.lampOff = ctl.wax_lamp_2;
+ctl.vinyl_bpm_2 = 119; fire("wax_tap_2", 1, "[TerminalWide]", "wax_tap_2"); out.tapped = [ctl.vinyl_bpm_2, sent.splice(0)];
+conns.filter((c) => c[0] === "beat_active")[1][1](1, "[Channel2]", "beat_active"); out.beatOnThru = sent.splice(0);
+ctl.passthrough = 0; conns.filter((c) => c[0] === "beat_active")[1][1](1, "[Channel2]", "beat_active"); out.trackBeat = sent.splice(0);
 console.log(JSON.stringify(out));
 """
 
@@ -130,7 +139,8 @@ class Mapping(unittest.TestCase):
             "pressOn": [[0xBF, 0x10, 0]], "pressNoStrip": [[0xBF, 0x10, 127]],
             "after10s": 1, "after16s": 5, "back": 1,
             "showEmpty": [1, 1], "showTrack": [0, 0], "showThru": [1, 1],
-            "bpm": [0, 124.02], "bpmStale": 0})
+            "bpm": [0, 124.02], "bpmStale": 0, "lampOn": 1, "lampOff": 0,
+            "tapped": [0, [[0xBF, 0x12, 2]]], "beatOnThru": [], "trackBeat": [[0xBF, 0x22, 1]]})
 
 
 if __name__ == "__main__":

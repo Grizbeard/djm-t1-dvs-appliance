@@ -32,6 +32,22 @@
                 <status>0xE1</status>
                 <options><script-binding/></options>
             </control>
+            <control>
+                <group>[TerminalWide]</group>
+                <key>T1Panel.heardBeat</key>
+                <description>djm-panel: a beat of the record on deck 1</description>
+                <status>0xBF</status>
+                <midino>0x21</midino>
+                <options><script-binding/></options>
+            </control>
+            <control>
+                <group>[TerminalWide]</group>
+                <key>T1Panel.heardBeat</key>
+                <description>djm-panel: a beat of the record on deck 2</description>
+                <status>0xBF</status>
+                <midino>0x22</midino>
+                <options><script-binding/></options>
+            </control>
         </controls>
         <outputs/>
     </controller>

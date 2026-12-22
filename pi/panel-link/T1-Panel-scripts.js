@@ -15,6 +15,8 @@ var T1Panel = {};
 T1Panel.STATUS = 0xBF;
 T1Panel.CC_LIGHT = 0x10;    // to the Pi: 127 light on, 0 light off
 T1Panel.CC_ASK = 0x11;      // to the Pi: say how things are
+T1Panel.CC_RESET = 0x12;    // to the Pi: start deck 1 or 2's tempo again
+T1Panel.CC_BEAT = 0x20;     // + deck: a beat (1), or a hit before there is a tempo (2)
 
 // [TerminalWide],wled_state, the text on the button (skin: options.xml).
 T1Panel.ON = 1;
@@ -27,6 +29,8 @@ T1Panel.RETRIES = 120;
 
 T1Panel.lastHeard = 0;
 T1Panel.lastBpm = 0;
+T1Panel.LAMP_MS = 90;
+T1Panel.lampTimer = [0, 0, 0];
 T1Panel.connected = false;
 
 T1Panel.send = function (cc, value) {
@@ -55,6 +59,38 @@ T1Panel.heardBpm = function (_channel, low, high, status) {
     if (T1Panel.connected) {
         engine.setValue("[TerminalWide]", "vinyl_bpm_" + ((status & 0x0F) + 1),
             ((high << 7) | low) / 50);
+    }
+};
+
+// The lamp beside it: a blink for each beat.
+T1Panel.heardBeat = function (_channel, control, value) {
+    var n = control - T1Panel.CC_BEAT;
+    if (!T1Panel.connected) {
+        return;
+    }
+    if (T1Panel.lampTimer[n]) {
+        engine.stopTimer(T1Panel.lampTimer[n]);
+    }
+    engine.setValue("[TerminalWide]", "wax_lamp_" + n, value);
+    T1Panel.lampTimer[n] = engine.beginTimer(T1Panel.LAMP_MS, function () {
+        T1Panel.lampTimer[n] = 0;
+        engine.setValue("[TerminalWide]", "wax_lamp_" + n, 0);
+    }, true);
+};
+
+// A tap on the box: forget the tempo and listen again.
+T1Panel.waxTapped = function (_value, _group, control) {
+    var n = control === "wax_tap_2" ? 2 : 1;
+    engine.setValue("[TerminalWide]", "vinyl_bpm_" + n, 0);
+    T1Panel.send(T1Panel.CC_RESET, n);
+};
+
+// The WLED light moves with the beat. For a record that is djmt1-bpm's; for a
+// track Mixxx plays, digital or on a control record, it is Mixxx's own.
+T1Panel.trackBeat = function (value, group) {
+    var n = group === "[Channel2]" ? 2 : 1;
+    if (value === 1 && !engine.getValue(group, "passthrough")) {
+        T1Panel.send(T1Panel.CC_BEAT + n, 1);
     }
 };
 
@@ -87,6 +123,8 @@ T1Panel.connect = function () {
     for (var n = 1; n <= 2; n++) {
         engine.makeConnection("[Channel" + n + "]", "passthrough", T1Panel.showBpm);
         engine.makeConnection("[Channel" + n + "]", "track_loaded", T1Panel.showBpm);
+        engine.makeConnection("[Channel" + n + "]", "beat_active", T1Panel.trackBeat);
+        engine.makeConnection("[TerminalWide]", "wax_tap_" + n, T1Panel.waxTapped);
     }
     T1Panel.showBpm();
     T1Panel.send(T1Panel.CC_ASK, 127);

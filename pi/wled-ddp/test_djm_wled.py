@@ -234,6 +234,52 @@ class MixerFrames(unittest.TestCase):
         self.mixer.apply(("note_on", 1, 3, 127), 100.0)     # PLAY A
         self.assertIsNone(self.mixer.snapshot()[2])
 
+    def beat(self, deck, now):
+        self.mixer.apply(("cc", 16, 0x20 + deck, 1), now)
+
+    def frame_at(self, now, leds=80):
+        f = djm.mixer_frame(self.mixer.snapshot(), leds, now, GREEN, CYAN, FLAT, self.mixer.moving(now))
+        return [sum(f[i:i + 3]) for i in range(0, len(f), 3)]
+
+    def test_moves_with_the_beat_and_stands_still_without(self):
+        self.mixer.apply(cc(23, 0), 0)
+        still = self.frame_at(0.0)
+        self.assertEqual(len(set(still)), 1)
+        for n in range(4):
+            self.beat(1, 10 + n * 0.5)
+        on, between = self.frame_at(11.5), self.frame_at(11.8)
+        self.assertGreater(min(on), 0.95 * still[0])                    # full on the beat
+        self.assertLess(min(between), 0.6 * still[0])                   # and down after it
+        self.assertGreater(min(between), 0.3 * still[0])                # never dark
+        self.assertGreater(max(between), 0.9 * still[0])                # but for the wave
+        self.assertEqual(self.frame_at(11.5 + 3), still)                # the beat is gone
+
+    def test_the_wave_runs_one_way_for_each_deck(self):
+        for deck, fader, forwards in ((1, 0, True), (2, 127, False)):
+            self.setUp()
+            self.mixer.apply(cc(23, fader), 0)
+            for n in range(4):
+                self.beat(deck, n * 0.5)
+            peaks = [max(range(80), key=self.frame_at(1.5 + t).__getitem__) for t in (0.2, 0.3, 0.4)]
+            self.assertEqual(peaks == sorted(peaks), forwards)
+            self.assertEqual(len(set(peaks)), 3)
+
+    def test_only_a_deck_that_can_be_heard_moves_it(self):
+        self.mixer.apply(cc(23, 127), 0)            # hard over to deck 2
+        self.beat(1, 1.0)
+        self.assertIsNone(self.mixer.moving(1.1))
+        self.mixer.apply(cc(23, 100), 0)            # deck 1 is in the mix
+        self.assertEqual(self.mixer.moving(1.1)[0], 0)
+        self.beat(2, 1.2)
+        self.assertEqual(self.mixer.moving(1.3)[0], 1)
+
+    def test_a_beat_told_twice_counts_once_and_hits_do_not(self):
+        self.beat(1, 1.0)
+        self.beat(1, 1.05)
+        self.assertEqual(self.mixer.beats[0][0], 1.0)
+        self.mixer.apply(("cc", 16, 0x22, 2), 1.0)
+        self.assertIsNone(self.mixer.beats[1])
+
     def test_no_flash_notes(self):
         mixer = djm.Mixer(djm.parse_notes("none"))
         mixer.apply(("note_on", 1, 27, 127), 1.0)
@@ -381,7 +427,7 @@ class EndToEnd(unittest.TestCase):
         mixer(130, 999, 127)            # the bridge restarted: a new client
         self.assertIsNotNone(self.wled.until(lambda f: f == bytes(CYAN) * 2, timeout=8))
         with open(os.path.join(d, "aseqdump.calls")) as f:
-            self.assertEqual(f.read().split("\n")[:2], ["-p 128:0", "-p 130:0"])
+            self.assertEqual(f.read().split("\n")[:2], ["-p 128:0,14:0", "-p 130:0,14:0"])
 
         proc.send_signal(signal.SIGTERM)
         self.assertEqual(proc.wait(timeout=5), 0)
