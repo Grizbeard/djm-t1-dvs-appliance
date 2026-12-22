@@ -28,7 +28,7 @@ The light is off after a reboot.
 
 ## The tempo of an ordinary record
 
-With thru on, or no track on the deck, the deck's bpm box says **live** and shows the
+With thru on, or no track on the deck, the deck's bpm box says **wax** and shows the
 tempo of the record that is playing; 0.0 means it is not sure. `djm-panel` runs
 `djmt1-bpm` (djm-t1-linux, `bpm/`) on the driver's monitor PCM and passes the number on.
 It needs two things on the Pi, and without them the box simply reads 0.0:
@@ -43,7 +43,8 @@ On 57 tracks it was not tuned on, 81 % read within 0.5 bpm of Mixxx's own analys
 (86 % allowing for half or double tempo), with a first reading a median of 7 s into the track (one in ten took 24 s or more). About one
 second in ten of what it showed was plainly wrong (more than 2 % off, not half or
 double), mostly on dotted and broken beats. It reads 75-150 bpm, so drum and bass at 174 shows as
-87. **Not yet tried on the Pi or on a real record.**
+87. On the Pi it uses about 1 % of one core.
+**Not yet tried on a real music record.**
 
 ## Install
 

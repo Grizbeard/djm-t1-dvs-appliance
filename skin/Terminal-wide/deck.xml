@@ -236,7 +236,7 @@
               <Label>
                 <ObjectName>DeckBpmCaption</ObjectName>
                 <Size>44f,0me</Size>
-                <Text>live</Text>
+                <Text>wax</Text>
               </Label>
               <Number>
                 <ObjectName>DeckBpm</ObjectName>
