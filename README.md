@@ -41,6 +41,11 @@ Mixxx's, pre-fader on each deck.
 | [`Grizbeard/djm-t1-linux`](https://github.com/Grizbeard/djm-t1-linux), submodule at `external/djm-t1-linux` | `appliance` | The kernel audio driver, the MIDI bridge (`djm_midi`), the DJM-T1_Custom mapping and the mapping studio that generates it. A fork of [`tek-cat/djm-t1-linux`](https://github.com/tek-cat/djm-t1-linux) |
 | [`Grizbeard/mixxx`](https://github.com/Grizbeard/mixxx) | `appliance/integration-skin` | Mixxx 2.7 with the changes the skin needs (Wi-Fi panel, sampler strip, search keyboard, Camelot keys, Serato fixes and more), cross-built into the `mixxx-appliance` package |
 
+On the branch `day-one` the submodule comes from a fork instead,
+[`booherbg/djm-t1-linux`](https://github.com/booherbg/djm-t1-linux/tree/day-one), branch `day-one`:
+it has the driver that follows the mixer's clock, the tempo and key detector and the tests
+([docs/day-one.md](docs/day-one.md)).
+
 The skin's Mixxx changes also live as a patch series in
 [`skin/patches/`](skin/patches/), which applies to a plain Mixxx commit; the
 Mixxx branch is what gets built. Which commit of each the box runs:

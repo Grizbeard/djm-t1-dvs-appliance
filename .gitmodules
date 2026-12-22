@@ -1,4 +1,4 @@
 [submodule "external/djm-t1-linux"]
 	path = external/djm-t1-linux
-	url = https://github.com/Grizbeard/djm-t1-linux.git
-	branch = appliance
+	url = https://github.com/booherbg/djm-t1-linux.git
+	branch = day-one

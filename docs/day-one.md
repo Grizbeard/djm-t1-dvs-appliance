@@ -1,8 +1,13 @@
 # What was added on 21 and 22 December 2026
 
 The first two days with the new owner: the DVS dropout found and fixed, less delay, and a
-set of things around ordinary records. It is all on the branch `day-one` of this repository
-and of djm-t1-linux.
+set of things around ordinary records. It is all on the branch `day-one` of this repository, with
+its part of djm-t1-linux on the branch `day-one` of
+[booherbg/djm-t1-linux](https://github.com/booherbg/djm-t1-linux/tree/day-one):
+
+```sh
+git clone -b day-one --recurse-submodules https://github.com/Grizbeard/djm-t1-dvs-appliance.git
+```
 
 | What | On the panel | Where |
 |---|---|---|
