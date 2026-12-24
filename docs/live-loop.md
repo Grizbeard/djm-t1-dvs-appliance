@@ -39,6 +39,37 @@ the fix for each:
 `djmt1-bpm` finds the beat but not the bar, so the pads are needed for loops to start on the one.
 None of this needs a new Mixxx, and SYNC to a record gains from it at once.
 
+## What the lanes show
+
+The owner's wish (24 December): the record's waveform should line up with the other deck's, and stay in
+view next to the loop. So "now" is in the middle of the record's lane, as it is in a track's.
+
+```
+                already played        now       still to come
+ deck 1  57 ▌▖▗▌▖▗▌▖▗▌▖▗ 58 ▌▖▗▌▖▗▌▖▗ │ ▌▖▗ 59 ▌▖▗▌▖▗▌▖▗▌▖▗      a track: known both ways
+ loop     9 ▌▗▖▌▗▖▌▗▖▌▗▖  9 ▌▗▖▌▗▖▌▗▖ │ ▌▗▖  9 ▌▗▖▌▗▖▌▗▖▌▗▖      lit up; known both ways, as it repeats
+ live     9 ▌▗▖▌▗▖▌▗▖▌▗▖ 10 ▌▗▖▌▗▖▌▗▖ │      11 ┆   ┆   ┆        the record: only the beats it expects
+```
+
+- **Lining up costs nothing extra.** Mixxx puts "now" at the same place in both lanes and draws a second
+  equally wide in both, whatever a track's speed (`WaveformWidgetRenderer::onPreRender`: the zoom times the
+  rate). Drawn in real time at the same zoom, the record's beats sit under the track's when the tempos match.
+  This is for the *two rows* layout; in *two columns* the lanes are side by side.
+- **Without a loop** the record has the whole lane. To the right of "now" there are only dashed lines where its
+  next beats are expected, with bar numbers: enough to see whether they will meet the other deck's.
+- **No guess at the music.** Copying what played a few bars ago into the empty half looked tempting, so it was
+  measured on 103 of the owner's tracks (17,176 bars): two bars back looks right for 43 % of bars and clearly
+  wrong for 19 %, four bars back 43 % and 26 %. It would be wrong just where the music changes.
+- **With a loop** the lane splits: the loop takes two thirds, lit up, and the record goes on in a strip under
+  it. If their beats sit under each other, it is safe to go back; the strip can also say how far apart they are.
+- **The bar numbers move with the beats** in every lane (Mixxx patch 0016 does this for tracks). The loop keeps
+  its own number and the record counts on, so the DJ sees where in the phrase they would come back in.
+- What is drawn has to be what is heard: the record leaves the mixer about 18 ms after it came in, 3 pixels
+  at the usual zoom. It is the same offset as in SYNC to a record.
+
+Mixxx can already draw a waveform that is still growing, as it does while it analyses a new track. But it takes the
+sound and the beats from a track, and a record has neither, so both have to be fed to it.
+
 ## How it could be built, in this order
 
 1. **The count** (detector, panel link, mapping): bars of four, the pads, the fixes above.
@@ -50,8 +81,7 @@ None of this needs a new Mixxx, and SYNC to a record gains from it at once.
    always keep the last half minute (about 12 MB a deck), and play from that instead of the input
    while a loop is on. No added delay for the record itself.
 4. **The waveform**: the scrolling lane is empty on thru and says "Passthrough". Draw the same memory
-   there, with beat lines and the loop lit. It can only show what has played, so "now" sits at the
-   right-hand edge.
+   there, lined up with the other deck: see *What the lanes show*.
 5. **The loop leads**: its length is exact, so SYNC follows it more tightly than it can follow a
    record. Same mechanism as SYNC to a record (`[InternalClock]`), with a better source.
 6. **Letting go** (below).
