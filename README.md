@@ -66,6 +66,7 @@ git clone --recurse-submodules https://github.com/Grizbeard/djm-t1-dvs-appliance
 | `docs/manual/` | The printable button manual and its source |
 | `docs/day-one.md` | What the branch `day-one` adds, how it works, how to install it |
 | `docs/backlog.md` | Open ideas and known problems |
+| `docs/live-loop.md` | A plan, not built: looping a record that is playing |
 | `docs/decisions.md` | Why a kernel driver, why external mixing |
 | `docs/lean-build.md` | Why Pi OS Lite, Mixxx built on the PC, and a read-only root |
 | `docs/hardware.md` | Power, USB, thermal |

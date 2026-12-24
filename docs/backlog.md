@@ -120,9 +120,10 @@ the list from the handover.
   skin now block CUE, hot cues, loops, rolls and beatjump there. LOAD, SYNC and
   the pitch bends still act; a keyboard or a second controller is not covered. A
   Mixxx patch would cover everything.
-- **Live waveform for thru** (idea): scrolling history of the record in the
-  empty waveform lane. It can only show what has played. A Mixxx patch, so it
-  needs a build set up on the Mac first.
+- **Looping a live record** (the owner's idea, 2026-12-23): the plan is in
+  [live-loop.md](live-loop.md), with the live waveform, SYNC to the loop and
+  blending back. First step, useful by itself and without a new Mixxx: a bar
+  count for records, set and corrected with the hot cue pads.
 - **Thru off glitch:** switching thru off replays a short slice of the last
   audio (a stale buffer). Seen 2026-12-21 on deck 2.
 - **Kiosk start can race the PHONO register write;** the bridge ignores the
