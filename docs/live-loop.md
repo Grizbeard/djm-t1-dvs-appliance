@@ -7,7 +7,9 @@ and it lets go of the loop and blends back into the record.
 
 ## How it would play
 
-On thru the loop knob and the hot cue pads do nothing (the thru rule), so they are free.
+On thru the loop button and the hot cue pads do nothing (the thru rule). Turning the loop knob
+still sets the loop length, and SHIFT + push the beatjump length, which has no use there. So all
+of them are free.
 
 | Control | On thru |
 |---|---|
@@ -68,5 +70,8 @@ None of this needs a new Mixxx, and SYNC to a record gains from it at once.
   or the needle is up, echo out and cut.
 - **No tempo, or a wrong one.** Without a sure beat the button should blink and do nothing rather than make a
   crooked loop. A way round it: press once for in, once for out, and take the tempo from that.
+- **Changing the record under a loop.** The loop no longer needs the record, so the DJ could swap it while
+  the loop plays and then blend into the new one. That needs the new record's tempo to be close, or the
+  loop brought to it first. Not thought through yet.
 - **It is live sound.** A fault here is heard by the room, unlike in the lights or the key hint. It needs its
   own tests on recorded audio before it meets a mixer.
