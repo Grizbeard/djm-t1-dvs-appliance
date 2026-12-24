@@ -19,8 +19,8 @@ of them are free.
 | push again | let go: back to the record at the end of a bar |
 | hot cue pads 1-4 | count 1-2-3-4 with their lights; press one to say "this beat is that number" |
 
-SHIFT + push may well become the usual one: the music is already recorded, so there is nothing to
-wait for, and you have heard that the part is worth looping.
+The owner's choice (24 December): **a plain push starts the loop from here**, SHIFT + push takes what just
+played.
 
 ## The beat has to be right first
 
