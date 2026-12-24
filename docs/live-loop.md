@@ -55,11 +55,12 @@ view next to the loop. So "now" is in the middle of the record's lane, as it is 
   equally wide in both, whatever a track's speed (`WaveformWidgetRenderer::onPreRender`: the zoom times the
   rate). Drawn in real time at the same zoom, the record's beats sit under the track's when the tempos match.
   This is for the *two rows* layout; in *two columns* the lanes are side by side.
-- **Without a loop** the record has the whole lane. To the right of "now" there are only dashed lines where its
-  next beats are expected, with bar numbers: enough to see whether they will meet the other deck's.
-- **No guess at the music.** Copying what played a few bars ago into the empty half looked tempting, so it was
-  measured on 103 of the owner's tracks (17,176 bars): two bars back looks right for 43 % of bars and clearly
-  wrong for 19 %, four bars back 43 % and 26 %. It would be wrong just where the music changes.
+- **Without a loop** the record has the whole lane. To the right of "now" there are only its **expected beats**: faint
+  dashed lines with bar numbers, enough to see whether they will meet the other deck's. They can be switched
+  off (options > records > expected beats, on to begin with).
+- **No guess at the music** (the owner agreed, 24 December). Copying what played a few bars ago into the empty half
+  looked tempting, so it was measured on 103 of the owner's tracks (17,176 bars): two bars back looks right for 43 %
+  of bars and clearly wrong for 19 %, four bars back 43 % and 26 %. It would be wrong just where the music changes.
 - **With a loop** the lane splits: the loop takes two thirds, lit up, and the record goes on in a strip under
   it. If their beats sit under each other, it is safe to go back; the strip can also say how far apart they are.
 - **The bar numbers move with the beats** in every lane (Mixxx patch 0016 does this for tracks). The loop keeps
@@ -69,6 +70,27 @@ view next to the loop. So "now" is in the middle of the record's lane, as it is 
 
 Mixxx can already draw a waveform that is still growing, as it does while it analyses a new track. But it takes the
 sound and the beats from a track, and a record has neither, so both have to be fed to it.
+
+## What it would cost the Pi
+
+Very little, with one trap. Timed on a Mac (24 December) with a throwaway program, for two decks, and scaled by a
+program that was timed on both machines (`djmt1-bpm`: the Pi 5 takes 1.9 times as long):
+
+| Work | On the Pi, about | There is |
+|---|---|---|
+| keep the sound, peaks for the lane, play a loop with a crossfade; every audio buffer | 0.01 ms | 5.3 ms |
+| work out three lanes' columns; every picture | 0.01 ms | 16.7 ms |
+| **find the exact seam; once per loop** | **5 to 6 ms** | **5.3 ms** |
+
+- **The trap is the seam.** Done where the sound is made it would use up a whole audio buffer and be heard as a click.
+  It has to run on another thread, before the loop comes round, or be cut into pieces (or first look coarsely, then
+  finely, which is many times cheaper).
+- The Pi has room: 96 % idle with nothing playing, 86 to 93 % with a record on thru, the lights and the radio.
+- Memory: about 12 MB a deck, taken once when Mixxx starts, never while it plays.
+- **Not measured: the drawing itself on the Pi's graphics.** The record's lane takes the place of one that is empty on
+  thru, so it should cost what a track's lane does; the strip next to a loop is a third, narrower one. Only what is in
+  view may be sent to the graphics chip: Mixxx's *textured* renderer sends a growing waveform whole each time. First
+  thing to check on the box: pictures a second and missed buffers, with both decks playing, effects on and a loop running.
 
 ## How it could be built, in this order
 
