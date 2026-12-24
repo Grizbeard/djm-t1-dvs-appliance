@@ -1,6 +1,6 @@
 # Idea: looping a record that is playing
 
-The owner's idea of 23 December 2026, to come back to. **Nothing of this is built.** On thru,
+The owner's idea of 23 December 2026, to come back to. **Being built since 24 December** on the branches `live-loop`: [live-loop-build.md](live-loop-build.md). On thru,
 press the loop button and the record goes on as a loop of 4, 8 or 16 beats, snapped to the beat;
 the record's waveform flows by with the loop lit up in it; other tracks and vocals SYNC to the loop;
 and it lets go of the loop and blends back into the record.
@@ -73,24 +73,11 @@ sound and the beats from a track, and a record has neither, so both have to be f
 
 ## What it would cost the Pi
 
-Very little, with one trap. Timed on a Mac (24 December) with a throwaway program, for two decks, and scaled by a
-program that was timed on both machines (`djmt1-bpm`: the Pi 5 takes 1.9 times as long):
-
-| Work | On the Pi, about | There is |
-|---|---|---|
-| keep the sound, peaks for the lane, play a loop with a crossfade; every audio buffer | 0.01 ms | 5.3 ms |
-| work out three lanes' columns; every picture | 0.01 ms | 16.7 ms |
-| **find the exact seam; once per loop** | **5 to 6 ms** | **5.3 ms** |
-
-- **The trap is the seam.** Done where the sound is made it would use up a whole audio buffer and be heard as a click.
-  It has to run on another thread, before the loop comes round, or be cut into pieces (or first look coarsely, then
-  finely, which is many times cheaper).
-- The Pi has room: 96 % idle with nothing playing, 86 to 93 % with a record on thru, the lights and the radio.
-- Memory: about 12 MB a deck, taken once when Mixxx starts, never while it plays.
-- **Not measured: the drawing itself on the Pi's graphics.** The record's lane takes the place of one that is empty on
-  thru, so it should cost what a track's lane does; the strip next to a loop is a third, narrower one. Only what is in
-  view may be sent to the graphics chip: Mixxx's *textured* renderer sends a growing waveform whole each time. First
-  thing to check on the box: pictures a second and missed buffers, with both decks playing, effects on and a loop running.
+Very little. Timed on a Mac (24 December) with a throwaway program, for two decks, and scaled by a program that was
+timed on both machines (`djmt1-bpm`: the Pi 5 takes 1.9 times as long): keeping the sound, the lane's peaks and playing
+a loop take about 0.01 ms of every 5.3 ms audio buffer, working out the columns of three lanes about 0.01 ms of a picture's
+16.7. Finding the beat costs what `djmt1-bpm` does, 1.1 % of a core for both decks. Memory: about 17 MB a deck, taken when
+Mixxx starts. **Not measured: the drawing on the Pi's own graphics.**
 
 ## How it could be built, in this order
 
@@ -111,10 +98,20 @@ program that was timed on both machines (`djmt1-bpm`: the Pi 5 takes 1.9 times a
 
 ## The hard parts
 
-- **A seam nobody hears.** A record's speed wanders by about 0.2 %, some 4 ms over 4 beats at 120, and the
-  detector's beats are only good to a few ms. So the tempo gives the rough length, and the exact one comes
-  from the audio: compare the end with the beginning, pick the length where they match best, and
-  crossfade a few ms.
+- **A seam nobody hears, in time** (the owner: aware of the beat, no clipping, well timed). Tested on recordings on
+  24 December: 1320 loops from 88 of the owner's tracks made to sound like vinyl (pitch off by up to 3 %, wow,
+  noise, crackle), and 62 loops from 25 s of a real record.
+
+  | | cut on the beat numbers | start in the quiet before the hit, 8 ms fade |
+  |---|---|---|
+  | starts inside a drum hit | 59 % (real record 61 %) | 0 % |
+  | click of more than 6 dB in the treble | 5 % (real record 35 %) | 0 % |
+  | length off, 4 / 8 / 16 beats, median | 0.3 / 0.5 / 1.0 ms | the same |
+
+  So: the loop starts at the quietest moment 2 to 12 ms before the hit that belongs to the beat, its length is
+  whole beats at the tempo heard, and its last 8 ms fade into what came before its start, so that the join is the
+  record's own way into that hit. Without a hit to protect (a pad, a voice) the fade is 40 ms.
+  **Matching the sound to find the length was tried and dropped:** no better than the tempo, and once 14 ms wrong.
 - **Going back.** The record plays on underneath, and the detector goes on hearing it, because it listens
   before Mixxx. If the loop is let go after whole bars, the count still agrees with the record's. What is
   left is a small drift: run the loop up to 1 % fast or slow for its last bar, then fade across
