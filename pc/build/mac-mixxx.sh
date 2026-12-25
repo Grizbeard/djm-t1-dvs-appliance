@@ -26,6 +26,13 @@ for d in "$root/../mixxx-live-loop" "$root/../mixxx"; do
 done
 JOBS=${JOBS:-4}
 [ -n "$MIXXX" ] || { echo "no Mixxx checkout found: set MIXXX" >&2; exit 1; }
+case ${1:-} in
+build|test|deb)
+    [ -d "$MIXXX/src/engine/wax" ] || {
+        echo "$MIXXX is without the live loop: it has to be on the branch live-loop (docs/live-loop-build.md)" >&2
+        exit 1
+    } ;;
+esac
 
 in_docker() {
     mkdir -p "$OUT"
