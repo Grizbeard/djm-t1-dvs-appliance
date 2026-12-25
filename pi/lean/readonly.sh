@@ -66,7 +66,7 @@ printf '[Journal]\nStorage=persistent\nSystemMaxUse=200M\n' |
     sudo install -Dm644 /dev/stdin /etc/systemd/journald.conf.d/appliance.conf
 
 step "Boot partition: read-only"
-if ! grep -E "[[:space:]]$BOOT[[:space:]]" /etc/fstab | grep -q 'defaults,ro'; then
+if ! grep -E "[[:space:]]${BOOT}[[:space:]]" /etc/fstab | grep -q 'defaults,ro'; then
     sudo cp /etc/fstab "/etc/fstab.bak-$STAMP"
     sudo sed -i "s#\(.*$BOOT.*\)defaults\(.*\)#\1defaults,ro\2#" /etc/fstab
 fi
