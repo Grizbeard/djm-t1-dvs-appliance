@@ -44,7 +44,8 @@ for part in "$@"; do
         [ -f $T1/bpm/djmt1_bpm.h ] || { echo "$T1 is too old: git submodule update" >&2; exit 1; }
         echo "   $(basename "$deb")"
         scp -q "$deb" "$PI:/tmp/"
-        ssh "$PI" "sudo -n apt-get update -qq && sudo -n apt-get install -y /tmp/$(basename "$deb") | tail -1"
+        ssh "$PI" "bash -c 'set -o pipefail; sudo -n apt-get update -qq && sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y /tmp/$(basename "$deb") | tail -1'" ||
+            { echo "The package could not be installed, so nothing else was changed. Does the box have internet?" >&2; exit 1; }
         put kiosk pi/kiosk
         ssh "$PI" 'cd /tmp/extras/kiosk && for f in mixxx-kiosk mixxx-config-mode; do
                        if [ -e ~/.local/bin/$f ]; then install -m755 $f ~/.local/bin/; fi; done'
