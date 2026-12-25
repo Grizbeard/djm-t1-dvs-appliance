@@ -97,6 +97,8 @@ mixxx-kiosk use live     # the one with the live loop; restarts Mixxx
 mixxx-kiosk use stock    # the box's own; restarts Mixxx
 ```
 
+With `later` as a last word, either is for the next time Mixxx starts.
+
 The choice is in `~/.config/mixxx-kiosk.use` and holds until it is changed, or until the one with the
 live loop has crashed twice in a session. Without that file it is the box's own. From the Mac:
 `pc/deploy-extras.sh live-loop` installs it and chooses it, `pc/deploy-extras.sh stock` goes back.

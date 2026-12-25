@@ -105,6 +105,18 @@ class Kiosk(unittest.TestCase):
         self.wait(lambda: self.starts() == ["stock", "live", "stock"])
         self.assertEqual(self.read("off"), [])
 
+    def test_later_is_when_it_starts_the_next_time(self):
+        self.start()
+        self.wait(lambda: self.starts() == ["stock"])
+        code, out = self.use("live", "later")
+        self.assertEqual((code, out[0]), (0, self.env["LIVE"]))
+        time.sleep(0.5)
+        self.assertEqual(self.starts(), ["stock"])
+        subprocess.run([KIOSK, "restart"], env=self.env, timeout=30)
+        self.wait(lambda: self.starts() == ["stock", "live"])
+        self.assertEqual(self.use("stock", "now")[0], 2)
+        self.assertEqual(self.use()[1][0], self.env["LIVE"])
+
     def test_it_is_remembered(self):
         self.assertEqual(self.use("live")[0], 0)        # with no Mixxx running
         self.start()

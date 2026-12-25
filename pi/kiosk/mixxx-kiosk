@@ -7,6 +7,7 @@
 #   mixxx-kiosk use        which Mixxx it runs, where a second one is installed
 #   mixxx-kiosk use live   from now on the one with the live loop (/opt/mixxx-live)
 #   mixxx-kiosk use stock  the box's own again
+#                          (`later` after either: when Mixxx starts the next time)
 #
 # What happens when Mixxx exits:
 #
@@ -128,21 +129,22 @@ restart_mixxx() {
 case ${1:-} in
 restart) restart_mixxx; exit ;;
 use)
+    case ${3:-} in "" | later) ;; *) set -- use "${3}" ;; esac
     case ${2:-} in
     live)
         [ -x "$LIVE" ] || { echo "there is no $LIVE" >&2; exit 1; }
         choose live "chosen" ;;
     stock) choose stock "chosen" ;;
     "") ;;
-    *) echo "usage: mixxx-kiosk use [live|stock]" >&2; exit 2 ;;
+    *) echo "usage: mixxx-kiosk use [live|stock] [later]" >&2; exit 2 ;;
     esac
     pick_mixxx
     echo "$MIXXX"
     tail -n +2 "$CHOICE" 2>/dev/null
-    [ -z "${2:-}" ] || restart_mixxx
+    [ -z "${2:-}" ] || [ "${3:-}" = later ] || restart_mixxx
     exit 0 ;;
 "") ;;
-*) sed -n '5,9p' "$0" | sed 's/^# *//' >&2; exit 2 ;;
+*) sed -n '5,10p' "$0" | sed 's/^# *//' >&2; exit 2 ;;
 esac
 
 pgrep -x mixxx >/dev/null && { log "Mixxx already running; not supervising"; exit 0; }

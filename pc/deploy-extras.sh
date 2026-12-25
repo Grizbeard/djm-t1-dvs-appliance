@@ -48,10 +48,10 @@ for part in "$@"; do
         put kiosk pi/kiosk
         ssh "$PI" 'cd /tmp/extras/kiosk && for f in mixxx-kiosk mixxx-config-mode; do
                        if [ -e ~/.local/bin/$f ]; then install -m755 $f ~/.local/bin/; fi; done'
-        PI=$PI bash pc/deploy.sh                # the skin and the mapping, which know both
         PI=$PI bash pc/deploy-extras.sh tempo panel
-        ssh "$PI" '~/.local/bin/mixxx-kiosk use live >/dev/null && ~/.local/bin/mixxx-kiosk use'
-        echo "   It starts when the Pi does: ssh $PI sudo reboot, or switch the box off and on." ;;
+        ssh "$PI" '~/.local/bin/mixxx-kiosk use live later'
+        PI=$PI bash pc/deploy.sh                # last: the skin and the mapping, which know both; restarts Mixxx
+        echo "   The first time, it starts when the Pi does: ssh $PI sudo reboot, or switch the box off and on." ;;
     *)      sed -n '5,12p' "$0" | sed 's/^# //' >&2; exit 2 ;;
     esac
 done
