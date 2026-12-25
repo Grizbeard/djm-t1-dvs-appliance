@@ -37,6 +37,8 @@
         <BarNumberFont>Cascadia Mono, Consolas, DejaVu Sans Mono, Menlo, monospace</BarNumberFont>
         <BarNumberSize>10</BarNumberSize>
         <AxesColor><Variable name="AxesColor"/></AxesColor>
+        <!-- A loop of the record on thru. -->
+        <WaxLoopColor><Variable name="LoopColor"/></WaxLoopColor>
         <BeatHighlightColor></BeatHighlightColor>
         <PlayPosColor><Variable name="PlayPosColor"/></PlayPosColor>
         <EndOfTrackColor><Variable name="EndOfTrackColor"/></EndOfTrackColor>

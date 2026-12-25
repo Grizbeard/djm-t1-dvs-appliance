@@ -70,7 +70,7 @@
 
           <Label>
             <ObjectName>OptionsSection</ObjectName>
-            <Size>0me,32f</Size>
+            <Size>0me,28f</Size>
             <Text>layout</Text>
           </Label>
 
@@ -120,7 +120,7 @@
 
           <Label>
             <ObjectName>OptionsSection</ObjectName>
-            <Size>0me,32f</Size>
+            <Size>0me,28f</Size>
             <Text>system</Text>
           </Label>
 
@@ -134,18 +134,18 @@
           <WidgetGroup>
             <ObjectName>OptionRow</ObjectName>
             <Layout>horizontal</Layout>
-            <Size>0me,56f</Size>
+            <Size>0me,54f</Size>
             <Children>
 
               <Label>
                 <ObjectName>OptionCaption</ObjectName>
-                <Size>0me,54f</Size>
+                <Size>0me,52f</Size>
                 <Text>power</Text>
               </Label>
 
               <PushButton>
                 <ObjectName>OptShutdown</ObjectName>
-                <Size>220f,54f</Size>
+                <Size>220f,52f</Size>
                 <NumberStates>1</NumberStates>
                 <State>
                   <Number>0</Number>
@@ -166,18 +166,18 @@
           <WidgetGroup>
             <ObjectName>OptionRow</ObjectName>
             <Layout>horizontal</Layout>
-            <Size>0me,56f</Size>
+            <Size>0me,54f</Size>
             <Children>
 
               <Label>
                 <ObjectName>OptionCaption</ObjectName>
-                <Size>0me,54f</Size>
+                <Size>0me,52f</Size>
                 <Text>wi-fi</Text>
               </Label>
 
               <PushButton>
                 <ObjectName>OptWifi</ObjectName>
-                <Size>220f,54f</Size>
+                <Size>220f,52f</Size>
                 <NumberStates>2</NumberStates>
                 <State>
                   <Number>0</Number>
@@ -214,7 +214,7 @@
 
           <Label>
             <ObjectName>OptionsSection</ObjectName>
-            <Size>0me,32f</Size>
+            <Size>0me,28f</Size>
             <Text>display</Text>
           </Label>
 
@@ -265,7 +265,7 @@
 
           <Label>
             <ObjectName>OptionsSection</ObjectName>
-            <Size>0me,32f</Size>
+            <Size>0me,28f</Size>
             <Text>controller</Text>
           </Label>
 
@@ -305,7 +305,7 @@
 
           <Label>
             <ObjectName>OptionsSection</ObjectName>
-            <Size>0me,32f</Size>
+            <Size>0me,28f</Size>
             <Text>troubleshooting</Text>
           </Label>
 
@@ -315,18 +315,18 @@
           <WidgetGroup>
             <ObjectName>OptionRow</ObjectName>
             <Layout>horizontal</Layout>
-            <Size>0me,56f</Size>
+            <Size>0me,54f</Size>
             <Children>
 
               <Label>
                 <ObjectName>OptionCaption</ObjectName>
-                <Size>0me,54f</Size>
+                <Size>0me,52f</Size>
                 <Text>diagnostics</Text>
               </Label>
 
               <PushButton>
                 <ObjectName>OptDiag</ObjectName>
-                <Size>200f,54f</Size>
+                <Size>200f,52f</Size>
                 <NumberStates>2</NumberStates>
                 <State>
                   <Number>0</Number>
@@ -347,7 +347,7 @@
 
           <Label>
             <ObjectName>OptionsSection</ObjectName>
-            <Size>0me,32f</Size>
+            <Size>0me,28f</Size>
             <Text>lights and radio</Text>
           </Label>
 
@@ -360,18 +360,18 @@
           <WidgetGroup>
             <ObjectName>OptionRow</ObjectName>
             <Layout>horizontal</Layout>
-            <Size>0me,56f</Size>
+            <Size>0me,54f</Size>
             <Children>
 
               <Label>
                 <ObjectName>OptionCaption</ObjectName>
-                <Size>0me,54f</Size>
+                <Size>0me,52f</Size>
                 <Text>wled strip</Text>
               </Label>
 
               <PushButton>
                 <ObjectName>OptWled</ObjectName>
-                <Size>200f,54f</Size>
+                <Size>200f,52f</Size>
                 <NumberStates>6</NumberStates>
                 <State>
                   <Number>0</Number>
@@ -416,18 +416,18 @@
           <WidgetGroup>
             <ObjectName>OptionRow</ObjectName>
             <Layout>horizontal</Layout>
-            <Size>0me,56f</Size>
+            <Size>0me,54f</Size>
             <Children>
 
               <Label>
                 <ObjectName>OptionCaption</ObjectName>
-                <Size>0me,54f</Size>
+                <Size>0me,52f</Size>
                 <Text>effect</Text>
               </Label>
 
               <PushButton>
                 <ObjectName>OptEffect</ObjectName>
-                <Size>200f,54f</Size>
+                <Size>200f,52f</Size>
                 <NumberStates>6</NumberStates>
                 <State><Number>0</Number><Text>plasma</Text></State>
                 <State><Number>1</Number><Text>flow</Text></State>
@@ -453,18 +453,18 @@
           <WidgetGroup>
             <ObjectName>OptionRow</ObjectName>
             <Layout>horizontal</Layout>
-            <Size>0me,56f</Size>
+            <Size>0me,54f</Size>
             <Children>
 
               <Label>
                 <ObjectName>OptionCaption</ObjectName>
-                <Size>0me,54f</Size>
+                <Size>0me,52f</Size>
                 <Text>phone radio</Text>
               </Label>
 
               <PushButton>
                 <ObjectName>OptRadio</ObjectName>
-                <Size>200f,54f</Size>
+                <Size>200f,52f</Size>
                 <NumberStates>6</NumberStates>
                 <State><Number>0</Number><Text>off</Text></State>
                 <State><Number>1</Number><Text>on</Text></State>
@@ -482,6 +482,80 @@
                   <ConnectValueFromWidget>false</ConnectValueFromWidget>
                 </Connection>
               </PushButton>
+
+            </Children>
+          </WidgetGroup>
+
+          <!-- Only a Mixxx with the record tools has [Wax],present; in any other the skin makes one that is 0. -->
+          <WidgetGroup>
+            <ObjectName>OptionsRecordTools</ObjectName>
+            <Layout>vertical</Layout>
+            <Connection>
+              <ConfigKey>[Wax],present</ConfigKey>
+              <BindProperty>visible</BindProperty>
+            </Connection>
+            <Children>
+
+              <Label>
+                <ObjectName>OptionsSection</ObjectName>
+                <Size>0me,28f</Size>
+                <Text>record waveform</Text>
+              </Label>
+
+              <WidgetGroup>
+                <ObjectName>OptionRow</ObjectName>
+                <Layout>horizontal</Layout>
+                <Size>0me,54f</Size>
+                <Children>
+
+                  <Label>
+                    <ObjectName>OptionCaption</ObjectName>
+                    <Size>0me,52f</Size>
+                    <Text>waveform</Text>
+                  </Label>
+
+                  <PushButton>
+                    <ObjectName>OptWaxLane</ObjectName>
+                    <Size>200f,52f</Size>
+                    <NumberStates>2</NumberStates>
+                    <State><Number>0</Number><Text>off</Text></State>
+                    <State><Number>1</Number><Text>on</Text></State>
+                    <Connection>
+                      <ConfigKey>[Wax],lane</ConfigKey>
+                      <ButtonState>LeftButton</ButtonState>
+                    </Connection>
+                  </PushButton>
+
+                </Children>
+              </WidgetGroup>
+
+              <!-- Dashed, to the right of now. -->
+              <WidgetGroup>
+                <ObjectName>OptionRow</ObjectName>
+                <Layout>horizontal</Layout>
+                <Size>0me,54f</Size>
+                <Children>
+
+                  <Label>
+                    <ObjectName>OptionCaption</ObjectName>
+                    <Size>0me,52f</Size>
+                    <Text>beats ahead</Text>
+                  </Label>
+
+                  <PushButton>
+                    <ObjectName>OptWaxExpected</ObjectName>
+                    <Size>200f,52f</Size>
+                    <NumberStates>2</NumberStates>
+                    <State><Number>0</Number><Text>off</Text></State>
+                    <State><Number>1</Number><Text>on</Text></State>
+                    <Connection>
+                      <ConfigKey>[Wax],expected_beats</ConfigKey>
+                      <ButtonState>LeftButton</ButtonState>
+                    </Connection>
+                  </PushButton>
+
+                </Children>
+              </WidgetGroup>
 
             </Children>
           </WidgetGroup>
@@ -505,27 +579,150 @@
 
           <Label>
             <ObjectName>OptionsSection</ObjectName>
-            <Size>0me,32f</Size>
+            <Size>0me,28f</Size>
             <Text>records</Text>
           </Label>
+
+          <WidgetGroup>
+            <ObjectName>OptionsRecordTools</ObjectName>
+            <Layout>vertical</Layout>
+            <Connection>
+              <ConfigKey>[Wax],present</ConfigKey>
+              <BindProperty>visible</BindProperty>
+            </Connection>
+            <Children>
+
+              <!-- What Mixxx itself does with a record on thru (engine/wax, docs/live-loop.md): the live loop, the count and the waveform. Off, all of it is gone and thru is as it always was. The next rows, and the two under record waveform, are its parts. -->
+              <WidgetGroup>
+                <ObjectName>OptionRow</ObjectName>
+                <Layout>horizontal</Layout>
+                <Size>0me,54f</Size>
+                <Children>
+
+                  <Label>
+                    <ObjectName>OptionCaption</ObjectName>
+                    <Size>0me,52f</Size>
+                    <Text>record tools</Text>
+                  </Label>
+
+                  <PushButton>
+                    <ObjectName>OptWax</ObjectName>
+                    <Size>200f,52f</Size>
+                    <NumberStates>2</NumberStates>
+                    <State><Number>0</Number><Text>off</Text></State>
+                    <State><Number>1</Number><Text>on</Text></State>
+                    <Connection>
+                      <ConfigKey>[Wax],enabled</ConfigKey>
+                      <ButtonState>LeftButton</ButtonState>
+                    </Connection>
+                  </PushButton>
+
+                </Children>
+              </WidgetGroup>
+
+              <WidgetGroup>
+                <ObjectName>OptionRow</ObjectName>
+                <Layout>horizontal</Layout>
+                <Size>0me,54f</Size>
+                <Children>
+
+                  <Label>
+                    <ObjectName>OptionCaption</ObjectName>
+                    <Size>0me,52f</Size>
+                    <Text>live loop</Text>
+                  </Label>
+
+                  <PushButton>
+                    <ObjectName>OptWaxLoop</ObjectName>
+                    <Size>200f,52f</Size>
+                    <NumberStates>2</NumberStates>
+                    <State><Number>0</Number><Text>off</Text></State>
+                    <State><Number>1</Number><Text>on</Text></State>
+                    <Connection>
+                      <ConfigKey>[Wax],loop</ConfigKey>
+                      <ButtonState>LeftButton</ButtonState>
+                    </Connection>
+                  </PushButton>
+
+                </Children>
+              </WidgetGroup>
+
+              <WidgetGroup>
+                <ObjectName>OptionRow</ObjectName>
+                <Layout>horizontal</Layout>
+                <Size>0me,54f</Size>
+                <Children>
+
+                  <Label>
+                    <ObjectName>OptionCaption</ObjectName>
+                    <Size>0me,52f</Size>
+                    <Text>loop exit</Text>
+                  </Label>
+
+                  <PushButton>
+                    <ObjectName>OptWaxExit</ObjectName>
+                    <Size>200f,52f</Size>
+                    <NumberStates>3</NumberStates>
+                    <State><Number>0</Number><Text>echo</Text></State>
+                    <State><Number>1</Number><Text>fade</Text></State>
+                    <State><Number>2</Number><Text>cut</Text></State>
+                    <Connection>
+                      <ConfigKey>[Wax],exit</ConfigKey>
+                      <ButtonState>LeftButton</ButtonState>
+                    </Connection>
+                  </PushButton>
+
+                </Children>
+              </WidgetGroup>
+
+              <!-- On thru the hot cue buttons and their lights count the record's beats. -->
+              <WidgetGroup>
+                <ObjectName>OptionRow</ObjectName>
+                <Layout>horizontal</Layout>
+                <Size>0me,54f</Size>
+                <Children>
+
+                  <Label>
+                    <ObjectName>OptionCaption</ObjectName>
+                    <Size>0me,52f</Size>
+                    <Text>beat count</Text>
+                  </Label>
+
+                  <PushButton>
+                    <ObjectName>OptWaxPads</ObjectName>
+                    <Size>200f,52f</Size>
+                    <NumberStates>2</NumberStates>
+                    <State><Number>0</Number><Text>off</Text></State>
+                    <State><Number>1</Number><Text>on</Text></State>
+                    <Connection>
+                      <ConfigKey>[Wax],pads</ConfigKey>
+                      <ButtonState>LeftButton</ButtonState>
+                    </Connection>
+                  </PushButton>
+
+                </Children>
+              </WidgetGroup>
+
+            </Children>
+          </WidgetGroup>
 
           <!-- Whether to guess at the key of an ordinary record (pi/panel-link). Off,
                djmt1-bpm does not listen for it at all. -->
           <WidgetGroup>
             <ObjectName>OptionRow</ObjectName>
             <Layout>horizontal</Layout>
-            <Size>0me,56f</Size>
+            <Size>0me,54f</Size>
             <Children>
 
               <Label>
                 <ObjectName>OptionCaption</ObjectName>
-                <Size>0me,54f</Size>
+                <Size>0me,52f</Size>
                 <Text>key hint</Text>
               </Label>
 
               <PushButton>
                 <ObjectName>OptKeyHint</ObjectName>
-                <Size>200f,54f</Size>
+                <Size>200f,52f</Size>
                 <NumberStates>6</NumberStates>
                 <State><Number>0</Number><Text>off</Text></State>
                 <State><Number>1</Number><Text>on</Text></State>
@@ -551,18 +748,18 @@
           <WidgetGroup>
             <ObjectName>OptionRow</ObjectName>
             <Layout>horizontal</Layout>
-            <Size>0me,56f</Size>
+            <Size>0me,54f</Size>
             <Children>
 
               <Label>
                 <ObjectName>OptionCaption</ObjectName>
-                <Size>0me,54f</Size>
+                <Size>0me,52f</Size>
                 <Text>vinyl sync</Text>
               </Label>
 
               <PushButton>
                 <ObjectName>OptVinylSync</ObjectName>
-                <Size>200f,54f</Size>
+                <Size>200f,52f</Size>
                 <NumberStates>2</NumberStates>
                 <State><Number>0</Number><Text>off</Text></State>
                 <State><Number>1</Number><Text>on</Text></State>
@@ -581,18 +778,18 @@
           <WidgetGroup>
             <ObjectName>OptionRow</ObjectName>
             <Layout>horizontal</Layout>
-            <Size>0me,56f</Size>
+            <Size>0me,54f</Size>
             <Children>
 
               <Label>
                 <ObjectName>OptionCaption</ObjectName>
-                <Size>0me,54f</Size>
+                <Size>0me,52f</Size>
                 <Text>track later</Text>
               </Label>
 
               <PushButton>
                 <ObjectName>OptSyncLess</ObjectName>
-                <Size>64f,54f</Size>
+                <Size>64f,52f</Size>
                 <NumberStates>2</NumberStates>
                 <State><Number>0</Number><Text>-</Text></State>
                 <State><Number>1</Number><Text>-</Text></State>
@@ -606,7 +803,7 @@
               <Number>
                 <ObjectName>OptionNumber</ObjectName>
                 <Tooltip>Milliseconds. Minus is earlier.</Tooltip>
-                <Size>72f,54f</Size>
+                <Size>72f,52f</Size>
                 <NumberOfDigits>0</NumberOfDigits>
                 <Connection>
                   <ConfigKey>[TerminalWide],wax_sync_ms</ConfigKey>
@@ -615,7 +812,7 @@
 
               <PushButton>
                 <ObjectName>OptSyncMore</ObjectName>
-                <Size>64f,54f</Size>
+                <Size>64f,52f</Size>
                 <NumberStates>2</NumberStates>
                 <State><Number>0</Number><Text>+</Text></State>
                 <State><Number>1</Number><Text>+</Text></State>
@@ -664,12 +861,12 @@
           <WidgetGroup>
             <ObjectName>WifiHeader</ObjectName>
             <Layout>horizontal</Layout>
-            <Size>0me,56f</Size>
+            <Size>0me,54f</Size>
             <Children>
 
               <PushButton>
                 <ObjectName>WifiBack</ObjectName>
-                <Size>160f,54f</Size>
+                <Size>160f,52f</Size>
                 <NumberStates>2</NumberStates>
                 <State>
                   <Number>0</Number>
@@ -687,7 +884,7 @@
 
               <Label>
                 <ObjectName>WifiTitle</ObjectName>
-                <Size>0me,54f</Size>
+                <Size>0me,52f</Size>
                 <Text>wi-fi</Text>
               </Label>
 

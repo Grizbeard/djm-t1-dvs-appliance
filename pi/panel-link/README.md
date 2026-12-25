@@ -34,7 +34,7 @@ tempo of the record that is playing; 0.0 means it is not sure. The lamp under th
 blinks on each beat, and more faintly on whatever it hears before it has a tempo. A tap
 on the box, or SHIFT + CH CUE (TAP) on the mixer, makes it forget and listen again (about
 8 s). It also lets go by itself: after three seconds of silence, after 30 s without a
-beat, or when a different tempo has clearly fitted better for five. `djm-panel` runs
+beat, or when a different tempo has clearly fitted better for ten. `djm-panel` runs
 `djmt1-bpm` (djm-t1-linux, `bpm/`) on the driver's monitor PCM and passes the number on.
 It needs two things on the Pi, and without them the box simply reads 0.0:
 
@@ -44,11 +44,15 @@ It needs two things on the Pi, and without them the box simply reads 0.0:
 
 While it listens it keeps the driver loaded: stop `djm-panel` before `rmmod`.
 
-On 57 tracks it was not tuned on, 81 % read within 0.5 bpm of Mixxx's own analysis
-(86 % allowing for half or double tempo), with a first reading a median of 7 s into the track (one in ten took 24 s or more). About one
-second in ten of what it showed was plainly wrong (more than 2 % off, not half or
-double), mostly on dotted and broken beats. It reads 75-150 bpm, so drum and bass at 174 shows as
-87. On the Pi it uses about 1 % of one core.
+On 57 tracks it was not tuned on, 84 % read within 0.5 bpm of Mixxx's own analysis
+(89 % allowing for half or double tempo), with a first reading a median of 7 s into the track
+(one in ten took 24 s or more). Of the seconds it showed a tempo, 6 in 100 were plainly wrong
+(more than 2 % off, not half or double).
+
+Breakbeats read as well as the rest: 14 breaks and big beat tracks, started from six places
+each, were within 1 % of Mixxx for 90 % of the time, had no tempo for 9 % and a wrong one for
+1 %. The first 15 to 30 s after the needle goes down can be wrong; a tap starts it again.
+It reads 75-150 bpm, so drum and bass at 174 shows as 87. On the Pi it uses about 1 % of one core.
 **Not yet tried on a real music record.**
 
 ## Its key
@@ -107,19 +111,36 @@ never moved. Nothing is written to it: no beatgrid, no cues.
 ### The timing has to be set by ear
 
 **options > records > track later**, 3 ms a press, minus for earlier. It is
-kept. What it adds to is worked out, not measured, for Mixxx's 256-frame buffer and the
-driver's 4 x 1 ms:
+kept. What it adds to is worked out for Mixxx's 256-frame buffer and the driver's 4 x 1 ms;
+only the last line but one is measured:
 
 | ms | |
 |---|---|
 | 25 | a beat's message arrives this long before the needle reaches the beat (`--beat-lead 40`, less 5 ms frames, the way in, starting `aseqsend`, Mixxx looking every 5 ms) |
 | +18 | later, a record on thru is heard; on PHONO +1 |
 | -13 | the clock is read this long before that moment is heard |
-| +16 | Mixxx's grid lines sit this long after the hit (median of 59 of the owner's MP3s: half of them within 6 ms of it, one in five more than 25 ms away, so tracks differ) |
-| **47** | thru (PHONO 30), and 1 or 2 ms for the rounding |
+| -4 | `djmt1-bpm`'s beat is this long after the hit, Mixxx's grid line right on it (medians of 127 of the owner's tracks, as Mixxx itself decodes them; tracks differ by a few ms, live drummers by more) |
+| **27** | thru (PHONO 10), and 1 ms for the rounding |
 
 A different buffer size changes it, and so may keylock. If the record is on PHONO while
 thru is on, it is 17 ms out.
+
+(It was 47 and 30 at first, which made the track 21 ms late. The hits had been looked up in
+the MP3s as ffmpeg decodes them, and Mixxx starts an MP3 at another sample.)
+
+### With the Mixxx that loops records
+
+The Mixxx of [the live loop](../../docs/live-loop.md) has the beat of a record on thru itself,
+and of the loop while one runs. While it does (`[Wax],present` and `[Wax],enabled` are 1), the
+bpm box, the lamp and SYNC go by that and what `djm-panel` says about the deck is left out:
+
+- no messages in between, so nothing to work out but the 5 ms between its beat and a grid line;
+- SYNC to a loop is SYNC to something that does not drift. When it is let go, the track is
+  taken back to the record: by whole beats, so a track whose own grid was half a beat over stays
+  as it was;
+- a tap on the bpm box starts Mixxx's count again as well.
+
+A record on PHONO does not pass through Mixxx, and goes by `djm-panel` as before.
 
 ### How
 
@@ -134,7 +155,12 @@ with the real detector listening to made-up drums with 0.2 % wow: 95 % of beats 
 settled, 4 to 5 s after a start 40 ms off. With 103 real tracks as the record and play pressed
 on the beat, 94 were followed, 85 of them steadily (typically within 4 ms of their usual place,
 80 on the beat, 5 beside it), and 9 wandered: live drummers, and tracks whose own grid is
-wrong. **Not yet heard by anyone.**
+wrong.
+
+Also run inside Mixxx's own engine, one song as the record and the same one as the track, so
+that the sound itself says how far apart they are: 2 to 3 ms once it has settled, about 8 s after
+a move of the pitch fader or the end of a loop. What that leaves out is the sound card, the
+mixer and the needle. **Not yet heard by anyone.**
 
 ## Install
 

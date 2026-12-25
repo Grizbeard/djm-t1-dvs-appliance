@@ -64,8 +64,9 @@ radio about 2 % while somebody listens.
 
 How good it is, on 57 and 58 of the owner's tracks that were not used for tuning:
 
-- **Tempo:** 81 % within 0.5 bpm of Mixxx's analysis, 86 % allowing for half or double, usually
-  after about 7 s. Wrong for about a tenth of the time it shows a number, mostly on broken beats.
+- **Tempo:** 84 % within 0.5 bpm of Mixxx's analysis, 89 % allowing for half or double, usually
+  after about 7 s. Wrong for about 6 % of the time it shows a number. Breakbeats read as well as
+  the rest (they did not at first); their first 15 to 30 s can be wrong.
 - **Key:** the same as Mixxx's for 59 %, mixable for 74 %, after about a minute.
 
 ## Putting it on a Pi

@@ -547,40 +547,156 @@
            Like every button row from here down, it has a minimum height and
            grows (me): the rows share whatever height the readouts leave, so
            hiding one row on the options page makes the others taller. -->
+      <!-- On thru, in a Mixxx that counts a record's beats (engine/wax), the row is the
+           count: the beats run 1-2-3-4 through it, as they do through the mixer's hot cue
+           lights. wax_can_count is 0 in any other Mixxx. -->
       <WidgetGroup>
-        <ObjectName>DeckHotcuesFour</ObjectName>
+        <ObjectName>DeckCuesOrCount</ObjectName>
         <Layout>vertical</Layout>
-        <Size>0me,44me</Size>
-        <!-- Dead on thru: the record is playing, and the track behind it
-             is not to be touched. The mapping does the same for the mixer. -->
-        <Connection>
-          <ConfigKey><Variable name="Group"/>,passthrough</ConfigKey>
-          <Transform><Not/></Transform>
-          <BindProperty>enabled</BindProperty>
-        </Connection>
+        <SizePolicy>me,p</SizePolicy>
         <Children>
-          <Template src="skin:templates/hotcue_row.xml">
-            <SetVariable name="C1">1</SetVariable>
-            <SetVariable name="C2">2</SetVariable>
-            <SetVariable name="C3">3</SetVariable>
-            <SetVariable name="C4">4</SetVariable>
-            <SetVariable name="ShowKey">[TerminalWide],hotcue_bank_<Variable name="ChanNum"/></SetVariable>
-            <SetVariable name="ShowWhen">0</SetVariable>
-          </Template>
-          <Template src="skin:templates/hotcue_row.xml">
-            <SetVariable name="C1">5</SetVariable>
-            <SetVariable name="C2">6</SetVariable>
-            <SetVariable name="C3">7</SetVariable>
-            <SetVariable name="C4">8</SetVariable>
-            <SetVariable name="ShowKey">[TerminalWide],hotcue_bank_<Variable name="ChanNum"/></SetVariable>
-            <SetVariable name="ShowWhen">1</SetVariable>
-          </Template>
+          <WidgetGroup>
+            <ObjectName>DeckCues</ObjectName>
+            <Layout>vertical</Layout>
+            <SizePolicy>me,p</SizePolicy>
+            <Connection>
+              <ConfigKey><Variable name="Group"/>,wax_can_count</ConfigKey>
+              <Transform><Not/></Transform>
+              <BindProperty>visible</BindProperty>
+            </Connection>
+            <Children>
+              <WidgetGroup>
+                <ObjectName>DeckHotcuesFour</ObjectName>
+                <Layout>vertical</Layout>
+                <Size>0me,44me</Size>
+                <!-- Dead on thru: the record is playing, and the track behind it
+                     is not to be touched. The mapping does the same for the mixer. -->
+                <Connection>
+                  <ConfigKey><Variable name="Group"/>,passthrough</ConfigKey>
+                  <Transform><Not/></Transform>
+                  <BindProperty>enabled</BindProperty>
+                </Connection>
+                <Children>
+                  <Template src="skin:templates/hotcue_row.xml">
+                    <SetVariable name="C1">1</SetVariable>
+                    <SetVariable name="C2">2</SetVariable>
+                    <SetVariable name="C3">3</SetVariable>
+                    <SetVariable name="C4">4</SetVariable>
+                    <SetVariable name="ShowKey">[TerminalWide],hotcue_bank_<Variable name="ChanNum"/></SetVariable>
+                    <SetVariable name="ShowWhen">0</SetVariable>
+                  </Template>
+                  <Template src="skin:templates/hotcue_row.xml">
+                    <SetVariable name="C1">5</SetVariable>
+                    <SetVariable name="C2">6</SetVariable>
+                    <SetVariable name="C3">7</SetVariable>
+                    <SetVariable name="C4">8</SetVariable>
+                    <SetVariable name="ShowKey">[TerminalWide],hotcue_bank_<Variable name="ChanNum"/></SetVariable>
+                    <SetVariable name="ShowWhen">1</SetVariable>
+                  </Template>
+                </Children>
+                <Connection>
+                  <ConfigKey persist="true">[TerminalWide],hotcue_count</ConfigKey>
+                  <Transform><IsEqual>0</IsEqual><Not/></Transform>
+                  <BindProperty>visible</BindProperty>
+                </Connection>
+              </WidgetGroup>
+            </Children>
+          </WidgetGroup>
+          <WidgetGroup>
+            <ObjectName>DeckCount</ObjectName>
+            <Layout>vertical</Layout>
+            <SizePolicy>me,p</SizePolicy>
+            <Connection>
+              <ConfigKey><Variable name="Group"/>,wax_can_count</ConfigKey>
+              <BindProperty>visible</BindProperty>
+            </Connection>
+            <Children>
+              <WidgetGroup>
+                <ObjectName>WaxCountRow</ObjectName>
+                <Layout>horizontal</Layout>
+                <Size>0me,44me</Size>
+                <Children>
+                  <PushButton>
+                    <ObjectName>WaxCount</ObjectName>
+                    <Tooltip>The beats of the record. Press one to say that this beat is that number.</Tooltip>
+                    <SizePolicy>me,me</SizePolicy>
+                    <Size>0me,38me</Size>
+                    <NumberStates>2</NumberStates>
+                    <State><Number>0</Number><Text>1</Text></State>
+                    <State><Number>1</Number><Text>1</Text></State>
+                    <Connection>
+                      <ConfigKey><Variable name="Group"/>,wax_count_set_1</ConfigKey>
+                      <ButtonState>LeftButton</ButtonState>
+                      <ConnectValueToWidget>false</ConnectValueToWidget>
+                    </Connection>
+                    <Connection>
+                      <ConfigKey><Variable name="Group"/>,wax_count</ConfigKey>
+                      <Transform><IsEqual>1</IsEqual></Transform>
+                      <ConnectValueFromWidget>false</ConnectValueFromWidget>
+                    </Connection>
+                  </PushButton>
+                  <PushButton>
+                    <ObjectName>WaxCount</ObjectName>
+                    <Tooltip>The beats of the record. Press one to say that this beat is that number.</Tooltip>
+                    <SizePolicy>me,me</SizePolicy>
+                    <Size>0me,38me</Size>
+                    <NumberStates>2</NumberStates>
+                    <State><Number>0</Number><Text>2</Text></State>
+                    <State><Number>1</Number><Text>2</Text></State>
+                    <Connection>
+                      <ConfigKey><Variable name="Group"/>,wax_count_set_2</ConfigKey>
+                      <ButtonState>LeftButton</ButtonState>
+                      <ConnectValueToWidget>false</ConnectValueToWidget>
+                    </Connection>
+                    <Connection>
+                      <ConfigKey><Variable name="Group"/>,wax_count</ConfigKey>
+                      <Transform><IsEqual>2</IsEqual></Transform>
+                      <ConnectValueFromWidget>false</ConnectValueFromWidget>
+                    </Connection>
+                  </PushButton>
+                  <PushButton>
+                    <ObjectName>WaxCount</ObjectName>
+                    <Tooltip>The beats of the record. Press one to say that this beat is that number.</Tooltip>
+                    <SizePolicy>me,me</SizePolicy>
+                    <Size>0me,38me</Size>
+                    <NumberStates>2</NumberStates>
+                    <State><Number>0</Number><Text>3</Text></State>
+                    <State><Number>1</Number><Text>3</Text></State>
+                    <Connection>
+                      <ConfigKey><Variable name="Group"/>,wax_count_set_3</ConfigKey>
+                      <ButtonState>LeftButton</ButtonState>
+                      <ConnectValueToWidget>false</ConnectValueToWidget>
+                    </Connection>
+                    <Connection>
+                      <ConfigKey><Variable name="Group"/>,wax_count</ConfigKey>
+                      <Transform><IsEqual>3</IsEqual></Transform>
+                      <ConnectValueFromWidget>false</ConnectValueFromWidget>
+                    </Connection>
+                  </PushButton>
+                  <PushButton>
+                    <ObjectName>WaxCount</ObjectName>
+                    <Tooltip>The beats of the record. Press one to say that this beat is that number.</Tooltip>
+                    <SizePolicy>me,me</SizePolicy>
+                    <Size>0me,38me</Size>
+                    <NumberStates>2</NumberStates>
+                    <State><Number>0</Number><Text>4</Text></State>
+                    <State><Number>1</Number><Text>4</Text></State>
+                    <Connection>
+                      <ConfigKey><Variable name="Group"/>,wax_count_set_4</ConfigKey>
+                      <ButtonState>LeftButton</ButtonState>
+                      <ConnectValueToWidget>false</ConnectValueToWidget>
+                    </Connection>
+                    <Connection>
+                      <ConfigKey><Variable name="Group"/>,wax_count</ConfigKey>
+                      <Transform><IsEqual>4</IsEqual></Transform>
+                      <ConnectValueFromWidget>false</ConnectValueFromWidget>
+                    </Connection>
+                  </PushButton>
+                </Children>
+              </WidgetGroup>
+            </Children>
+          </WidgetGroup>
         </Children>
-        <Connection>
-          <ConfigKey persist="true">[TerminalWide],hotcue_count</ConfigKey>
-          <Transform><IsEqual>0</IsEqual><Not/></Transform>
-          <BindProperty>visible</BindProperty>
-        </Connection>
       </WidgetGroup>
 
       <!-- Loop and beatjump share a row. Each is its length plus only the
@@ -613,6 +729,12 @@
         <ObjectName>DeckLoopJumpRow</ObjectName>
         <Layout>horizontal</Layout>
         <SizePolicy>me,p</SizePolicy>
+        <!-- ... and gives way to the record's own row where there is one. -->
+        <Connection>
+          <ConfigKey><Variable name="Group"/>,wax_can_loop</ConfigKey>
+          <Transform><Not/></Transform>
+          <BindProperty>visible</BindProperty>
+        </Connection>
         <!-- Dead on thru: the record is playing, and the track behind it
              is not to be touched. The mapping does the same for the mixer. -->
         <Connection>
@@ -719,6 +841,98 @@
             <Children/>
           </WidgetGroup>
 
+        </Children>
+      </WidgetGroup>
+
+      <!-- Looping the record that plays on thru (engine/wax, docs/live-loop.md): from the
+           nearest beat, or what just played; and how many beats. The loop button says what
+           is going on, and is the way back out. -->
+      <WidgetGroup>
+        <ObjectName>WaxLoopRow</ObjectName>
+        <Layout>horizontal</Layout>
+        <SizePolicy>me,p</SizePolicy>
+        <Connection>
+          <ConfigKey><Variable name="Group"/>,wax_can_loop</ConfigKey>
+          <BindProperty>visible</BindProperty>
+        </Connection>
+        <Children>
+          <WidgetGroup>
+            <ObjectName>DeckLoopJumpFiller</ObjectName>
+            <Layout>horizontal</Layout>
+            <SizePolicy>me,min</SizePolicy>
+            <Children/>
+          </WidgetGroup>
+          <PushButton>
+            <ObjectName>WaxLoop</ObjectName>
+            <Tooltip>Loop the record from the nearest beat. Again: back to it at the end of the bar.</Tooltip>
+            <Size>136f,42me</Size>
+            <NumberStates>5</NumberStates>
+            <State><Number>0</Number><Text>loop</Text></State>
+            <State><Number>1</Number><Text>filling</Text></State>
+            <State><Number>2</Number><Text>looping</Text></State>
+            <State><Number>3</Number><Text>leaving</Text></State>
+            <State><Number>4</Number><Text>no beat</Text></State>
+            <Connection>
+              <ConfigKey><Variable name="Group"/>,wax_loop_from_here</ConfigKey>
+              <ButtonState>LeftButton</ButtonState>
+              <ConnectValueToWidget>false</ConnectValueToWidget>
+            </Connection>
+            <Connection>
+              <ConfigKey><Variable name="Group"/>,wax_loop_state</ConfigKey>
+              <ConnectValueFromWidget>false</ConnectValueFromWidget>
+            </Connection>
+          </PushButton>
+          <PushButton>
+            <ObjectName>WaxLast</ObjectName>
+            <Tooltip>Loop the beats that just played. While it loops: back to the record on the next beat.</Tooltip>
+            <Size>84f,42me</Size>
+            <NumberStates>1</NumberStates>
+            <State><Number>0</Number><Text>last</Text></State>
+            <Connection>
+              <ConfigKey><Variable name="Group"/>,wax_loop_last</ConfigKey>
+              <ButtonState>LeftButton</ButtonState>
+            </Connection>
+          </PushButton>
+          <WidgetGroup>
+            <ObjectName>DeckLoopJumpFiller</ObjectName>
+            <Layout>horizontal</Layout>
+            <SizePolicy>me,min</SizePolicy>
+            <Children/>
+          </WidgetGroup>
+          <PushButton>
+            <ObjectName>WaxShorter</ObjectName>
+            <Tooltip>Half as many beats</Tooltip>
+            <Size>48f,42me</Size>
+            <NumberStates>1</NumberStates>
+            <State><Number>0</Number><Text>&#8722;</Text></State>
+            <Connection>
+              <ConfigKey><Variable name="Group"/>,wax_loop_halve</ConfigKey>
+              <ButtonState>LeftButton</ButtonState>
+            </Connection>
+          </PushButton>
+          <BeatSpinBox>
+            <ObjectName>LoopSize</ObjectName>
+            <Tooltip>Beats in the loop</Tooltip>
+            <Size>64f,42me</Size>
+            <Value><Variable name="Group"/>,wax_loop_size</Value>
+          </BeatSpinBox>
+          <PushButton>
+            <ObjectName>WaxLonger</ObjectName>
+            <Tooltip>Twice as many beats</Tooltip>
+            <Size>48f,42me</Size>
+            <NumberStates>1</NumberStates>
+            <State><Number>0</Number><Text>+</Text></State>
+            <Connection>
+              <ConfigKey><Variable name="Group"/>,wax_loop_double</ConfigKey>
+              <ButtonState>LeftButton</ButtonState>
+            </Connection>
+          </PushButton>
+          <WidgetGroup>
+            <ObjectName>DeckLoopJumpFiller</ObjectName>
+            <Layout>horizontal</Layout>
+            <SizePolicy>me,min</SizePolicy>
+            <Children/>
+          </WidgetGroup>
         </Children>
       </WidgetGroup>
 

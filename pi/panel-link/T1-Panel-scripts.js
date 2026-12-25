@@ -37,6 +37,34 @@ T1Panel.LAMP_MS = 90;
 T1Panel.lampTimer = [0, 0, 0];
 T1Panel.connected = false;
 
+// A Mixxx that can loop a record on thru (docs/live-loop.md) knows the beat of what is
+// heard there, the loop included, to the frame. While it has one, the bpm box, the lamp
+// and SYNC go by that, and what djm-panel says about the deck's tempo is left out.
+T1Panel.hasWax = false;
+T1Panel.exact = [false, false, false];      // per deck: Mixxx has the beat
+
+T1Panel.askMixxx = function (n) {
+    if (!T1Panel.hasWax) {
+        return;
+    }
+    var deck = "[Channel" + n + "]";
+    var bpm = engine.getValue("[Wax]", "enabled") > 0 && engine.getValue(deck, "passthrough") > 0
+        ? engine.getValue(deck, "wax_bpm") : 0;
+    var had = T1Panel.exact[n];
+    T1Panel.exact[n] = bpm > 0;
+    if (!T1Panel.exact[n] && !had) {
+        return;
+    }
+    var record = T1Panel.wax[n];
+    bpm = Math.round(bpm * 50) / 50;
+    if (!had || record.bpm !== bpm) {
+        engine.setValue("[TerminalWide]", "vinyl_bpm_" + n, bpm);
+    }
+    record.bpm = bpm;                       // 0 until djm-panel speaks again, if this was the end
+    record.gone = false;
+    record.heard = Date.now();
+};
+
 T1Panel.send = function (cc, value) {
     midi.sendShortMsg(T1Panel.STATUS, cc, value);
 };
@@ -95,6 +123,9 @@ T1Panel.heardBpm = function (_channel, low, high, status) {
     var fiftieths = (high << 7) | low;
     var bpm = fiftieths > 1 ? fiftieths / 50 : 0;
     T1Panel.lastBpm = Date.now();
+    if (T1Panel.exact[n]) {
+        return;
+    }
     T1Panel.wax[n].bpm = bpm;
     T1Panel.wax[n].gone = fiftieths === 1;
     if (T1Panel.connected) {
@@ -108,13 +139,23 @@ T1Panel.heardKey = function (_channel, control, value) {
     }
 };
 
-// The lamp beside it: a blink for each beat.
 T1Panel.heardBeat = function (_channel, control, value) {
     var n = control - T1Panel.CC_BEAT;
-    if (!T1Panel.connected) {
+    if (!T1Panel.connected || T1Panel.exact[n]) {
         return;
     }
     T1Panel.waxBeat(n, value);
+    T1Panel.lamp(n, value);
+};
+
+T1Panel.countedBeat = function (value, group) {
+    if (value > 0) {
+        T1Panel.lamp(group === "[Channel2]" ? 2 : 1, 1);
+    }
+};
+
+// The lamp beside it: a blink for each beat.
+T1Panel.lamp = function (n, value) {
     if (T1Panel.lampTimer[n]) {
         engine.stopTimer(T1Panel.lampTimer[n]);
     }
@@ -130,6 +171,10 @@ T1Panel.waxTapped = function (_value, _group, control) {
     var n = control === "wax_tap_2" ? 2 : 1;
     engine.setValue("[TerminalWide]", "vinyl_bpm_" + n, 0);
     engine.setValue("[TerminalWide]", "wax_key_" + n, 0);
+    if (T1Panel.hasWax) {
+        engine.setValue("[Channel" + n + "]", "wax_beats_reset", 1);
+        engine.setValue("[Channel" + n + "]", "wax_beats_reset", 0);
+    }
     T1Panel.send(T1Panel.CC_RESET, n);
 };
 
@@ -152,11 +197,13 @@ T1Panel.showBpm = function () {
 
 T1Panel.checkLink = function () {
     if (Date.now() - T1Panel.lastBpm > T1Panel.SILENCE_MS) {
-        engine.setValue("[TerminalWide]", "vinyl_bpm_1", 0);
-        engine.setValue("[TerminalWide]", "vinyl_bpm_2", 0);
-        engine.setValue("[TerminalWide]", "wax_key_1", 0);
-        engine.setValue("[TerminalWide]", "wax_key_2", 0);
-        T1Panel.wax[1].bpm = T1Panel.wax[2].bpm = 0;
+        for (var n = 1; n <= 2; n++) {
+            engine.setValue("[TerminalWide]", "wax_key_" + n, 0);
+            if (!T1Panel.exact[n]) {
+                engine.setValue("[TerminalWide]", "vinyl_bpm_" + n, 0);
+                T1Panel.wax[n].bpm = 0;
+            }
+        }
     }
     if (Date.now() - T1Panel.lastHeard > T1Panel.SILENCE_MS) {
         engine.setValue("[TerminalWide]", "wled_state", T1Panel.NO_LINK);
@@ -211,11 +258,12 @@ T1Panel.SYNC_ARMED_MS = 30000;
 T1Panel.SYNC_ONCE_MS = 450;
 
 // From the moment a beat's message arrives to the moment the clock's beat has to
-// fall for the two to be heard together, in ms. Worked out, not measured, for
-// Mixxx's 256-frame buffer and the driver's 4 x 1 ms (README.md has the sum): the
-// last few ms have to be found by ear, and are [TerminalWide],wax_sync_ms.
-T1Panel.SYNC_THRU_MS = 47;  // the record goes through Mixxx as well
-T1Panel.SYNC_PHONO_MS = 30; // the record goes straight through the mixer
+// fall for the two to be heard together, in ms. Worked out for Mixxx's 256-frame
+// buffer and the driver's 4 x 1 ms (README.md has the sum): the last few ms have to
+// be found by ear, and are [TerminalWide],wax_sync_ms.
+T1Panel.SYNC_THRU_MS = 27;  // the record goes through Mixxx as well
+T1Panel.SYNC_PHONO_MS = 10; // the record goes straight through the mixer
+T1Panel.SYNC_LINE_MS = 5;   // djmt1-bpm's beat is this long after Mixxx's line for it
 T1Panel.SYNC_STEP_MS = 3;
 T1Panel.SYNC_TRIM_MAX = 60;
 
@@ -268,6 +316,7 @@ T1Panel.syncPlay = function (_value, group) {
         s.moved = s.nudge = s.settled = 0;
         s.guess = false;
         s.whole = s.held = false;   // the DJ has just said where the beat is
+        s.part = 0;
     }
 };
 
@@ -323,9 +372,13 @@ T1Panel.syncBegin = function (n) {
         moved: 0,           //   what has been made up since
         guess: false,       // that is worked out from the fader, not heard
         settled: 0,         // no beat is to be believed until then
-        whole: false,       // look for the beat itself, not the nearest quarter
+        whole: false,       // look for the beat itself, not the nearest quarter,
+        part: 0,            //   or for the place this far after it, ms
+        raw: 0,             // how far behind the beat the clock was, whole beats and all, ms
         held: false,        // it has been on the beat
         nudge: 0,           // running fast or slow by this much
+        exact: false,       // it is Mixxx itself that says where the record is
+        looped: false,      // and what is heard of it is a loop
         at: Date.now()
     };
     T1Panel.clockShare(s);
@@ -375,8 +428,12 @@ T1Panel.syncTempo = function (s, record) {
             s.off = [s.moved + T1Panel.syncBehind(s) + change * T1Panel.SYNC_FADER_MS
                 + 500 * change * Math.abs(change) / T1Panel.SYNC_GLIDE];
             s.guess = true;
-            s.whole = s.whole || Math.abs(change) > T1Panel.SYNC_FAR;
-            s.settled = Date.now() + T1Panel.SYNC_SETTLE_MS;
+            if (s.exact) {
+                T1Panel.keepPlace(s);       // Mixxx knows where that leaves the beat
+            } else {
+                s.whole = s.whole || Math.abs(change) > T1Panel.SYNC_FAR;
+                s.settled = Date.now() + T1Panel.SYNC_SETTLE_MS;
+            }
         }
         s.target = record;
         s.steady = true;
@@ -405,12 +462,46 @@ T1Panel.waxBeat = function (n, value) {
             now < s.settled || !T1Panel.playing(s.n) || Math.abs(s.tempo / s.target - 1) > 0.003) {
         return;
     }
-    var beat = 60000 / engine.getValue(T1Panel.CLOCK, "bpm");
-    var due = (engine.getValue("[Channel" + n + "]", "passthrough") > 0
-        ? T1Panel.SYNC_THRU_MS : T1Panel.SYNC_PHONO_MS)
-        + engine.getValue("[TerminalWide]", "wax_sync_ms");
+    T1Panel.compare(s, 60000 / engine.getValue(T1Panel.CLOCK, "bpm"),
+        -(engine.getValue("[Channel" + n + "]", "passthrough") > 0
+            ? T1Panel.SYNC_THRU_MS : T1Panel.SYNC_PHONO_MS));
+};
+
+// The same, read off Mixxx, ten times a second: both places are as of the end of the
+// audio buffer it has just made.
+T1Panel.readBeat = function (s) {
+    var deck = "[Channel" + (3 - s.n) + "]";
+    var looped = engine.getValue(deck, "wax_loop_state");
+    looped = looped === 2 || looped === 3;
+    if (s.looped && !looped) {
+        T1Panel.keepPlace(s);   // back to the record, which may be elsewhere by now
+        s.off = [];
+    }
+    s.looped = looped;
+    if (!s.doubt && T1Panel.playing(s.n) && Math.abs(s.tempo / s.target - 1) <= 0.003) {
+        var beat = 60000 / engine.getValue(T1Panel.CLOCK, "bpm");
+        T1Panel.compare(s, beat, T1Panel.SYNC_LINE_MS +
+            engine.getValue(deck, "wax_beat_distance") * s.share * beat);
+    }
+};
+
+// The record is about to be somewhere else, and Mixxx can say where. Be to its beat then
+// what the track is to it now, by whole beats and not by the nearest quarter.
+T1Panel.keepPlace = function (s) {
+    if (!s.whole) {
+        var quarter = 15000 / engine.getValue(T1Panel.CLOCK, "bpm") * s.share;
+        s.part = Math.round(s.raw / quarter) * quarter;
+        s.whole = true;
+    }
+    s.held = false;
+};
+
+// RECORD: how long ago the record's beat was, ms. BEAT: the clock's, ms.
+T1Panel.compare = function (s, beat, record) {
+    s.raw = record - engine.getValue("[TerminalWide]", "wax_sync_ms")
+        - engine.getValue(T1Panel.CLOCK, "beat_distance") * beat;
     var apart = s.whole ? beat * Math.min(1, s.share) : beat * s.share / 4;
-    var behind = -due - engine.getValue(T1Panel.CLOCK, "beat_distance") * beat + s.moved;
+    var behind = s.raw - (s.whole ? s.part : 0) + s.moved;
     var near = s.off.length ? s.off[s.off.length - 1] : s.moved;
     behind += Math.round((near - behind) / apart) * apart;
     if (s.guess) {
@@ -427,6 +518,8 @@ T1Panel.syncTick = function () {
     var now = Date.now();
     var s = T1Panel.sync;
     var n;
+    T1Panel.askMixxx(1);
+    T1Panel.askMixxx(2);
     if (!(engine.getValue("[TerminalWide]", "wax_sync_on") > 0)) {
         T1Panel.syncEnd();                  // the track plays on at its tempo
         T1Panel.armed = [0, 0, 0];
@@ -480,6 +573,15 @@ T1Panel.syncTick = function () {
         return;
     }
     T1Panel.clockShare(s);
+    if (s.exact !== T1Panel.exact[3 - s.n]) {
+        s.exact = T1Panel.exact[3 - s.n];
+        s.off = [];
+        s.guess = false;
+        s.settled = 0;
+    }
+    if (s.exact) {
+        T1Panel.readBeat(s);
+    }
     var step = s.target * T1Panel.SYNC_GLIDE * dt / 1000;
     s.tempo += Math.max(-step, Math.min(step, s.target - s.tempo));
 
@@ -501,6 +603,7 @@ T1Panel.syncTick = function () {
         if (close && s.off.length === T1Panel.SYNC_BEATS) {
             s.held = true;
             s.whole = false;
+            s.part = 0;
         }
     }
     var bpm = s.tempo * s.share * (1 + s.nudge);
@@ -516,6 +619,8 @@ T1Panel.connect = function () {
         return false;
     }
     T1Panel.connected = true;
+    // The skin makes the controls it names itself, as 0, in a Mixxx without them.
+    T1Panel.hasWax = engine.getValue("[Wax]", "present") > 0;
     engine.makeConnection("[TerminalWide]", "radio_tap", T1Panel.pressed);
     engine.makeConnection("[TerminalWide]", "effect_tap", T1Panel.effectPressed);
     engine.makeConnection("[TerminalWide]", "key_tap", T1Panel.keyPressed);
@@ -524,6 +629,9 @@ T1Panel.connect = function () {
         engine.makeConnection("[Channel" + n + "]", "passthrough", T1Panel.showBpm);
         engine.makeConnection("[Channel" + n + "]", "track_loaded", T1Panel.showBpm);
         engine.makeConnection("[Channel" + n + "]", "beat_active", T1Panel.trackBeat);
+        if (T1Panel.hasWax) {
+            engine.makeConnection("[Channel" + n + "]", "wax_count", T1Panel.countedBeat);
+        }
         engine.makeConnection("[TerminalWide]", "wax_tap_" + n, T1Panel.waxTapped);
         engine.makeConnection("[Channel" + n + "]", "sync_enabled", T1Panel.syncPressed);
         engine.makeConnection("[Channel" + n + "]", "play", T1Panel.syncPlay);

@@ -175,8 +175,54 @@ console.log(JSON.stringify(out));
 """
 
 
+# The same in a Mixxx that has the beat of the record on thru itself.
+MOCK_WAX = r"""
+const fs = require("fs"), vm = require("vm");
+let now = 1e6, timers = [], conns = [], sent = [];
+const v = { "[Wax],present": 1, "[Wax],enabled": 1, "[Channel1],passthrough": 0, "[Channel2],passthrough": 1, "[Channel2],wax_bpm": 0 };
+const set = (g, k, x) => { v[g + "," + k] = x; conns.filter((c) => c[0] === g && c[1] === k).forEach((c) => c[2](x, g, k)); };
+const ctx = {
+  Date: { now: () => now },
+  midi: { sendShortMsg: (a, b, c) => sent.push([a, b, c]) },
+  engine: {
+    makeConnection: (g, k, f) => { conns.push([g, k, f]); return {}; },
+    beginTimer: (ms, f, once) => timers.push({ ms, f, once, next: now + ms }),
+    stopTimer: (id) => { timers[id - 1].f = null; },
+    getValue: (g, k) => v[g + "," + k] || 0, setValue: set,
+  },
+};
+vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8") + "\nthis.T = T1Panel;", ctx);
+const run = (ms) => { for (const end = now + ms; now < end;) { now += 50;
+  for (const t of timers) if (t.f && now >= t.next) { const f = t.f; t.next = now + t.ms; if (t.once) t.f = null; f(); } } };
+const S = "[TerminalWide]", bpm = () => v[S + ",vinyl_bpm_2"], out = {};
+const panelSays = (x) => { const f = Math.round(x * 50); ctx.T.heardBpm(1, f & 0x7F, f >> 7, 0xE1, S); };
+ctx.T.init(); run(1500);
+panelSays(102.4); run(200); out.beforeMixxxKnows = bpm();
+set("[Channel2]", "wax_bpm", 128.0041); run(200); out.mixxxKnows = bpm();
+panelSays(102.4); run(200); out.panelSaysOtherwise = bpm();
+ctx.T.heardBeat(15, 0x22, 1); out.lampByPanel = v[S + ",wax_lamp_2"] || 0;
+set("[Channel2]", "wax_count", 3); out.lampByMixxx = v[S + ",wax_lamp_2"]; run(200); out.lampOff = v[S + ",wax_lamp_2"];
+run(20000); out.panelGone = bpm();
+const reset = []; conns.push(["[Channel2]", "wax_beats_reset", (x) => reset.push(x)]);
+set(S, "wax_tap_2", 1); out.tap = [reset, bpm()];
+set("[Wax]", "enabled", 0); run(200); panelSays(102.4); run(200); out.switchedOff = bpm();
+console.log(JSON.stringify(out));
+"""
+
+
 @unittest.skipUnless(shutil.which("node"), "Node is not installed")
 class Mapping(unittest.TestCase):
+    def test_where_mixxx_has_the_beat_that_counts(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
+            f.write(MOCK_WAX)
+        self.addCleanup(os.unlink, f.name)
+        got = json.loads(subprocess.run(["node", f.name, os.path.join(HERE, "T1-Panel-scripts.js")],
+                                        capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(got, {
+            "beforeMixxxKnows": 102.4, "mixxxKnows": 128, "panelSaysOtherwise": 128,
+            "lampByPanel": 0, "lampByMixxx": 1, "lampOff": 0, "panelGone": 128,
+            "tap": [[1, 0], 0], "switchedOff": 102.4})
+
     def test_against_a_mock_engine(self):
         with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
             f.write(MOCK)

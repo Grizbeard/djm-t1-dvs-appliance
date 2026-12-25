@@ -8,8 +8,8 @@
 //   node sync_model.js T1-Panel-scripts.js --json     the same for the tests
 //   ... --detector PATH/djmt1-bpm                     the messages come from the real
 //                                                     detector, on synthetic drums
-// What it cannot say: how long the sound card and the mixer really take (OUT_MS,
-// IN_MS and GRID_MS are worked out in README.md), or what a listener hears.
+// What it cannot say: how long the sound card and the mixer really take (OUT_MS and
+// IN_MS are worked out in README.md), or what a listener hears.
 //
 // SPDX-License-Identifier: MIT
 "use strict";
@@ -18,7 +18,8 @@ const fs = require("fs"), vm = require("vm"), cp = require("child_process");
 const BUF_MS = 256 / 48;        // one audio callback
 const OUT_MS = 10.3;            // from a callback to the first sample it made being heard
 const IN_MS = 2.5;              // from the needle to the computer
-const GRID_MS = 15.6;           // a hit starts this long before Mixxx's grid line for it
+const GRID_MS = 0.3;            // a hit starts this long before Mixxx's grid line for it
+const TOLD_MS = 4.3;            // and this long before djmt1-bpm's beat: both the median of 127 tracks
 const LEAD_MS = 40;             // djm-panel.py: --beat-lead
 const NONE = 0, FOLLOWER = 1, SOFT = 2, EXPLICIT = 3;
 
@@ -28,8 +29,9 @@ const gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(2 * Math.
 const wrap = (x, m) => x - Math.round(x / m) * m;
 
 class Mixxx {
-    constructor(script) {
+    constructor(script, wax) {
         this.now = 1e6;                 // ms, what Date.now() says
+        this.wax = wax || null;         // a Mixxx that counts and loops records, and its record
         this.v = {}; this.conns = []; this.timers = []; this.nextId = 1; this.queue = [];
         this.writes = [];               // what the script wrote outside [TerminalWide]
         this.leader = null; this.trace = [];
@@ -39,11 +41,17 @@ class Mixxx {
             target: 0, unmult: 0, inst: 0, last: 1, reset: false, bd: 0, req: null, speed: 0, seeks: 0 }));
         for (const k of ["wled_tap", "wled_state", "wax_sync_ms"]) this.v["[TerminalWide]," + k] = 0;
         this.v["[TerminalWide],wax_sync_on"] = 1;
+        this.v["[Wax],present"] = this.v["[Wax],enabled"] = wax ? 1 : 0;
         const self = this;
         const ctx = { console, Date: { now: () => Math.floor(self.now) },
             midi: { sendShortMsg() {} },
             engine: {
-                getValue: (g, k) => self.get(g, k),
+                getValue: (g, k) => {
+                    // Mixxx writes a line in its log for every question about a control it has
+                    // not got; [Wax],present the skin makes, as 0.
+                    if (!self.wax && ((g === "[Wax]" && k !== "present") || (g !== "[TerminalWide]" && k.startsWith("wax_")))) throw new Error("no such control: " + g + "," + k);
+                    return self.get(g, k);
+                },
                 setValue: (g, k, x) => { if (g !== "[TerminalWide]") self.writes.push([self.now, g, k, x]); self.set(g, k, x); },
                 makeConnection: (g, k, f) => { self.conns.push({ k: g + "," + k, f }); return {}; },
                 beginTimer: (ms, f, once) => { const id = self.nextId++; self.timers.push({ id, ms, f, once, next: self.now + ms }); return id; },
@@ -206,8 +214,42 @@ class Mixxx {
         for (const d of this.synced()) if (d !== src) this.bpmTo(d, bpm);
     }
     clockDist(b) { this.clock.pos = b; this.put(this.clock.g, "beat_distance", b); for (const d of this.synced()) this.distTo(d, b); }
+    // -- what engine/wax shows of the record on deck 2: the beat of what is heard, at the
+    // end of the buffer. It notices the fader as late as djmt1-bpm does, being the same.
+    waxStep() {
+        const w = this.wax, t = this.now - w.t0 - IN_MS, s = t / 1000, g = "[Channel2]";
+        const gone = w.silent && w.silent(s) === "gone", near = () => w.beats.reduce((a, x) => (Math.abs(x - t) < Math.abs(a - t) ? x : a)) + TOLD_MS;
+        if (Math.floor(s) > w.sec) {
+            w.sec = Math.floor(s);
+            const P = 60000 / (w.tempo(Math.max(0, w.sec - 4)) + 0.02 * gauss()), late = Math.abs(w.tempo(s) / w.tempo(Math.max(0, s - 4.5)) - 1) > 0.002;
+            if (gone || w.sec < 10) w.P = 0;
+            else if (!w.P) { w.P = w.fader = P; w.at = near() + 6 * gauss(); }
+            else {
+                w.at += Math.round((t - w.at) / w.P) * w.P; w.P = P;
+                if (Math.abs(w.fader / P - 1) > 0.003) { w.at -= 4300 * (1 - P / w.fader); w.fader = P; w.settled = s + 3.5; }
+                if (!late && !(s < w.settled)) w.at += 0.5 * wrap(near() + 1.5 * gauss() - w.at, P);
+            }
+        }
+        const l = w.loop; let state = 0, at = w.at, P = w.P;
+        if (l && s >= l.at && !l.done) {
+            if (!l.P) { l.P = w.P; l.from = w.at + Math.round((t - w.at) / w.P) * w.P; l.closes = l.from + l.beats * l.P; }
+            state = t < l.closes ? 1 : 2;
+            if (s >= l.until) {
+                if (!l.back) {
+                    l.back = l.from + Math.ceil((t - l.from) / l.P / 4 + 0.125) * 4 * l.P;
+                    if (w.P) l.back = w.at + Math.round((l.back - w.at) / w.P) * w.P;
+                }
+                state = 3;
+            }
+            if (l.back && t >= l.back) { l.done = true; state = 0; } else if (state > 1) { at = l.from; P = l.P; }
+        }
+        const i = P ? (t - at) / P : 0;
+        this.put(g, "wax_loop_state", state); this.put(g, "wax_bpm", P ? 60000 / P : 0);
+        this.put(g, "wax_beat_distance", i - Math.floor(i)); this.put(g, "wax_count", P ? ((Math.floor(i) % 4) + 4) % 4 + 1 : 0);
+    }
     // -- one audio callback
     callback() {
+        if (this.wax) this.waxStep();
         for (const d of this.synced()) d.inst = this.bpm(this.clock) * d.adj;
         for (const d of this.decks) {
             if (d.req) { const r = d.req; d.req = null; if (r !== "off") this.request(d, FOLLOWER); if (r !== "on") this.request(d, NONE); }
@@ -294,7 +336,7 @@ function toldModel(seconds, beats, tempo, silent, wrong) {
         if (s === "music") { quiet = 0; since++; } else quiet++;
         if ((s === "gone" && quiet >= 3) || (s === "beatless" && quiet > 30) || s === "reset") { locked = false; since = 0; next = null; }
         // the beats of this second, as it was counting before the second was over
-        if (locked && next !== null) for (; next < from + 1000; next += 60000 / bpm) if (next >= from) out.push([next - LEAD_MS + 5 + 5 * rnd(), "beat", next]);
+        if (locked && next !== null) for (; next < from + 1000; next += 60000 / bpm) if (next >= from) out.push([next + TOLD_MS - LEAD_MS + 5 + 5 * rnd(), "beat", next]);
         if (!locked && s === "music") for (const b of beats) if (b >= from && b < from + 1000) out.push([b + 20, "hit", b]);
         if (since >= 8) locked = true;
         if (locked && s === "music") {
@@ -410,8 +452,8 @@ const f1 = (x) => (x === null || x === undefined ? "-" : (x >= 0 ? "+" : "") + x
 // seconds, silent, wrong, thru, quantize, hidden (bpm of a track left on deck 2),
 // syncAt, playAt, off (how badly play is pressed, ms), reset.
 function mix(script, exe, o) {
-    const m = new Mixxx(script);
     const beats = pressing(o.seconds, o.tempo, o.silent);
+    const m = new Mixxx(script, o.wax && { beats, tempo: o.tempo, silent: o.silent, loop: o.loop, sec: -1, P: 0, at: 0, t0: 1e6 });
     if (o.hidden) m.load(2, o.hidden);
     if (o.thru !== false) m.put("[Channel2]", "passthrough", 1);
     m.load(1, o.track);
@@ -435,7 +477,14 @@ function mix(script, exe, o) {
     for (const x of o.also || []) ev.push([x[0] * 1000, () => x[1](m)]);
     m.run(o.seconds * 1000, ev.sort((a, b) => a[0] - b[0]));
     const share = o.share || 1;
-    return { m, t0, beats, press: press / 1000, e: apart(m, 1, beats, t0, share, thru), told };
+    let heard = beats;
+    if (o.loop) {           // the hits of the loop in place of the record's while it lasted
+        const l = o.loop, back = l.back || 1e9;
+        heard = beats.filter((b) => b < l.closes - 50 || b > back - 50);
+        for (let b = l.closes; b < Math.min(back - 50, o.seconds * 1000); b += l.P) heard.push(b - TOLD_MS);
+        heard.sort((a, b) => a - b);
+    }
+    return { m, t0, beats, press: press / 1000, e: apart(m, 1, heard, t0, share, thru), told };
 }
 
 const steady = (bpm) => () => bpm;
@@ -567,6 +616,36 @@ function scenarios(script, exe) {
         const g = rates(r.m, 1, 31, 38, r.t0), later = r.m.writes.filter((w) => w[0] - r.t0 > 30600).length;
         row("... switched off while following", `track keeps ${g.lo.toFixed(2)}-${g.hi.toFixed(2)}; writes afterwards: ${later}`);
         check("switched off while following", later === 0 && r.m.clock.mode !== EXPLICIT && Math.abs(g.lo - 120) < 1.2);
+    }
+    // 14. A Mixxx that has the beat itself, and can loop the record.
+    {
+        const o = { wax: true, tempo: steady(124), track: 121, seconds: 100, syncAt: 14, playAt: 24 };
+        const r = many(12, () => mix(script, null, Object.assign({}, o, { off: 40 * (2 * rnd() - 1) })));
+        const lock = r.map((x) => settled(x.e, x.press, 10)), s = r.map((x) => stats(x.e, x.press + 15, 98));
+        row("beat from Mixxx itself, up to 40 ms off", `within 10 ms after ${f1(mid(lock))} s (worst ${f1(worst(lock))}); then mean ${f1(mid(s.map((x) => x.mean)))}, 95 % within ${Math.max(...s.map((x) => x.p95)).toFixed(1)} ms`);
+        check("wax: locks", worst(lock) < 10); check("wax: holds", Math.max(...s.map((x) => x.p95)) < 6);
+        check("wax: its tempo is shown", r.every((x) => Math.abs(x.m.get("[TerminalWide]", "vinyl_bpm_2") - 124) < 0.2));
+
+        for (const [how, pts, limit] of [["-4 % in 1 s", [[0, 1], [50, 1], [51, 0.96]], 20], ["+8 % in 1 s", [[0, 1], [50, 1], [51, 1.08]], 25], ["ridden +3 % over 20 s", [[0, 1], [50, 1], [70, 1.03]], 32]]) {
+            const f = many(6, () => mix(script, null, Object.assign({}, o, { tempo: fader(pts)(120), off: 10 }))), back = f.map((x) => settled(x.e, 51, 10));
+            const slip = f.map((x) => { const tr = x.m.trace.filter((y) => y[1] === 1), on = (t) => { const i = x.beats.findIndex((b) => b + 17.8 > t); return i - 1 + (t - 17.8 - x.beats[i - 1]) / (x.beats[i] - x.beats[i - 1]); };
+                const a = tr.find((y) => y[0] - x.t0 > 49000), b = tr.find((y) => y[0] - x.t0 > 97000); return Math.round(b[2] - a[2] - on(b[0] - x.t0) + on(a[0] - x.t0)) + 0; });
+            row("... pitch fader " + how, `back within 10 ms after ${f1(mid(back))} s (worst ${f1(worst(back))}); beats slipped: ${[...new Set(slip)].join(", ")}`);
+            check("wax: fader " + how, worst(back) < limit && slip.every((x) => x === 0));
+        }
+    }
+    for (const [name, factor, off] of [["", 1, 10], [", the fader moved 3 % under it", 1.03, 10], [", the track's own grid half a beat over", 1, 242]]) {
+        const r = many(6, (i) => mix(script, null, { wax: true, tempo: fader([[0, 1], [50, 1], [51, factor]])(124), track: 125, seconds: 110, syncAt: 14, playAt: 20, off, loop: { at: 40.1 + i / 3, beats: 4, until: 62 + i / 3 } }));
+        const rel = off > 100 ? off - 242 + 242 * 1 : 0, during = r.map((x) => stats(x.e.map((y) => [y[0], Math.abs(Math.abs(y[1]) - rel)]), 45, 61)), after = r.map((x) => settled(x.e.map((y) => [y[0], Math.abs(y[1]) - rel]), x.m.wax.loop.back / 1000, 12));
+        const g = r.map((x) => rates(x.m, 1, 45, 61, x.t0));
+        row("SYNC to a loop" + name, `during it 95 % within ${Math.max(...during.map((x) => x.p95)).toFixed(1)} ms, tempo ${Math.min(...g.map((x) => x.lo)).toFixed(2)}-${Math.max(...g.map((x) => x.hi)).toFixed(2)}; let go, with the record again after ${f1(mid(after))} s (worst ${f1(worst(after))})`);
+        check("loop" + name, Math.max(...during.map((x) => x.p95)) < 8 && worst(after) < 20 && Math.max(...g.map((x) => x.hi)) < 124.6 && Math.min(...g.map((x) => x.lo)) > 123.4);
+    }
+    {
+        const r = many(4, () => mix(script, null, { wax: true, tempo: steady(124), silent: (t) => (t >= 50 ? "gone" : "music"), track: 125, seconds: 90, syncAt: 14, playAt: 20, off: 10, loop: { at: 40.1, beats: 4, until: 70 } }));
+        const s = r.map((x) => stats(x.e, 45, 69)), led = r.map((x) => x.m.writes.filter((w) => w[1] === "[InternalClock]" && w[2] === "sync_leader" && w[0] - x.t0 > 20000).map((w) => (w[0] - x.t0) / 1000));
+        row("needle up under a loop", `the track stays with the loop (95 % within ${Math.max(...s.map((x) => x.p95)).toFixed(1)} ms) and is let go ${f1(mid(led.map((x) => (x[0] || 0) - 70)))} s after the loop ends`);
+        check("needle up under a loop", Math.max(...s.map((x) => x.p95)) < 8 && led.every((x) => x.length && x[0] > 70) && r.every((x) => x.m.clock.mode !== EXPLICIT));
     }
     // Nothing saved in a track is ever written, anywhere above.
     return { rows, fails };
