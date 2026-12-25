@@ -37,7 +37,8 @@
 # SPDX-License-Identifier: MIT
 set -uo pipefail
 
-MIXXX=/opt/mixxx/bin/mixxx
+# The one the panel runs (the first line of what `mixxx-kiosk use` says).
+MIXXX=$("$HOME/.local/bin/mixxx-kiosk" use | head -n 1)
 APP_ID=org.mixxx.Mixxx
 CONFIG_SIZE=${CONFIG_SIZE:-1920x1080}
 VNC_PORT=${VNC_PORT:-5900}

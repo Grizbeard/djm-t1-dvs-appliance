@@ -67,6 +67,7 @@ loading screen between one frame and the next.
 |---|---|
 | Mixxx quits (exit status 0) | powers the Pi off. A skin button bound to Mixxx's exit command is a touchscreen power switch. |
 | Mixxx crashes, or is killed | restarts it. Three crashes in 2 minutes bring up the desktop instead. |
+| The Mixxx with the live loop crashes twice | starts the box's own, now and from then on. |
 | The system is shutting down, or the session ends | nothing. A reboot over SSH stays a reboot. |
 | The mixer is plugged in late, or replugged | restarts Mixxx cleanly, about 15-20 s later, with sound and controls working. |
 
@@ -82,7 +83,23 @@ it without saving. A modal dialog blocks a close request, so after a grace
 period (30 s, or 5 s if Mixxx started without the mixer and is sitting in its
 "No Output Devices" dialog) it falls back to SIGTERM.
 
-Logs: `journalctl -b -t mixxx-kiosk`.
+Logs: `journalctl -b -t mixxx-kiosk`. Its test needs no Pi: `python3 test_kiosk.py`.
+
+### Two Mixxxes
+
+The one with [the live loop](../../docs/live-loop.md) is a package of its own, `mixxx-appliance-live`
+in `/opt/mixxx-live`, and leaves the box's own in `/opt/mixxx` as it is. Both use the same settings,
+library, skin and mappings, which know the difference.
+
+```sh
+mixxx-kiosk use          # which one, and since when or why
+mixxx-kiosk use live     # the one with the live loop; restarts Mixxx
+mixxx-kiosk use stock    # the box's own; restarts Mixxx
+```
+
+The choice is in `~/.config/mixxx-kiosk.use` and holds until it is changed, or until the one with the
+live loop has crashed twice in a session. Without that file it is the box's own. From the Mac:
+`pc/deploy-extras.sh live-loop` installs it and chooses it, `pc/deploy-extras.sh stock` goes back.
 
 ## Maintenance
 

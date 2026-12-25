@@ -6,6 +6,9 @@
 #   pc/deploy-extras.sh driver               the audio driver, through DKMS; then reboot
 #   pc/deploy-extras.sh tempo|radio|lights|panel ...
 #   WLED=name.local pc/deploy-extras.sh lights    which strip (default: search for it)
+#   pc/deploy-extras.sh live-loop            the Mixxx with the live loop (docs/live-loop.md),
+#                                            beside the box's own, and all that goes with it
+#   pc/deploy-extras.sh stock                back to the box's own Mixxx
 #
 # The skin and the mixer's mapping are pc/deploy.sh. The panel link's mapping is read when
 # Mixxx starts: run pc/deploy.sh --skin-only afterwards, which restarts it.
@@ -15,6 +18,7 @@
 set -euo pipefail
 PI=${PI:-djm-t1}
 cd "$(dirname "$0")/.."
+if [ "${1:-}" = stock ]; then ssh "$PI" '~/.local/bin/mixxx-kiosk use stock'; exit; fi
 T1=external/djm-t1-linux
 [ -f $T1/bpm/djmt1_bpm.c ] || { echo "$T1 is empty: git submodule update --init" >&2; exit 1; }
 put() { ssh "$PI" "rm -rf /tmp/extras/$1 && mkdir -p /tmp/extras" && scp -q -r "$2" "$PI:/tmp/extras/$1"; }
@@ -33,6 +37,21 @@ for part in "$@"; do
     radio)  put radio pi/radio; ssh "$PI" 'bash /tmp/extras/radio/install.sh' ;;
     lights) put wled-ddp pi/wled-ddp; ssh "$PI" "bash /tmp/extras/wled-ddp/install.sh ${WLED:-}" ;;
     panel)  put panel-link pi/panel-link; ssh "$PI" 'bash /tmp/extras/panel-link/install.sh' ;;
-    *)      sed -n '5,8p' "$0" | sed 's/^# //' >&2; exit 2 ;;
+    live-loop)  # made by pc/build/mac-mixxx.sh deb
+        debs=${DEBS:-$(cd "$(git rev-parse --path-format=absolute --git-common-dir)/../.." && pwd)/appliance-debs}
+        deb=$(ls "$debs"/mixxx-appliance-live_*_arm64.deb 2>/dev/null | sort -V | tail -1)
+        [ -n "$deb" ] || { echo "no mixxx-appliance-live_*_arm64.deb in $debs" >&2; exit 1; }
+        [ -f $T1/bpm/djmt1_bpm.h ] || { echo "$T1 is too old: git submodule update" >&2; exit 1; }
+        echo "   $(basename "$deb")"
+        scp -q "$deb" "$PI:/tmp/"
+        ssh "$PI" "sudo -n apt-get update -qq && sudo -n apt-get install -y /tmp/$(basename "$deb") | tail -1"
+        put kiosk pi/kiosk
+        ssh "$PI" 'cd /tmp/extras/kiosk && for f in mixxx-kiosk mixxx-config-mode; do
+                       if [ -e ~/.local/bin/$f ]; then install -m755 $f ~/.local/bin/; fi; done'
+        PI=$PI bash pc/deploy.sh                # the skin and the mapping, which know both
+        PI=$PI bash pc/deploy-extras.sh tempo panel
+        ssh "$PI" '~/.local/bin/mixxx-kiosk use live >/dev/null && ~/.local/bin/mixxx-kiosk use'
+        echo "   It starts when the Pi does: ssh $PI sudo reboot, or switch the box off and on." ;;
+    *)      sed -n '5,12p' "$0" | sed 's/^# //' >&2; exit 2 ;;
     esac
 done

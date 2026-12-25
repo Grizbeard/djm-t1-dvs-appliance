@@ -4,6 +4,9 @@
 #
 #   mixxx-kiosk            run Mixxx and supervise it (the session does this)
 #   mixxx-kiosk restart    close Mixxx cleanly and start it again (maintenance)
+#   mixxx-kiosk use        which Mixxx it runs, where a second one is installed
+#   mixxx-kiosk use live   from now on the one with the live loop (/opt/mixxx-live)
+#   mixxx-kiosk use stock  the box's own again
 #
 # What happens when Mixxx exits:
 #
@@ -14,6 +17,8 @@
 #                 again. Three crashes inside two minutes bring up the desktop
 #                 instead (a text login on the lean card, which has no
 #                 desktop), so a broken build never leaves just a black screen.
+#                 The Mixxx with the live loop gets two crashes a session; then
+#                 it is the box's own again, as if by `use stock`.
 #
 # Mixxx opens its sound card and MIDI ports once, at startup, and never retries.
 # So it waits for the DJM-T1 card and the djm_midi bridge port before the first
@@ -34,11 +39,14 @@
 # wrote to the status file.
 
 # The packaged build on the lean card, the one built in place on the desktop card.
-MIXXX=/opt/mixxx/bin/mixxx
-[ -x "$MIXXX" ] || MIXXX="$HOME/mixxx/build/mixxx"
+STOCK=${STOCK:-/opt/mixxx/bin/mixxx}
+[ -x "$STOCK" ] || STOCK="$HOME/mixxx/build/mixxx"
+# Another one beside it, with the same settings, and which of the two is wanted.
+LIVE=${LIVE:-/opt/mixxx-live/bin/mixxx}
+CHOICE="$HOME/.config/mixxx-kiosk.use"
 APP_ID="org.mixxx.Mixxx"
 TAG=mixxx-kiosk
-READY_TIMEOUT=30
+READY_TIMEOUT=${READY_TIMEOUT:-30}
 RESTART_FLAG="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/mixxx-kiosk.restart"
 SPLASH="$HOME/.local/bin/kiosk-splash"
 SPLASH_STATUS="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/kiosk-splash.status"
@@ -47,6 +55,13 @@ SOUND="$HOME/.mixxx/soundconfig.xml"
 SOUND_KEEP="$HOME/.mixxx/soundconfig.kiosk.xml"
 
 log() { logger -t "$TAG" -- "$*"; }
+
+pick_mixxx() {
+    MIXXX=$STOCK
+    if [ "$(head -n 1 "$CHOICE" 2>/dev/null)" = live ] && [ -x "$LIVE" ]; then MIXXX=$LIVE; fi
+}
+# The choice, and a line to say when and why.
+choose() { mkdir -p "${CHOICE%/*}"; printf '%s\n%s: %s\n' "$1" "$(date '+%F %R')" "$2" >"$CHOICE"; }
 
 # Mixxx drops a sound card it cannot find from its settings for good, so one
 # start with the mixer switched off loses the DJM-T1 setup. Keep the last setup
@@ -101,12 +116,34 @@ show_desktop() {
     fi
 }
 
-if [ "${1:-}" = restart ]; then
-    pid=$(pgrep -x mixxx) || { echo "Mixxx is not running"; exit 1; }
+restart_mixxx() {
+    local pid
+    pid=$(pgrep -x mixxx) || { echo "Mixxx is not running"; return 1; }
+    # Over SSH there is no session to take these from.
+    export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
     touch "$RESTART_FLAG"
     close_mixxx "$pid"
-    exit 0
-fi
+}
+
+case ${1:-} in
+restart) restart_mixxx; exit ;;
+use)
+    case ${2:-} in
+    live)
+        [ -x "$LIVE" ] || { echo "there is no $LIVE" >&2; exit 1; }
+        choose live "chosen" ;;
+    stock) choose stock "chosen" ;;
+    "") ;;
+    *) echo "usage: mixxx-kiosk use [live|stock]" >&2; exit 2 ;;
+    esac
+    pick_mixxx
+    echo "$MIXXX"
+    tail -n +2 "$CHOICE" 2>/dev/null
+    [ -z "${2:-}" ] || restart_mixxx
+    exit 0 ;;
+"") ;;
+*) sed -n '5,9p' "$0" | sed 's/^# *//' >&2; exit 2 ;;
+esac
 
 pgrep -x mixxx >/dev/null && { log "Mixxx already running; not supervising"; exit 0; }
 
@@ -137,15 +174,17 @@ else
 fi
 
 crashes=()
+live_crashes=0
 while :; do
     rm -f "$RESTART_FLAG"
     show_splash
     started_with=$(bridge_pid)
     [ -e /proc/asound/DJMT1Audio ] || started_with=""
     keep_sound_config
+    pick_mixxx
     "$MIXXX" --full-screen &
     pid=$!
-    log "started Mixxx (pid $pid, bridge ${started_with:-absent})"
+    log "started $MIXXX (pid $pid, bridge ${started_with:-absent})"
 
     while kill -0 "$pid" 2>/dev/null; do
         sleep 2 &
@@ -186,6 +225,14 @@ while :; do
     for t in "${crashes[@]}"; do [ $((now - t)) -lt 120 ] && recent+=("$t"); done
     crashes=("${recent[@]}" "$now")
     log "Mixxx exited with status $rc (${#crashes[@]} crash(es) in 2 min)"
+    if [ "$MIXXX" = "$LIVE" ] && [ $((live_crashes += 1)) -ge 2 ]; then
+        log "that was $LIVE for the second time; from now on $STOCK"
+        choose stock "$LIVE crashed twice"
+        crashes=()
+        status "back to the Mixxx without the live loop"
+        sleep 2
+        continue
+    fi
     if [ "${#crashes[@]}" -ge 3 ]; then
         log "Mixxx keeps crashing; showing the desktop instead"
         show_desktop
