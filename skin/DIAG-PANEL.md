@@ -329,17 +329,17 @@ Two side effects of the spinny, worth knowing:
 
 The repository's rule: a Mixxx change is a commit on `appliance/
 integration-skin` *and* a numbered patch in `skin/patches/` with a row in its
-README. The next free numbers are 0024 onwards. None of this is done; scoped
+README. The next free numbers are 0025 onwards. None of this is done; scoped
 only.
 
 | Patch | Change | Size | Gives the skin |
 |---|---|---|---|
-| 0024 *Publish vinyl timecode quality as a control* | `VinylControlControl` makes a read-only `[ChannelN],vinylcontrol_quality` (0..1); `VinylControlXwax` sets it through a `ControlProxy` in `establishQuality()` and zeroes it in the no-pitch branch, as it already does `m_fTimecodeQuality` | ~20 lines | a real "locked" light and a quality bar (a `<VuMeter>` on it), and a mapping could light a mixer LED from it |
-| 0025 *A skin widget for the vinyl signal scope* | register `VinylControlSignalWidget` (the preferences' scope) as a legacy skin tag, e.g. `<VinylScope><Channel>1</Channel></VinylScope>`, adding a listener for that deck's input on show and removing it on hide, with its colours taken from the stylesheet (`qproperty-`) instead of hard-coded green and HSV | ~80 lines | the scope without a GL window, without scratch-on-touch, in the scheme's colours |
-| 0026 *Meter the crossfader buses* | three `EngineVuMeter`s in `EngineMixer` for `[BusLeft]`, `[BusCenter]`, `[BusRight]`, fed from `m_outputBusBuffers` after the bus effects (outside `if (mainEnabled)`) | ~25 lines | an exact meter of USB out 5/6 (samplers) |
-| 0027 *Meter what a deck output sends* (optional) | a second `EngineVuMeter` per deck, `[ChannelN],output_vu_meter*`, run on the channel buffer after `applyEffectsInPlaceAndMixChannels` | ~30 lines | the deck bars including effect units and fader, i.e. exactly USB out 1/2 and 3/4 |
+| 0025 *Publish vinyl timecode quality as a control* | `VinylControlControl` makes a read-only `[ChannelN],vinylcontrol_quality` (0..1); `VinylControlXwax` sets it through a `ControlProxy` in `establishQuality()` and zeroes it in the no-pitch branch, as it already does `m_fTimecodeQuality` | ~20 lines | a real "locked" light and a quality bar (a `<VuMeter>` on it), and a mapping could light a mixer LED from it |
+| 0026 *A skin widget for the vinyl signal scope* | register `VinylControlSignalWidget` (the preferences' scope) as a legacy skin tag, e.g. `<VinylScope><Channel>1</Channel></VinylScope>`, adding a listener for that deck's input on show and removing it on hide, with its colours taken from the stylesheet (`qproperty-`) instead of hard-coded green and HSV | ~80 lines | the scope without a GL window, without scratch-on-touch, in the scheme's colours |
+| 0027 *Meter the crossfader buses* | three `EngineVuMeter`s in `EngineMixer` for `[BusLeft]`, `[BusCenter]`, `[BusRight]`, fed from `m_outputBusBuffers` after the bus effects (outside `if (mainEnabled)`) | ~25 lines | an exact meter of USB out 5/6 (samplers) |
+| 0028 *Meter what a deck output sends* (optional) | a second `EngineVuMeter` per deck, `[ChannelN],output_vu_meter*`, run on the channel buffer after `applyEffectsInPlaceAndMixChannels` | ~30 lines | the deck bars including effect units and fader, i.e. exactly USB out 1/2 and 3/4 |
 
-0024 is the most useful per line: it is the piece the deck header has been
+0025 is the most useful per line: it is the piece the deck header has been
 claiming to show all along.
 
 ## Deploying and testing

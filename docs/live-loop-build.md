@@ -9,35 +9,57 @@ and picture cannot drift apart the way messages from another program do.
 
 ## Where it is
 
-Three repositories, a branch `live-loop` in each:
+Three repositories, a branch `live-loop` in each. Mixxx's is on the owner's Mac only, and all of it is in patch 0024 (below).
 
 | | |
 |---|---|
-| Mixxx | `src/engine/wax/`: `WaxHistory` (the memory), `WaxTracker` (the thread), `WaxGrid` (beat and count), `WaxLoop`, `WaxPeaks` and `WaxLane` (for the picture), `WaxDeck` (all of them, and the controls). `EngineDeck` calls it. `waveformrendererwax` draws the lane. Tests `src/test/wax*`. For everyone else: patches 0024 and on in [skin/patches](../skin/patches/README.md) |
+| Mixxx | `src/engine/wax/`: `WaxHistory` (the memory), `WaxTracker` (the thread), `WaxGrid` (beat and count), `WaxLoop`, `WaxPeaks` and `WaxLane` (for the picture), `WaxDeck` (all of them, and the controls). `EngineDeck` calls it. `waveformrendererwax` draws the lane. Tests `src/test/wax*` |
 | djm-t1-linux | `bpm/`: the detector, also as a library (`djmt1_bpm.h`). Mixxx has a copy in `lib/djmt1-bpm`; **change it here and copy it over**. The mapping: `tools/mapping-studio/mapping_studio/banks.py`, `profiles/djm-t1-custom.json` |
 | this one | the skin (`deck.xml`, `options.xml`, `waveform.xml`), `pi/panel-link` (SYNC), `pi/kiosk` (which Mixxx), `pc/build/mac-mixxx.sh`, `pc/deploy-extras.sh` |
+
+Mixxx's branch, from the appliance's own and [the patch](../skin/patches/README.md):
+
+```sh
+git -C ../mixxx switch -c live-loop origin/appliance/integration-skin
+git -C ../mixxx am "$PWD"/skin/patches/0024-*.patch
+```
+
+After a change there, the patch has to be made again: one commit from `appliance/integration-skin` to the end of `live-loop`.
 
 ## Rules
 
 - **Off is as before.** With `[Wax],enabled` at 0 a deck on thru puts out the very same samples, bit for bit, and no wax thread
-  runs. Each feature has its own switch too.
+  runs. Each feature has its own switch too. Switched off under a loop, the record first takes over within 5 ms.
 - **The box's own Mixxx stays.** This one is `mixxx-appliance-live` in `/opt/mixxx-live`; `mixxx-kiosk use stock` goes back. The
   skin, the mapping and the panel link have to work in both. They ask for `[Wax],present`, which is 1 here and does not exist
   there. (Ask for no other control of ours: a skin makes any control it names, so it would be there, at 0.)
 - On the audio thread: no allocation, no lock, no log, no file. At most 0.1 ms a buffer on the Pi, both decks.
 - Never write to a track: no beat grid, cue, loop or setting of the track that is loaded behind thru.
+- What the DJ says about the beat is about what is heard. Under a loop that is the loop, and the record too if it is in time with
+  it (the same tempo, within 0.1 of a beat). If not, the record's own count is forgotten, and it goes on with the loop's
+  when it takes over.
 - Mixxx is compiled with `-ffast-math`: no NaN or infinity as a signal.
 
 ## What must not go wrong
 
-Each has its test in `waxdeck_test.cpp` or `waxloop_test.cpp`.
+Each has its test in `waxdeck_test.cpp`, `waxloop_test.cpp`, `waxgrid_test.cpp` or `waxpeaks_test.cpp`.
 
 1. The needle is lifted or the record changed under a loop: the loop plays on; letting go ends in silence or the new
-   record, without a bang.
-2. Loop pressed without a sure tempo, or SHIFT + loop before enough was heard: refused visibly, the sound untouched.
+   record, without a bang. It does not grow past where the needle was lifted.
+2. Loop pressed without a sure tempo or with the needle up, or SHIFT + loop before enough was heard: refused visibly, the
+   sound untouched.
 3. Thru switched off, or the input lost, while looping: the loop ends and the deck is an ordinary deck again.
 4. The pitch slider moved while looping: more than 1 % of bending would be heard, so then the loop echoes out instead.
-5. Any buffer size from 128 to 2048 frames, and 44.1 kHz.
+5. Nothing ticks: every way in, round and out is faded, the echo's too. Pressing again in the middle of any of it does what
+   it says, and is not lost.
+6. The lights, the picture and the bar line it goes back on count the same, whatever is said about the beat meanwhile.
+7. Any buffer size from 128 to 2048 frames.
+
+It is made for 48 kHz, which is what the box runs at. At 44.1 kHz it works, but the detector hears tempos from 69 to 138 only
+(not 75 to 150), and a change of the rate has the picture's filters worked out on the audio thread.
+
+The picture is made from the sound as it comes in. A lane switched on under a loop therefore has nothing to show of that loop,
+only of the record under it and of the next one.
 
 ## Controls
 
@@ -59,13 +81,52 @@ Each has its test in `waxdeck_test.cpp` or `waxloop_test.cpp`.
 
 ## What the grid believes
 
-The detector's beat is a few milliseconds loose and sometimes changes its mind. So (`waxgrid.cpp`):
+The detector's beat is a few milliseconds loose. In 115 minutes of the owner's music it changed its mind 52 times; 48 of
+those lasted 3 s or more, and 40 of the 48 were a quarter or half a beat, to within 0.04. So (`waxgrid.cpp`, everything in beats
+of the detector's own):
 
-- Once the DJ has said something, or while a loop runs, only the distance to the nearest quarter of a beat is taken from it.
-- While a loop runs, another tempo is not believed for 20 s, unless there was silence.
-- A moved pitch fader, at once or ridden slowly, shows as a change of period. The beats since then are made up for from 4.3 s
-  back, and the detector's own beats are left out for 3.5 s, until it has caught up.
-- More than 15 % off is another record. 20 s without a tempo, or silence, and the grid starts again.
+- **Nobody has said anything:** a small error is eased in, and any other place is taken after 3 s.
+- **The DJ has, or a loop runs:** a quarter or half a beat off is its mistake, and ignored. An odd place that stays for 8 s means
+  that a hand has moved the record, and is taken. Another tempo is not believed for 20 s.
+- **Open:** for the first 20 s of a beat, and for 20 s after the needle was up, it is believed as if nobody had said anything,
+  also under a loop. Whatever the DJ says ends that.
+- **The needle is up** after a quarter of a second below −60 dBFS. From then on nobody knows the one; a loop's first beat is
+  taken for it until the DJ counts. After a whole second what was before is not looped any more.
+- **A hot cue** more than 0.15 beats off ours says that one of us is wrong:
+  - within 0.1 of the detector's beat: the detector is right, at once.
+  - else, more than 0.35 off, so between two of our beats: nobody slips that far. We are half a beat over, and move, at once.
+  - else, about a quarter off: it may be a slip. Pressed there twice within 20 s, we move by a quarter.
+  - and if the detector comes to the place that was pressed within 20 s, it is believed after 3 s; anywhere else, no more than
+    before.
+
+  A loop's beats come from the record's, so they move along. Those of a loop that is no longer in time with the record move by
+  half a beat only, by themselves.
+- **A moved pitch fader**, at once or ridden slowly, shows as a change of period. The beats since then are made up for from
+  4.3 s back, and the detector's own beats are left out for 3.5 s, until it has caught up.
+- More than 15 % off is another record. 20 s without a tempo, or no music, and the grid starts again.
+
+The seconds in which the grid was off the beat, on 81 songs with the real detector and everything else simulated, before the
+needle and the odd places were looked at, and now:
+
+| | before | now |
+|---|---|---|
+| left alone, counted / under a loop | 5.5 / 6.0 % | 4.4 / 2.9 % |
+| pushed by 0.12 to 0.63 of a beat, from 5 s after | 41 to 98 % | 12 to 24 % |
+| needle up for 1.8 s, down 0.31 to 0.75 of a beat over | 94 to 100 % | 9 to 11 % |
+| the same, but down in time (nothing to notice) | 4.0 % | 6.5 % |
+
+"Off the beat" here means away from where the detector has the beat for most of that song. Against Mixxx's own beat grids that
+is the wrong place in 13 of the 81: half a beat over in 8, a quarter in 2, 0.12 to 0.16 of a beat in 3. The grid cannot know;
+the DJ hears it. With hot cue 1 pressed on the beat, 30 ms loose, this many were right:
+
+| the detector is over by | songs | after one press, before / now | after four |
+|---|---|---|---|
+| half a beat | 8 | 0 / 6 | 0 / 5 |
+| a quarter | 2 | 0 / 0 | 0 / 2 |
+| nothing | 68 | 66 / 67 | 68 / 68 |
+
+The two that one press does not put right are "Dark Lady", where the detector wanders between three places, and "Dancing Queen",
+0.36 over and played by hand. The third after four presses is "Mwaki": two of them in a row came 65 and 45 ms late.
 
 `pi/panel-link` keeps a synced track's place through all of these: it goes by how far the track was from the beat before,
 not by the beat numbers.

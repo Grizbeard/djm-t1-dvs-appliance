@@ -21,7 +21,7 @@ the list from the handover.
   is 1 whenever vinyl control is on, so "tc ok" means "vinyl on", not "locked"
   (see the diag-panel notes). Either a lock light from `vinylcontrol_rate`
   (skin only) or a real quality bar (Mixxx patch exposing xwax's quality,
-  ~20 lines; would be patch 0024).
+  ~20 lines; would be patch 0025).
 - **Diagnostics page:** on the panel (options > meters), merged into `day-one`.
   Still to do: the "touching the scope does not scratch" test.
 - **Master meter:** read USB in 5/6 (REC OUT) as `[Auxiliary1]` for metering

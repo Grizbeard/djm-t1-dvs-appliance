@@ -158,9 +158,10 @@ on the beat, 94 were followed, 85 of them steadily (typically within 4 ms of the
 wrong.
 
 Also run inside Mixxx's own engine, one song as the record and the same one as the track, so
-that the sound itself says how far apart they are: 2 to 3 ms once it has settled, about 8 s after
-a move of the pitch fader or the end of a loop. What that leaves out is the sound card, the
-mixer and the needle. **Not yet heard by anyone.**
+that the sound itself says how far apart they are: about 5 ms at most once it has settled (9 at
+worst, on four songs), and no more than that when a loop starts or ends. After a quick 3 % on
+the pitch fader it took 13 s to get there. What that leaves out is the sound card, the mixer
+and the needle. **Not yet heard by anyone.**
 
 ## Install
 

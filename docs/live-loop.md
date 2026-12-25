@@ -28,8 +28,20 @@ The panel has the same on the deck: the count where the hot cues are, then **loo
 **− 4 +**. The loop button says what is going on: *filling*, *looping*, *leaving*, or *no beat* if it was
 pressed before there was a sure tempo. Then nothing happens to the sound; wait until the count runs.
 
-- **The count starts on the wrong beat** as often as not, because the detector hears beats, not bars. Press
-  hot cue 1 on the one. It stays right from then on, also through a loop.
+- **The count starts on the wrong beat** three times out of four, because the detector hears beats, not bars. Press
+  hot cue 1 on the one. It stays right from then on, also through a loop, until the needle is lifted. If nothing was
+  pressed, a loop's first beat counts as the one.
+- **If the lights change between the beats,** the detector is half a beat over. In 8 of 81 songs it was, from start to finish.
+  Press hot cue 1 on the one all the same: pressed between two of its beats, it takes yours at once. That put 6 of the 8 right.
+  About a quarter of a beat over (2 of 81) it has to be told twice, because one press could be a slip.
+- **While a loop plays,** the hot cues and SHIFT + AUTO LOOP are about what you hear, the loop. They count for the record too if
+  the two are in time. If they are not, because you have changed the record, say its one once it is back. Half and double
+  tempo wait until the loop is over: it keeps its beats.
+- **After a needle drop, or a push on the record by hand,** the beat has to find its place again. Tried on 81 songs: 7 s after a
+  needle drop, or 12 s after a push, three out of four were right again, and about one in ten was still wrong a minute later. A
+  hot cue pressed on the beat puts it right sooner, and says which beat it is.
+- **With the needle up there is nothing to loop:** the button says *no beat*. A loop that was playing plays on, but cannot be
+  made longer than what was heard before the needle was lifted.
 - **The waveform:** "now" is in the middle, as in a track's, so the record's beats stand above the other deck's.
   To the right there is only what can be known: faint dashed lines where its next beats should be, with bar
   numbers. While a loop runs it takes the upper two thirds, and the record goes on as a thin strip under it. If
@@ -46,32 +58,40 @@ Each part has a switch on the options page, and all of them take effect at once:
 
 | Switch | Off means |
 |---|---|
-| records > **record tools** | none of it: thru is what it was before, to the sample |
+| records > **record tools** | none of it: thru is what it was before, to the sample. A loop that is playing gives way to the record at once |
 | records > **live loop** | the loop knob and buttons do nothing on thru, as before |
 | records > **beat count** | the same for the hot cue pads, and no count on the deck |
-| record waveform > **waveform** | the lane says "Passthrough", as before |
+| record waveform > **waveform** | the lane is empty, as before |
 | record waveform > **beats ahead** | no dashed lines to the right of "now" |
 | records > **loop exit** | how it goes back: *echo* (the loop rings out), *fade* (over one beat), or *cut* |
 
 **All the way back** to the Mixxx that was on the box, from the Mac:
 
 ```sh
+export PI=griz@djm-t1.local             # unless ~/.ssh/config has a djm-t1
 pc/deploy-extras.sh stock
 ```
 
 That one was never replaced: the two are installed side by side, with the same settings and library. If the
 new one crashes twice in a session, the box goes back to the old one by itself. The skin, the mapping and the
-panel link stay, and do in the old Mixxx what they did before.
+panel link stay, and do in the old Mixxx what they did before. So do any newer Debian libraries that came with the package.
+`sudo apt remove mixxx-appliance-live` on the Pi takes the new one off for good.
 
 ## Putting it on the box
+
+From the branch `live-loop` of this repository, after `git submodule update --init`:
 
 ```sh
 pc/build/mac-mixxx.sh image             # once: the container to build in
 pc/build/mac-mixxx.sh deb               # the package, in ../appliance-debs
+export PI=griz@djm-t1.local             # unless ~/.ssh/config has a djm-t1
 pc/deploy-extras.sh live-loop           # Mixxx, kiosk, skin, mapping, detector, panel link
 ```
 
-Then restart the Pi, because the kiosk itself has changed. After that `mixxx-kiosk use live` and `use stock`
+The first two are needed only after a change to Mixxx: the package that goes with this branch is
+`mixxx-appliance-live_2.7.0~live202612250929+g37643663_arm64.deb`.
+
+The box needs internet for that, once. Then restart the Pi, because the kiosk itself has changed. After that `mixxx-kiosk use live` and `use stock`
 on the Pi switch between the two in about 15 seconds ([pi/kiosk](../pi/kiosk/README.md)).
 
 **The first time, in this order:** a record on thru, with nothing pressed. Does it sound as ever, and does
@@ -89,13 +109,14 @@ then 8 and 16, then SHIFT. SYNC last; **track later** on the options page may ha
   | click of more than 6 dB in the treble | 5 % (real record 35 %) | 0 % |
   | length off, 4 / 8 / 16 beats, median | 0.3 / 0.5 / 1.0 ms | the same |
 
-- **In the whole program** a breakbeat at 128.00 looped every 89,997 frames, which is 128.004 bpm; every round was
+- **In the whole program** a breakbeat at 128.00 looped every 89,995 frames, which is 128.007 bpm; every round was
   the same as the first, and before and after the loop the record came through unchanged.
 - **The tempo** is right for about nine tenths of the time and has no reading for most of the rest; breakbeats
   do as well as the others ([panel link](../pi/panel-link/README.md)). For the first 15 to 30 s of a broken beat it can
   be wrong: have a look whether the dashed lines and the hits agree before looping.
-- **SYNC** keeps a track 2 to 3 ms from the record or the loop once it has settled, about 8 s after the pitch
-  fader was moved. Measured in Mixxx's engine; the sound card, the mixer and the needle come on top.
+- **SYNC** keeps a track within about 5 ms of the record (9 at worst, on four songs), and stays there when a loop starts and
+  ends. After the pitch fader was moved the tempo has to be heard anew: after a quick 3 % the two were up to 114 ms apart, and
+  within 5 ms again 13 s later. Measured in Mixxx's engine; the sound card, the mixer and the needle come on top.
 - **What it costs:** about 0.01 ms of every 5.3 ms audio buffer for two decks (timed on the Mac and scaled to
   the Pi), 1.1 % of a core for finding the beat, and 17 MB a deck.
 
@@ -104,8 +125,10 @@ then 8 and 16, then SHIFT. SYNC last; **track later** on the options page may ha
 - **How it sounds.** The numbers above are not ears.
 - Whether the Pi's graphics keep up with the extra lane. If the panel stutters: record waveform > waveform, off.
 - A whole evening of it, with scratching, needle drops and mixing in between.
-- A record changed while a loop plays. It is meant to work: the loop goes on, and letting go leads into the new
-  record, on its beat if the tempos are near, else with an echo.
+- A record changed by hand while a loop plays. In the tests it works: the loop goes on, and letting go leads into the new
+  record, on its beat if the tempos are near, else with an echo. But there the needle is a file that stops and starts.
+- Whether the box notices that the needle is up: that is less than −60 dB for a quarter of a second. Its inputs measured
+  −83 dB with nothing playing.
 
 ## Why it is the way it is
 
@@ -116,14 +139,18 @@ then 8 and 16, then SHIFT. SYNC last; **track later** on the options page may ha
   tried and dropped: no better than the tempo, and once 14 ms wrong.
 - **Going back** happens on a bar line. The loop is bent by at most 1 % to meet the record's beat there. If they are too
   far apart for that, the loop rings out as an echo and the record comes in on one of its own beats.
-- **While a loop runs the beat is held**: a tempo the detector changes its mind about is not believed for 20 s, unless there
-  was silence. A moved pitch fader is.
+- **The beat is held** while a loop runs, or once a hot cue was pressed. The detector changes its mind about every two
+  minutes, mostly by a quarter or half a beat, and a record does not do that: so then it is not believed. Any other place
+  it stays at for 8 s means that a hand has moved the record. A push of exactly a quarter or half a beat therefore goes
+  unnoticed, until a hot cue is pressed. After the needle was up the detector is believed again whatever it says, and a
+  moved pitch fader always is.
 - **No guess at the coming music** (the owner agreed). Copying what played a few bars ago into the empty half was measured
   on 103 tracks (17,176 bars): two bars back looks right for 43 % of bars and clearly wrong for 19 %, four bars
   back 43 % and 26 %. It would be wrong just where the music changes.
 - **The bar numbers move with the beats** in every lane. The loop keeps its own number and the record counts on, so
   one sees where in the phrase one would come back in.
-- In the *two columns* layout the lanes are side by side, so their beats do not stand above each other.
+- In the *two columns* layout it is the same, standing up: the beats line up across, and the record's strip is to the
+  left of the loop.
 
 ## Later
 
