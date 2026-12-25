@@ -23,18 +23,18 @@
   <WidgetGroup>
     <ObjectName>OptionRow</ObjectName>
     <Layout>horizontal</Layout>
-    <Size>0me,54f</Size>
+    <Size>0me,56f</Size>
     <Children>
 
       <Label>
         <ObjectName>OptionCaption</ObjectName>
-        <Size>0me,52f</Size>
+        <Size>0me,54f</Size>
         <Text><Variable name="Caption"/></Text>
       </Label>
 
       <PushButton>
         <ObjectName><Variable name="ObjectName"/></ObjectName>
-        <Size>220f,52f</Size>
+        <Size>220f,54f</Size>
         <NumberStates><Variable name="NumberStates"/></NumberStates>
         <State>
           <Number>0</Number>
