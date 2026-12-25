@@ -131,13 +131,20 @@ the MP3s as ffmpeg decodes them, and Mixxx starts an MP3 at another sample.)
 ### With the Mixxx that loops records
 
 The Mixxx of [the live loop](../../docs/live-loop.md) has the beat of a record on thru itself,
-and of the loop while one runs. While it does (`[Wax],present` and `[Wax],enabled` are 1), the
-bpm box, the lamp and SYNC go by that and what `djm-panel` says about the deck is left out:
+and of the loop while one runs. With `[Wax],present` and `[Wax],enabled` at 1, the bpm box, the
+lamp and SYNC go by that alone. Of `djm-panel` only the faint blinks before there is a tempo are
+left, and its word that there is no record any more:
 
 - no messages in between, so nothing to work out but the 5 ms between its beat and a grid line;
 - SYNC to a loop is SYNC to something that does not drift. When it is let go, the track is
   taken back to the record: by whole beats, so a track whose own grid was half a beat over stays
   as it was;
+- **a changed record is noticed at once.** That Mixxx forgets the tempo as soon as the needle is up,
+  and has the next one after 7 s or so; until then the box reads 0.0 and a playing track keeps its
+  tempo. `djmt1-bpm` alone stands by the old one through 3 s of silence and well into the new record.
+  In the model, a change in 1.5 s to a record 3.7 % faster leaves the track between 121.9 and 122.1;
+  with both sources mixed it was pulled from 122 to 130 for a while. If the new record is within 1 %
+  the track takes its tempo, but moves to its beat only if that is within 8 % of a beat;
 - a tap on the bpm box starts Mixxx's count again as well.
 
 A record on PHONO does not pass through Mixxx, and goes by `djm-panel` as before.

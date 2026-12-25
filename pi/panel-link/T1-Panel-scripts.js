@@ -38,30 +38,30 @@ T1Panel.lampTimer = [0, 0, 0];
 T1Panel.connected = false;
 
 // A Mixxx that can loop a record on thru (docs/live-loop.md) knows the beat of what is
-// heard there, the loop included, to the frame. While it has one, the bpm box, the lamp
-// and SYNC go by that, and what djm-panel says about the deck's tempo is left out.
+// heard there, the loop included, to the frame. The bpm box, the lamp and SYNC go by that
+// alone, also while it has none: it forgets a record as soon as the needle is up, where
+// djm-panel stands by the old tempo for a good while into the next one.
 T1Panel.hasWax = false;
-T1Panel.exact = [false, false, false];      // per deck: Mixxx has the beat
+T1Panel.exact = [false, false, false];      // per deck: it is Mixxx that is asked
 
 T1Panel.askMixxx = function (n) {
     if (!T1Panel.hasWax) {
         return;
     }
     var deck = "[Channel" + n + "]";
-    var bpm = engine.getValue("[Wax]", "enabled") > 0 && engine.getValue(deck, "passthrough") > 0
-        ? engine.getValue(deck, "wax_bpm") : 0;
     var had = T1Panel.exact[n];
-    T1Panel.exact[n] = bpm > 0;
-    if (!T1Panel.exact[n] && !had) {
+    var has = T1Panel.exact[n] =
+        engine.getValue("[Wax]", "enabled") > 0 && engine.getValue(deck, "passthrough") > 0;
+    if (!has && !had) {
         return;
     }
     var record = T1Panel.wax[n];
-    bpm = Math.round(bpm * 50) / 50;
+    var bpm = has ? Math.round(engine.getValue(deck, "wax_bpm") * 50) / 50 : 0;
     if (!had || record.bpm !== bpm) {
         engine.setValue("[TerminalWide]", "vinyl_bpm_" + n, bpm);
     }
     record.bpm = bpm;                       // 0 until djm-panel speaks again, if this was the end
-    record.gone = false;
+    record.gone = has && !bpm && record.silent;     // a loop goes on without a needle
     record.heard = Date.now();
 };
 
@@ -123,6 +123,7 @@ T1Panel.heardBpm = function (_channel, low, high, status) {
     var fiftieths = (high << 7) | low;
     var bpm = fiftieths > 1 ? fiftieths / 50 : 0;
     T1Panel.lastBpm = Date.now();
+    T1Panel.wax[n].silent = fiftieths === 1;
     if (T1Panel.exact[n]) {
         return;
     }
@@ -141,10 +142,14 @@ T1Panel.heardKey = function (_channel, control, value) {
 
 T1Panel.heardBeat = function (_channel, control, value) {
     var n = control - T1Panel.CC_BEAT;
-    if (!T1Panel.connected || T1Panel.exact[n]) {
+    if (!T1Panel.connected) {
         return;
     }
-    T1Panel.waxBeat(n, value);
+    if (!T1Panel.exact[n]) {
+        T1Panel.waxBeat(n, value);
+    } else if (value === 1 || T1Panel.wax[n].bpm > 0) {
+        return;                             // a hit still shows that something is heard
+    }
     T1Panel.lamp(n, value);
 };
 
@@ -267,7 +272,7 @@ T1Panel.SYNC_LINE_MS = 5;   // djmt1-bpm's beat is this long after Mixxx's line 
 T1Panel.SYNC_STEP_MS = 3;
 T1Panel.SYNC_TRIM_MAX = 60;
 
-T1Panel.wax = [null, {bpm: 0, gone: true, heard: 0}, {bpm: 0, gone: true, heard: 0}];
+T1Panel.wax = [null, {bpm: 0, gone: true, silent: false, heard: 0}, {bpm: 0, gone: true, silent: false, heard: 0}];
 T1Panel.sync = null;        // the deck that follows, and how it is doing
 T1Panel.armed = [0, 0, 0];  // per deck: when SYNC was last switched on
 T1Panel.lampSync = [0, 0, 0];
@@ -419,10 +424,13 @@ T1Panel.syncTempo = function (s, record) {
             s.steady = true;
         }
     } else if (Math.abs(change) <= (s.steady ? T1Panel.SYNC_FADER : T1Panel.SYNC_SAME)) {
-        if (Math.abs(change) > 0.0015) {
+        // Mixxx had no beat for a while: the needle was up, and what plays now is somewhere
+        // else. How far off it is by now cannot be worked out, and is the DJ's.
+        var known = s.steady || !s.exact;
+        if (known && Math.abs(change) > 0.0015) {
             s.held = false;     // it will be further off than usual, and rightly
         }
-        if (Math.abs(change) > 0.003) {
+        if (known && Math.abs(change) > 0.003) {
             // The record moved a while ago and has pulled away since, and will some more
             // while the track glides after it. Make that up while the beats settle.
             s.off = [s.moved + T1Panel.syncBehind(s) + change * T1Panel.SYNC_FADER_MS
@@ -579,8 +587,10 @@ T1Panel.syncTick = function () {
         s.guess = false;
         s.settled = 0;
     }
-    if (s.exact) {
+    if (s.exact && T1Panel.wax[3 - s.n].bpm > 0) {
         T1Panel.readBeat(s);
+    } else {
+        s.looped = false;                   // if there was one, it did not end on a known beat
     }
     var step = s.target * T1Panel.SYNC_GLIDE * dt / 1000;
     s.tempo += Math.max(-step, Math.min(step, s.target - s.tempo));

@@ -215,14 +215,17 @@ class Mixxx {
     }
     clockDist(b) { this.clock.pos = b; this.put(this.clock.g, "beat_distance", b); for (const d of this.synced()) this.distTo(d, b); }
     // -- what engine/wax shows of the record on deck 2: the beat of what is heard, at the
-    // end of the buffer. It notices the fader as late as djmt1-bpm does, being the same.
+    // end of the buffer. It notices the fader as late as djmt1-bpm does, being the same, but
+    // forgets the record as soon as the needle is up, and needs a while for the next one.
     waxStep() {
         const w = this.wax, t = this.now - w.t0 - IN_MS, s = t / 1000, g = "[Channel2]";
-        const gone = w.silent && w.silent(s) === "gone", near = () => w.beats.reduce((a, x) => (Math.abs(x - t) < Math.abs(a - t) ? x : a)) + TOLD_MS;
+        w.quiet = w.silent && w.silent(s) === "gone" ? w.quiet + BUF_MS : 0;
+        if (w.quiet >= 250) { w.P = 0; w.since = Math.floor(s); }
+        const near = () => w.beats.reduce((a, x) => (Math.abs(x - t) < Math.abs(a - t) ? x : a)) + TOLD_MS;
         if (Math.floor(s) > w.sec) {
             w.sec = Math.floor(s);
             const P = 60000 / (w.tempo(Math.max(0, w.sec - 4)) + 0.02 * gauss()), late = Math.abs(w.tempo(s) / w.tempo(Math.max(0, s - 4.5)) - 1) > 0.002;
-            if (gone || w.sec < 10) w.P = 0;
+            if (w.sec < w.since + 10) w.P = 0;
             else if (!w.P) { w.P = w.fader = P; w.at = near() + 6 * gauss(); }
             else {
                 w.at += Math.round((t - w.at) / w.P) * w.P; w.P = P;
@@ -314,13 +317,16 @@ class Mixxx {
 // ------------------------------------------------------------------ the record
 
 // Beat times in ms. TEMPO(t in s) is what the pitch fader asks for; the platter adds
-// its wow, +/-0.2 % once a turn.
-function pressing(seconds, tempo, silent) {
-    const beats = []; let phase = 0.35;
+// its wow, +/-0.2 % once a turn. OVER: where the needle comes down again is this part of
+// a beat further than where it would have been.
+function pressing(seconds, tempo, silent, over) {
+    const beats = []; let phase = 0.35, up = false;
     for (let t = 0; t < seconds * 1000; t++) {
-        const was = Math.floor(phase);
+        const was = Math.floor(phase), gone = !!silent && silent(t / 1000) === "gone";
         phase += tempo(t / 1000) * (1 + 0.002 * Math.sin(2 * Math.PI * t / 1800)) / 60000;
-        if (Math.floor(phase) > was && !(silent && silent(t / 1000) === "gone")) beats.push(t);
+        if (up && !gone) phase += over || 0;
+        up = gone;
+        if (Math.floor(phase) > was && !gone) beats.push(t);
     }
     return beats;
 }
@@ -452,8 +458,8 @@ const f1 = (x) => (x === null || x === undefined ? "-" : (x >= 0 ? "+" : "") + x
 // seconds, silent, wrong, thru, quantize, hidden (bpm of a track left on deck 2),
 // syncAt, playAt, off (how badly play is pressed, ms), reset.
 function mix(script, exe, o) {
-    const beats = pressing(o.seconds, o.tempo, o.silent);
-    const m = new Mixxx(script, o.wax && { beats, tempo: o.tempo, silent: o.silent, loop: o.loop, sec: -1, P: 0, at: 0, t0: 1e6 });
+    const beats = pressing(o.seconds, o.tempo, o.silent, o.over);
+    const m = new Mixxx(script, o.wax && { beats, tempo: o.tempo, silent: o.silent, loop: o.loop, sec: -1, since: 0, quiet: 0, P: 0, at: 0, t0: 1e6 });
     if (o.hidden) m.load(2, o.hidden);
     if (o.thru !== false) m.put("[Channel2]", "passthrough", 1);
     m.load(1, o.track);
@@ -646,6 +652,28 @@ function scenarios(script, exe) {
         const s = r.map((x) => stats(x.e, 45, 69)), led = r.map((x) => x.m.writes.filter((w) => w[1] === "[InternalClock]" && w[2] === "sync_leader" && w[0] - x.t0 > 20000).map((w) => (w[0] - x.t0) / 1000));
         row("needle up under a loop", `the track stays with the loop (95 % within ${Math.max(...s.map((x) => x.p95)).toFixed(1)} ms) and is let go ${f1(mid(led.map((x) => (x[0] || 0) - 70)))} s after the loop ends`);
         check("needle up under a loop", Math.max(...s.map((x) => x.p95)) < 8 && led.every((x) => x.length && x[0] > 70) && r.every((x) => x.m.clock.mode !== EXPLICIT));
+    }
+    // 15. The same Mixxx, and another record: a playing track is not dragged after it, nor
+    // after what djmt1-bpm still believes of the one before. If it could be the same one the
+    // track takes its tempo, but the place is the DJ's: it is a tenth of a beat off a quarter.
+    for (const [up, next] of [[1.5, 122.6], [1.5, 124], [1.5, 126.5], [1.5, 95], [8, 126.5]]) {
+        const seen = [], look = [];
+        for (let t = 41; t < 70; t += 0.5) look.push([t, (m) => seen.push([t, m.get("[TerminalWide]", "vinyl_bpm_2"), m.get("[Channel2]", "wax_bpm")])]);
+        const r = many(4, () => mix(script, null, { wax: true, tempo: (t) => (t < 40 + up / 2 ? 122 : next), track: 124, seconds: 100, silent: (t) => (t >= 40 && t < 40 + up ? "gone" : "music"), over: 0.4, syncAt: 14, playAt: 20, off: 10, also: look }));
+        const g = r.map((x) => rates(x.m, 1, 40, 98, x.t0)), lo = Math.min(...g.map((x) => x.lo)), hi = Math.max(...g.map((x) => x.hi));
+        const ends = r.every((x) => x.m.clock.mode !== EXPLICIT);
+        const name = `beat from Mixxx, needle up ${up} s, then ${next} bpm`;
+        row(name, `track stays between ${lo.toFixed(2)} and ${hi.toFixed(2)}; the bpm box is ${seen.every((x) => Math.abs(x[1] - x[2]) < 0.02) ? "Mixxx's all along" : "somebody else's at times"}; clock leads: ${r.map((x) => x.m.get("[InternalClock]", "sync_leader")).join(",")}`);
+        check(name, lo > 121.4 && hi < (next === 122.6 ? 123.2 : 122.6) && seen.length > 0 && seen.every((x) => Math.abs(x[1] - x[2]) < 0.02) && ends === (up > 3));
+    }
+    // ... and where the needle was changed under a loop that is let go before the next beat is known.
+    for (const next of [124.5, 131]) {
+        const r = many(4, () => mix(script, null, { wax: true, tempo: (t) => (t < 51 ? 124 : next), track: 125, seconds: 100, silent: (t) => (t >= 50 && t < 52 ? "gone" : "music"), over: 0.4, syncAt: 14, playAt: 20, off: 10, loop: { at: 40.1, beats: 4, until: 55 } }));
+        const g = r.map((x) => rates(x.m, 1, 45, 98, x.t0)), lo = Math.min(...g.map((x) => x.lo)), hi = Math.max(...g.map((x) => x.hi));
+        const name = `needle changed under a loop, then ${next} bpm`;
+        row(name, `track stays between ${lo.toFixed(2)} and ${hi.toFixed(2)}`);
+        // 8 % of a beat to the nearest quarter (SYNC_STRAY) is 1.6 bpm for a while.
+        check(name, lo > (next < 125 ? 122.3 : 123.4) && hi < (next < 125 ? 126.2 : 124.6));
     }
     // Nothing saved in a track is ever written, anywhere above.
     return { rows, fails };

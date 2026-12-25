@@ -198,11 +198,15 @@ const S = "[TerminalWide]", bpm = () => v[S + ",vinyl_bpm_2"], out = {};
 const panelSays = (x) => { const f = Math.round(x * 50); ctx.T.heardBpm(1, f & 0x7F, f >> 7, 0xE1, S); };
 ctx.T.init(); run(1500);
 panelSays(102.4); run(200); out.beforeMixxxKnows = bpm();
+const lampBy = (x) => { ctx.T.heardBeat(15, 0x22, x); const l = v[S + ",wax_lamp_2"] || 0; run(200); return l; };
+out.lampBefore = [lampBy(1), lampBy(2)];
 set("[Channel2]", "wax_bpm", 128.0041); run(200); out.mixxxKnows = bpm();
 panelSays(102.4); run(200); out.panelSaysOtherwise = bpm();
-ctx.T.heardBeat(15, 0x22, 1); out.lampByPanel = v[S + ",wax_lamp_2"] || 0;
+out.lampByPanel = [lampBy(1), lampBy(2)];
 set("[Channel2]", "wax_count", 3); out.lampByMixxx = v[S + ",wax_lamp_2"]; run(200); out.lampOff = v[S + ",wax_lamp_2"];
 run(20000); out.panelGone = bpm();
+set("[Channel2]", "wax_bpm", 0); run(200); panelSays(128); out.needleUp = bpm();
+set("[Channel2]", "wax_bpm", 95.5); run(200); out.nextRecord = bpm();
 const reset = []; conns.push(["[Channel2]", "wax_beats_reset", (x) => reset.push(x)]);
 set(S, "wax_tap_2", 1); out.tap = [reset, bpm()];
 set("[Wax]", "enabled", 0); run(200); panelSays(102.4); run(200); out.switchedOff = bpm();
@@ -219,9 +223,9 @@ class Mapping(unittest.TestCase):
         got = json.loads(subprocess.run(["node", f.name, os.path.join(HERE, "T1-Panel-scripts.js")],
                                         capture_output=True, text=True, check=True).stdout)
         self.assertEqual(got, {
-            "beforeMixxxKnows": 102.4, "mixxxKnows": 128, "panelSaysOtherwise": 128,
-            "lampByPanel": 0, "lampByMixxx": 1, "lampOff": 0, "panelGone": 128,
-            "tap": [[1, 0], 0], "switchedOff": 102.4})
+            "beforeMixxxKnows": 0, "lampBefore": [0, 2], "mixxxKnows": 128, "panelSaysOtherwise": 128,
+            "lampByPanel": [0, 0], "lampByMixxx": 1, "lampOff": 0, "panelGone": 128,
+            "needleUp": 0, "nextRecord": 95.5, "tap": [[1, 0], 0], "switchedOff": 102.4})
 
     def test_against_a_mock_engine(self):
         with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
