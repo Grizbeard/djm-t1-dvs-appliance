@@ -91,6 +91,16 @@ each cost hours the first time.
 - The house lights are borrowed: `djm-wled off` puts back what the strip showed before. Never
   write to that WLED's settings or presets.
 
+## The live loop (docs/live-loop.md, docs/live-loop-build.md)
+
+- There can be two Mixxxes: `/opt/mixxx`, the box's own, and `/opt/mixxx-live`. `mixxx-kiosk use` says which
+  one runs. The skin, the mapping and the panel link have to work in both, so ask for `[Wax],present`
+  (or, in the mapping, `wax_can_loop` and `wax_can_count`) before relying on anything named `wax`.
+- The beat detector is one source, djm-t1-linux `bpm/djmt1_bpm.c`. `lib/djmt1-bpm` in the Mixxx fork is a
+  copy: change the first, copy it over, build both.
+- `src/engine/wax` runs on Mixxx's audio thread and is heard by the room. Run `pc/build/mac-mixxx.sh test 'Wax*'`
+  after any change, and listen.
+
 ## Editing Mixxx's settings on the Pi
 
 `~/.mixxx/mixxx.cfg`, `soundconfig.xml` and the library database must only be

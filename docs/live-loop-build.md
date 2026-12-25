@@ -1,25 +1,36 @@
-# Live loop: the build plan
+# Live loop: how it is made
 
-What and why: [live-loop.md](live-loop.md). The owner's go-ahead (24 December 2026): *"go for it. Make the
-features easy to turn off in case I need to back out."* Built and tested on the Mac; the Pi is switched off, and
-nothing goes on it until the owner says so.
+What it does and how to switch it off: [live-loop.md](live-loop.md). This is for whoever works on it.
 
-**How it fits together.** Mixxx's `EngineDeck` copies the input to its output while a deck is on thru. A `WaxDeck`
-sits on that line: it keeps the last 43 s, a thread finds the beat in it with `djmt1-bpm`'s own code, a grid holds the
-beat and the count, and a loop plays from the memory instead of the input. Everything is measured in frames of that one
-memory, so beat, loop and picture cannot drift apart the way messages from another program do.
+Mixxx's `EngineDeck` copies the input to its output while a deck is on thru. A `WaxDeck` sits on that line: it keeps
+the last 43 s in memory, a thread finds the beat in it with `djmt1-bpm`'s own code, a grid holds the beat and the count, and a
+loop plays from the memory instead of the input. Everything is measured in frames of that one memory, so beat, loop
+and picture cannot drift apart the way messages from another program do.
 
-## Rules for every part
+## Where it is
 
-- **Off is today.** With `[Wax],enabled` at 0 a deck on thru puts out the very same samples as before, bit for bit, and
-  no wax thread runs. Each feature has its own switch too.
-- **The new Mixxx goes beside the old one**: `/opt/mixxx-live`, package `mixxx-appliance-live`. `mixxx-build stock` goes back.
+Three repositories, a branch `live-loop` in each:
+
+| | |
+|---|---|
+| Mixxx | `src/engine/wax/`: `WaxHistory` (the memory), `WaxTracker` (the thread), `WaxGrid` (beat and count), `WaxLoop`, `WaxPeaks` and `WaxLane` (for the picture), `WaxDeck` (all of them, and the controls). `EngineDeck` calls it. `waveformrendererwax` draws the lane. Tests `src/test/wax*`. For everyone else: patches 0024 and on in [skin/patches](../skin/patches/README.md) |
+| djm-t1-linux | `bpm/`: the detector, also as a library (`djmt1_bpm.h`). Mixxx has a copy in `lib/djmt1-bpm`; **change it here and copy it over**. The mapping: `tools/mapping-studio/mapping_studio/banks.py`, `profiles/djm-t1-custom.json` |
+| this one | the skin (`deck.xml`, `options.xml`, `waveform.xml`), `pi/panel-link` (SYNC), `pi/kiosk` (which Mixxx), `pc/build/mac-mixxx.sh`, `pc/deploy-extras.sh` |
+
+## Rules
+
+- **Off is as before.** With `[Wax],enabled` at 0 a deck on thru puts out the very same samples, bit for bit, and no wax thread
+  runs. Each feature has its own switch too.
+- **The box's own Mixxx stays.** This one is `mixxx-appliance-live` in `/opt/mixxx-live`; `mixxx-kiosk use stock` goes back. The
+  skin, the mapping and the panel link have to work in both. They ask for `[Wax],present`, which is 1 here and does not exist
+  there. (Ask for no other control of ours: a skin makes any control it names, so it would be there, at 0.)
 - On the audio thread: no allocation, no lock, no log, no file. At most 0.1 ms a buffer on the Pi, both decks.
 - Never write to a track: no beat grid, cue, loop or setting of the track that is loaded behind thru.
-- Mixxx's code style (clang-format), no new dependency. The detector stays one source, in djm-t1-linux `bpm/`.
-- Work on the branches `live-loop` of all three repositories. No push to `main`, `mixxxdj` or `tek-cat`.
+- Mixxx is compiled with `-ffast-math`: no NaN or infinity as a signal.
 
 ## What must not go wrong
+
+Each has its test in `waxdeck_test.cpp` or `waxloop_test.cpp`.
 
 1. The needle is lifted or the record changed under a loop: the loop plays on; letting go ends in silence or the new
    record, without a bang.
@@ -33,38 +44,40 @@ memory, so beat, loop and picture cannot drift apart the way messages from anoth
 | Control | |
 |---|---|
 | `[Wax]` `enabled`, `loop`, `lane`, `expected_beats`, `pads` | the switches; kept by Mixxx; 1 to begin with |
-| `[Wax],exit` | leaving a loop: 0 echo, 1 fade, 2 cut |
-| `[ChannelN],wax_loop_size` | 1, 2, 4, 8 or 16 beats; kept |
+| `[Wax],exit` | leaving a loop: 0 echo, 1 fade, 2 cut; kept |
+| `[Wax],present` | always 1 |
+| `[ChannelN],wax_can_loop`, `wax_can_count` | 1 while the deck is on thru and the switches allow it: whose are the buttons? |
+| `[ChannelN],wax_loop_size`, `wax_loop_halve`, `wax_loop_double` | 1, 2, 4, 8 or 16 beats; kept |
 | `[ChannelN],wax_loop_from_here` | plain push: start; when looping: let go at the end of the bar |
 | `[ChannelN],wax_loop_last` | SHIFT + push: the last beats at once; when looping: back on the next beat |
 | `[ChannelN],wax_loop_state` | 0 off, 1 waiting or filling, 2 looping, 3 leaving, 4 refused (half a second) |
 | `[ChannelN],wax_count`, `wax_bar` | 1 to 4 and the bar, of what is heard; 0 without a beat |
-| `[ChannelN],wax_count_set` | 1 to 4: the nearest beat is that one |
-| `[ChannelN],wax_beats_half`, `wax_beats_double`, `wax_beats_halve`, `wax_beats_nudge` | half a beat over; twice or half the tempo; ms |
+| `[ChannelN],wax_count_set`, `wax_count_set_1` to `_4` | the nearest beat is that one |
+| `[ChannelN],wax_beats_half`, `_double`, `_halve`, `_nudge`, `_reset` | half a beat over; twice or half the tempo; ms; listen again |
 | `[ChannelN],wax_bpm`, `wax_beat_distance` | tempo and place in the beat of what is heard (the loop's while looping) |
 | `[ChannelN],wax_apart` | ms the loop is ahead of the record |
 
-## Parts, in order
+## What the grid believes
 
-Each ends with its tests passing and a commit.
+The detector's beat is a few milliseconds loose and sometimes changes its mind. So (`waxgrid.cpp`):
 
-- [ ] **1. Build Mixxx on the Mac** (`pc/build/docker/Dockerfile`, `pc/build/mac-mixxx.sh`): Debian trixie arm64 with the Raspberry
-      Pi archive; `mac-mixxx.sh build|test|deb|run`. *Done when* the unchanged branch builds and its own tests run.
-- [ ] **2. The detector as a library** (djm-t1-linux `bpm/djmt1_bpm.h`; `-DDJMT1_BPM_LIBRARY` leaves out `main`).
-      `djmt1_beats_new/free/reset/feed(stereo, frames)/get(&state)`; state: locked, frames a beat, the frame of a beat.
-      *Test:* the same tempo and beats as the program, on the same sound.
-- [ ] **3. `WaxHistory`, `WaxGrid`** (`src/engine/wax/`). *Tests:* what is written is read back across the wrap; a grid follows the
-      tracker, holds through a gap, folds a quarter-beat change of mind, keeps the count through both, moves only as told.
-- [ ] **4. `WaxLoop`.** *Tests:* length to the frame; the join has no more treble than the music; SHIFT + push goes on in time;
-      letting go lands within 3 ms of the record's beat, bends 1 % at most, else echoes out; every buffer size gives
-      the same samples.
-- [ ] **5. `WaxTracker`, `WaxDeck`, `EngineDeck`.** *Tests:* switched off bit-identical; the five cases above.
-- [ ] **6. The lane** (`waveformrendererwax`): "now" in the middle, expected beats dashed, loop lit, the record in a strip.
-- [ ] **7. The mixer's buttons** (mapping studio, `thru_guard`): knob, push, SHIFT + push, pads and their lights. *Test:* the harness,
-      with every switch off: exactly today's mapping.
-- [ ] **8. The panel**: switches on the options page, the loop row on thru.
-- [ ] **9. SYNC** from `wax_bpm` and `wax_beat_distance` when this Mixxx has them (pi/panel-link). *Test:* the model.
-- [ ] **10. Beside the old one**: `mixxx-kiosk` starts the build that `mixxx-build live|stock` chose, and goes back to stock by itself
-      after two crashes. `pc/deploy-extras.sh live-loop`.
-- [ ] **11. All of it running here**: Mixxx in the container with a record as its input; pictures, sound, load. Then the patches
-      in `skin/patches/`, the documentation, and a push.
+- Once the DJ has said something, or while a loop runs, only the distance to the nearest quarter of a beat is taken from it.
+- While a loop runs, another tempo is not believed for 20 s, unless there was silence.
+- A moved pitch fader, at once or ridden slowly, shows as a change of period. The beats since then are made up for from 4.3 s
+  back, and the detector's own beats are left out for 3.5 s, until it has caught up.
+- More than 15 % off is another record. 20 s without a tempo, or silence, and the grid starts again.
+
+`pi/panel-link` keeps a synced track's place through all of these: it goes by how far the track was from the beat before,
+not by the beat numbers.
+
+## Building and trying it on a Mac
+
+```sh
+pc/build/mac-mixxx.sh image            # once
+pc/build/mac-mixxx.sh build            # Mixxx and its tests
+pc/build/mac-mixxx.sh test 'Wax*'      # these; without an argument all of Mixxx's
+pc/build/mac-mixxx.sh deb              # the package
+```
+
+It works on the Mixxx checkout `../mixxx`, or `MIXXX=folder`. A Raspberry Pi 5 takes 1.9 times as long as an M5 for this
+code (measured with `djmt1-bpm` on both).

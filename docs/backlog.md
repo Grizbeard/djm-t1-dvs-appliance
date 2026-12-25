@@ -120,10 +120,9 @@ the list from the handover.
   skin now block CUE, hot cues, loops, rolls and beatjump there. LOAD, SYNC and
   the pitch bends still act; a keyboard or a second controller is not covered. A
   Mixxx patch would cover everything.
-- **Looping a live record** (the owner's idea, 2026-12-23): the plan is in
-  [live-loop.md](live-loop.md), with the live waveform, SYNC to the loop and
-  blending back. First step, useful by itself and without a new Mixxx: a bar
-  count for records, set and corrected with the hot cue pads.
+- **Looping a live record** (the owner's idea, 2026-12-23): built on the branch
+  `live-loop` ([live-loop.md](live-loop.md)), tested on a Mac. Still to do: put it
+  on the box, listen to it, and see whether the Pi draws the extra lane smoothly.
 - **Thru off glitch:** switching thru off replays a short slice of the last
   audio (a stale buffer). Seen 2026-12-21 on deck 2.
 - **Kiosk start can race the PHONO register write;** the bridge ignores the

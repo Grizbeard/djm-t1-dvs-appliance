@@ -9,7 +9,8 @@ options page powers it off.
 **New here? Read [HANDOVER.md](HANDOVER.md) first.** The button-by-button
 manual is in [docs/manual/](docs/manual/). What December 2026 added (tempo, beat and key of
 ordinary records, SYNC to them, a phone radio, house lights, and the end of the DVS dropout):
-[docs/day-one.md](docs/day-one.md).
+[docs/day-one.md](docs/day-one.md). And after that a loop of a record that is playing, not yet on the
+box: [docs/live-loop.md](docs/live-loop.md).
 
 ## How it works
 
@@ -44,7 +45,8 @@ Mixxx's, pre-fader on each deck.
 On the branch `day-one` the submodule comes from a fork instead,
 [`booherbg/djm-t1-linux`](https://github.com/booherbg/djm-t1-linux/tree/day-one), branch `day-one`:
 it has the driver that follows the mixer's clock, the tempo and key detector and the tests
-([docs/day-one.md](docs/day-one.md)).
+([docs/day-one.md](docs/day-one.md)). On the branch `live-loop` it is that fork's `live-loop`, and
+Mixxx is the one above with patch 0024 of [`skin/patches/`](skin/patches/).
 
 The skin's Mixxx changes also live as a patch series in
 [`skin/patches/`](skin/patches/), which applies to a plain Mixxx commit; the
@@ -66,7 +68,7 @@ git clone --recurse-submodules https://github.com/Grizbeard/djm-t1-dvs-appliance
 | `docs/manual/` | The printable button manual and its source |
 | `docs/day-one.md` | What the branch `day-one` adds, how it works, how to install it |
 | `docs/backlog.md` | Open ideas and known problems |
-| `docs/live-loop.md` | A plan, not built: looping a record that is playing |
+| `docs/live-loop.md` | Looping a record that is playing: how to play it, switch it off, put it on the box. `live-loop-build.md`: how it is made |
 | `docs/decisions.md` | Why a kernel driver, why external mixing |
 | `docs/lean-build.md` | Why Pi OS Lite, Mixxx built on the PC, and a read-only root |
 | `docs/hardware.md` | Power, USB, thermal |
