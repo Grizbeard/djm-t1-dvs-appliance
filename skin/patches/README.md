@@ -23,7 +23,7 @@ git am /path/to/mixxx-terminal-wide/patches/*.patch
 ```
 
 All but 0024 are small, and they touch quiet corners, so they usually rebase
-onto a newer `main` without trouble. (0024 is 8,400 lines, nearly all of them in
+onto a newer `main` without trouble. (0024 is 11,200 lines, nearly all of them in
 files of its own.) Nothing here is required to *build*: drop any patch you
 do not want and the rest still apply.
 

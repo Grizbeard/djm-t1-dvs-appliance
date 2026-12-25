@@ -634,12 +634,27 @@
 
                   <PushButton>
                     <ObjectName>OptWaxLoop</ObjectName>
-                    <Size>200f,54f</Size>
+                    <Size>100f,54f</Size>
                     <NumberStates>2</NumberStates>
                     <State><Number>0</Number><Text>off</Text></State>
                     <State><Number>1</Number><Text>on</Text></State>
                     <Connection>
                       <ConfigKey>[Wax],loop</ConfigKey>
+                      <ButtonState>LeftButton</ButtonState>
+                    </Connection>
+                  </PushButton>
+
+                  <!-- Glued to the record it goes a little faster and slower with it; free it
+                       goes as fast as it was made. -->
+                  <PushButton>
+                    <ObjectName>OptWaxFollow</ObjectName>
+                    <Tooltip>glue: the loop stays with the record as it drifts. free: it keeps its own tempo.</Tooltip>
+                    <Size>100f,54f</Size>
+                    <NumberStates>2</NumberStates>
+                    <State><Number>0</Number><Text>free</Text></State>
+                    <State><Number>1</Number><Text>glue</Text></State>
+                    <Connection>
+                      <ConfigKey>[Wax],follow</ConfigKey>
                       <ButtonState>LeftButton</ButtonState>
                     </Connection>
                   </PushButton>

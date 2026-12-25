@@ -13,7 +13,7 @@ Three repositories, a branch `live-loop` in each. Mixxx's is on the owner's Mac 
 
 | | |
 |---|---|
-| Mixxx | `src/engine/wax/`: `WaxHistory` (the memory), `WaxTracker` (the thread), `WaxGrid` (beat and count), `WaxLoop`, `WaxPeaks` and `WaxLane` (for the picture), `WaxDeck` (all of them, and the controls). `EngineDeck` calls it. `waveformrendererwax` draws the lane. Tests `src/test/wax*` |
+| Mixxx | `src/engine/wax/`: `WaxHistory` (the memory), `WaxTracker` (the thread), `WaxMatch` (compares the record with its loop, on that thread), `WaxGrid` (beat and count), `WaxLoop`, `WaxPeaks` and `WaxLane` (for the picture), `WaxDeck` (all of them, and the controls). `EngineDeck` calls it. `waveformrendererwax` draws the lane. Tests `src/test/wax*` |
 | djm-t1-linux | `bpm/`: the detector, also as a library (`djmt1_bpm.h`). Mixxx has a copy in `lib/djmt1-bpm`; **change it here and copy it over**. The mapping: `tools/mapping-studio/mapping_studio/banks.py`, `profiles/djm-t1-custom.json` |
 | this one | the skin (`deck.xml`, `options.xml`, `waveform.xml`), `pi/panel-link` (SYNC), `pi/kiosk` (which Mixxx), `pc/build/mac-mixxx.sh`, `pc/deploy-extras.sh` |
 
@@ -42,7 +42,7 @@ After a change there, the patch has to be made again: one commit from `appliance
 
 ## What must not go wrong
 
-Each has its test in `waxdeck_test.cpp`, `waxloop_test.cpp`, `waxgrid_test.cpp` or `waxpeaks_test.cpp`.
+Each has its test in `waxdeck_test.cpp`, `waxloop_test.cpp`, `waxmatch_test.cpp`, `waxgrid_test.cpp` or `waxpeaks_test.cpp`.
 
 1. The needle is lifted or the record changed under a loop: the loop plays on; letting go ends in silence or the new
    record, without a bang. It does not grow past where the needle was lifted, and neither the lift nor the silence after it
@@ -50,7 +50,7 @@ Each has its test in `waxdeck_test.cpp`, `waxloop_test.cpp`, `waxgrid_test.cpp` 
 2. Loop pressed without a sure tempo or with the needle up, or SHIFT + loop before enough was heard: refused visibly, the
    sound untouched. The tempo of the record before is not a tempo.
 3. Thru switched off, or the input lost, while looping: the loop ends and the deck is an ordinary deck again.
-4. The pitch slider moved while looping: more than 1 % of bending would be heard, so then the loop echoes out instead.
+4. The pitch slider moved while looping: more than 2 % of bending would be heard, so then the loop echoes out instead.
 5. Nothing ticks or swells: every way in, round and out is faded, the echo's too, and a fade is as loud as its two sides.
    For that it goes by how much the two have been alike in the last 25 ms: two bars are, in the kick, and are not in the
    quiet before it. (On 24 of the owner's tracks, 259 fades over one beat: with one look before the fade, 40 were for a
@@ -58,7 +58,11 @@ Each has its test in `waxdeck_test.cpp`, `waxloop_test.cpp`, `waxgrid_test.cpp` 
    says, once, and is not lost.
 6. The lights, the picture and the bar line it goes back on count the same, whatever is said about the beat meanwhile, also
    while the loop fills or is let go.
-7. Any buffer size from 128 to 2048 frames. A press is about what was heard then, one or two buffers ago.
+7. The loop is glued to a drummer and to nobody else: it does not follow a hand, another record, silence or a mistake, is
+   never pulled (2 % at most, and no more than that in a second), and under a record as steady as a machine it is that record's
+   own sound, sample by sample.
+8. The lamp is green only if letting go at any moment would bring the record back in time.
+9. Any buffer size from 128 to 2048 frames. A press is about what was heard then, one or two buffers ago.
 
 It is made for 48 kHz, which is what the box runs at. At 44.1 kHz it works, but the detector hears tempos from 69 to 138 only
 (not 75 to 150), and a change of the rate has the picture's filters worked out on the audio thread.
@@ -72,6 +76,7 @@ only of the record under it and of the next one.
 |---|---|
 | `[Wax]` `enabled`, `loop`, `lane`, `expected_beats`, `pads` | the switches; kept by Mixxx; 1 to begin with |
 | `[Wax],exit` | leaving a loop: 0 echo, 1 fade, 2 cut; kept |
+| `[Wax],follow` | 1: the loop stays glued to the record; 0: it goes on as it was made; kept; 1 to begin with |
 | `[Wax],present` | always 1 |
 | `[ChannelN],wax_can_loop`, `wax_can_count` | 1 while the deck is on thru and the switches allow it: whose are the buttons? |
 | `[ChannelN],wax_loop_size`, `wax_loop_halve`, `wax_loop_double` | 1, 2, 4, 8 or 16 beats; kept |
@@ -81,8 +86,9 @@ only of the record under it and of the next one.
 | `[ChannelN],wax_count`, `wax_bar` | 1 to 4 and the bar, of what is heard; 0 without a beat |
 | `[ChannelN],wax_count_set`, `wax_count_set_1` to `_4` | the nearest beat is that one |
 | `[ChannelN],wax_beats_half`, `_double`, `_halve`, `_nudge`, `_reset` | half a beat over; twice or half the tempo; ms; listen again |
-| `[ChannelN],wax_bpm`, `wax_beat_distance` | tempo and place in the beat of what is heard (the loop's while looping) |
+| `[ChannelN],wax_bpm`, `wax_beat_distance` | tempo and place in the beat of what is heard (the loop's while looping, as fast as it is going) |
 | `[ChannelN],wax_apart` | ms the loop is ahead of the record; 0 while the record's beat is not known |
+| `[ChannelN],wax_in_line` | the lamp: 0 no loop is playing, 1 the record has no beat (it stands, or the needle is up), 2 it would not come back in time, 3 it would |
 
 ## What the grid believes
 
@@ -118,6 +124,8 @@ of the detector's own):
   4.3 s back, or from when a hot cue or the half beat last put them right (not from a nudge of 2 ms), and the detector's own beats
   are left out for 3.5 s, until it has caught up.
 - More than 15 % off is another record. 20 s without a tempo, or no music, and the grid starts again.
+- **Under a loop somebody hears it better** than the detector: see the next section. For 2 s after `follow()` the detector is not
+  asked at all, and for 9 s after `moved()` not about the place.
 
 The seconds in which the grid was off the beat, on 81 songs with the real detector and everything else simulated, before the
 needle and the odd places were looked at, and now:
@@ -144,6 +152,62 @@ The two that one press does not put right are "Dark Lady", where the detector wa
 
 `pi/panel-link` keeps a synced track's place through all of these: it goes by how far the track was from the beat before,
 not by the beat numbers.
+
+## How the loop stays with the record
+
+The detector takes 12 s to notice that a hand has moved the record, and its beats are too loose to steer by. But under a loop
+there is something better to compare the record with: the loop. So four times a second `WaxMatch`, on the tracker's thread, takes the
+last second of the record and looks where its hits (how much louder it got within 8 ms, in three bands) come in the loop.
+
+1. **About where?** Against the two bars before the loop closed, at every place within half a beat. No drummer is exact, so
+   here a hit may be up to 16 ms early or late, the more the less it counts. What each look says is added up, so another place
+   has to be the best one for two or three seconds.
+2. **Exactly where?** Against the loop itself, within 24 ms of that place, to better than a millisecond.
+
+It says that it is not sure if there was next to nothing to hear, if two places are about as good, or if the best one is at the edge of
+those 24 ms. What is done with it, in `WaxLoop::correct()`, depends on how far that is from where the grid has the record:
+
+| beats off | it is | |
+|---|---|---|
+| up to 0.04 | the drummer | `WaxGrid::follow()`: a fifth of it is believed at each look, and for every 10 ms the tempo changes by 0.025 % |
+| up to 0.46 | a hand | `WaxGrid::moved()`: the grid is there at once |
+| more | a doubt | there is music that sounds the same half a beat on. The lamp goes out, and nothing moves |
+
+`WaxLoop::follow()` steers the loop by the grid, and only by its speed: as fast as the record, and faster or slower by what is
+between the two over 1.2 s. Never more than 2 %, and changing by no more than 2 % in a second. Closer than 3 ms and 0.05 % is close
+enough: then the speed is 1 and the samples are the record's own. Farther than 0.15 of a beat, at another tempo, in doubt, or when nobody has
+been sure for 2 s, it goes on as fast as it was. `[Wax],follow` at 0 leaves the speed at 1; the grid and the lamp know as much as before.
+
+**The lamp** is `WaxLoop::isInLine()`: whether `letGo()` would find a bar to meet the record on with no more than 2 % of
+bending, now or at any moment until the next bar. That is up to 0.09 of a beat.
+
+How long the lamp stayed green after something had happened to the record, on 81 songs with the real detector and everything else
+simulated (half of the songs / nine in ten):
+
+| | by the detector alone | now |
+|---|---|---|
+| pushed by 0.2 to 0.4 of a beat, loops of 1 to 16 | 12 / 17 s | 2.4 / 5.6 s |
+| pushed by a quarter | for good in 68 of 81 | 2.6 / 6.1 s |
+| pushed by half a beat | for good in 65 of 81 | 4.6 / 11.1 s |
+| stopped by hand / needle up | 0.8 / 0.6 s | the same |
+| pitch fader 3 % | 4.1 / 6.1 s | 3.4 / 6.1 s |
+| pitch fader 1 % | 5.1 / 8.1 s | the loop follows; green, and rightly so, for 93 % of the next minute |
+| left alone: green though more than 30 ms off | 1.1 to 1.4 % of the time | 1.3 to 1.5 %; 0 without the nine songs that drift by themselves |
+
+Within 30 ms of a made-up drummer on the same songs (the tempo wanders by 0.5 %, 1.4 at most), without the glue and with it: loops of
+4 beats 23 and 84 % of the time, 16 beats 17 and 74 %; with one half as wild 47 and 97 %. The real ones are in
+[live-loop.md](live-loop.md#how-well-it-works). They were measured by comparing what was heard with the record afterwards, over 2 s at
+a time; the machine-made songs by the clock, as their tempo is known. On those, the glue costs a little evenness: the speed is exactly 1 for
+85 % of the time, and more than half a percent off for 1 % of it, once a minute.
+
+Tried and left out:
+
+- Moving the loop where it starts again, instead of its speed: once a round is too rare for a loop of 16, and a step of 20 ms is heard.
+- Hits compared as sharp as they are, also in the first look: real drummers were in line for 83 % of the time instead of 88.
+- Catching up in 0.6 s: on machine-made music a misreading of 3 ms was then heard as half a percent, 2.8 times a minute.
+  In 2 s: drummers get away more often.
+- Putting the lamp out when nobody has been sure for 1, 1.5, 2 or 3 s, always or only with a drummer who wanders: that costs two to four
+  times as much green that is right as it saves green that is wrong.
 
 ## Building and trying it on a Mac
 

@@ -893,11 +893,29 @@
               <ButtonState>LeftButton</ButtonState>
             </Connection>
           </PushButton>
+          <!-- Are the loop and the record together? Dark without a loop, a ring while the
+               record has no beat (1) or is somewhere else (2), and full when it would take
+               over in time (3). -->
           <WidgetGroup>
             <ObjectName>DeckLoopJumpFiller</ObjectName>
             <Layout>horizontal</Layout>
             <SizePolicy>me,min</SizePolicy>
-            <Children/>
+            <Children>
+              <PushButton>
+                <ObjectName>WaxInLine</ObjectName>
+                <Tooltip>Full: the record is on the loop's beat, and takes over in time when it is let go. A ring: it is not.</Tooltip>
+                <Size>20f,20f</Size>
+                <NumberStates>4</NumberStates>
+                <State><Number>0</Number><Text></Text></State>
+                <State><Number>1</Number><Text></Text></State>
+                <State><Number>2</Number><Text></Text></State>
+                <State><Number>3</Number><Text></Text></State>
+                <Connection>
+                  <ConfigKey><Variable name="Group"/>,wax_in_line</ConfigKey>
+                  <ConnectValueFromWidget>false</ConnectValueFromWidget>
+                </Connection>
+              </PushButton>
+            </Children>
           </WidgetGroup>
           <PushButton>
             <ObjectName>WaxShorter</ObjectName>

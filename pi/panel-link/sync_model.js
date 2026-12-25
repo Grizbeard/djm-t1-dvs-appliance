@@ -233,7 +233,7 @@ class Mixxx {
                 if (!late && !(s < w.settled)) w.at += 0.5 * wrap(near() + 1.5 * gauss() - w.at, P);
             }
         }
-        const l = w.loop; let state = 0, at = w.at, P = w.P;
+        const l = w.loop; let state = 0, at = w.at, P = w.P, speed = 1;
         if (l && s >= l.at && !l.done) {
             if (!l.P) { l.P = w.P; l.from = w.at + Math.round((t - w.at) / w.P) * w.P; l.closes = l.from + l.beats * l.P; }
             state = t < l.closes ? 1 : 2;
@@ -244,10 +244,16 @@ class Mixxx {
                 }
                 state = 3;
             }
-            if (l.back && t >= l.back) { l.done = true; state = 0; } else if (state > 1) { at = l.from; P = l.P; }
+            if (l.back && t >= l.back) { l.done = true; state = 0; } else if (state > 1) {
+                // SPEED: it is played faster and slower, to stay with a drummer
+                if (l.speed) speed = l.speed(s);
+                l.ahead = (l.ahead || 0) + (speed - 1) * BUF_MS;
+                at = l.from - l.ahead; P = l.P;
+                (l.places = l.places || []).push([t, (t - at) / P]);
+            }
         }
         const i = P ? (t - at) / P : 0;
-        this.put(g, "wax_loop_state", state); this.put(g, "wax_bpm", P ? 60000 / P : 0);
+        this.put(g, "wax_loop_state", state); this.put(g, "wax_bpm", P ? 60000 / P * speed : 0);
         this.put(g, "wax_beat_distance", i - Math.floor(i)); this.put(g, "wax_count", P ? ((Math.floor(i) % 4) + 4) % 4 + 1 : 0);
     }
     // -- one audio callback
@@ -487,7 +493,11 @@ function mix(script, exe, o) {
     if (o.loop) {           // the hits of the loop in place of the record's while it lasted
         const l = o.loop, back = l.back || 1e9;
         heard = beats.filter((b) => b < l.closes - 50 || b > back - 50);
-        for (let b = l.closes; b < Math.min(back - 50, o.seconds * 1000); b += l.P) heard.push(b - TOLD_MS);
+        if (l.speed) for (let i = 1; i < l.places.length; i++) {
+            const [[t, a], [u, b]] = [l.places[i - 1], l.places[i]], k = Math.floor(b);
+            if (a < k && t < back - 50) heard.push(t + (u - t) * (k - a) / (b - a) - TOLD_MS);
+        }
+        else for (let b = l.closes; b < Math.min(back - 50, o.seconds * 1000); b += l.P) heard.push(b - TOLD_MS);
         heard.sort((a, b) => a - b);
     }
     return { m, t0, beats, press: press / 1000, e: apart(m, 1, heard, t0, share, thru), told };
@@ -646,6 +656,13 @@ function scenarios(script, exe) {
         const g = r.map((x) => rates(x.m, 1, 45, 61, x.t0));
         row("SYNC to a loop" + name, `during it 95 % within ${Math.max(...during.map((x) => x.p95)).toFixed(1)} ms, tempo ${Math.min(...g.map((x) => x.lo)).toFixed(2)}-${Math.max(...g.map((x) => x.hi)).toFixed(2)}; let go, with the record again after ${f1(mid(after))} s (worst ${f1(worst(after))})`);
         check("loop" + name, Math.max(...during.map((x) => x.p95)) < 8 && worst(after) < 20 && Math.max(...g.map((x) => x.hi)) < 124.6 && Math.min(...g.map((x) => x.lo)) > 123.4);
+    }
+    // The loop is eased along with a drummer: by WIDE at most, up and down in LONG seconds.
+    for (const [name, wide, long, limit] of [["a steady drummer", 0.003, 30, 3], ["an ordinary one", 0.008, 20, 3], ["a wild one", 0.02, 7, 8]]) {
+        const r = many(6, (i) => mix(script, null, { wax: true, tempo: steady(124), track: 125, seconds: 110, syncAt: 14, playAt: 20, off: 10, loop: { at: 40.1 + i / 3, beats: 4, until: 95, speed: (t) => 1 + wide * Math.sin(2 * Math.PI * (t - 42) / long) } }));
+        const s = r.map((x) => stats(x.e, 46, 94)), g = r.map((x) => rates(x.m, 1, 46, 94, x.t0));
+        row("SYNC to a loop of " + name, `95 % within ${Math.max(...s.map((x) => x.p95)).toFixed(1)} ms, worst beat ${Math.max(...s.map((x) => x.max)).toFixed(1)}; tempo ${Math.min(...g.map((x) => x.lo)).toFixed(2)}-${Math.max(...g.map((x) => x.hi)).toFixed(2)}`);
+        check("loop of " + name, Math.max(...s.map((x) => x.p95)) < limit);
     }
     {
         const r = many(4, () => mix(script, null, { wax: true, tempo: steady(124), silent: (t) => (t >= 50 ? "gone" : "music"), track: 125, seconds: 90, syncAt: 14, playAt: 20, off: 10, loop: { at: 40.1, beats: 4, until: 70 } }));

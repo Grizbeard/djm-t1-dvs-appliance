@@ -570,6 +570,27 @@ WTrackProperty,
   background-color: #161106;
   color: #ffb10a;
 }
+/* Is the record with the loop? No beat, somewhere else, and yes. A ring or full, so that it can
+   be told on a scheme of one hue. */
+#Mixxx #WaxLoopRow WPushButton#WaxInLine[displayValue="0"] {
+  background: transparent;
+  border: none;
+}
+#Mixxx #WaxLoopRow WPushButton#WaxInLine[displayValue="1"] {
+  background: transparent;
+  border: 3px solid #ffb10a;
+  border-radius: 10px;
+}
+#Mixxx #WaxLoopRow WPushButton#WaxInLine[displayValue="2"] {
+  background: transparent;
+  border: 3px solid #ffb10a;
+  border-radius: 10px;
+}
+#Mixxx #WaxLoopRow WPushButton#WaxInLine[displayValue="3"] {
+  background: #ffb10a;
+  border: 3px solid #ffb10a;
+  border-radius: 10px;
+}
 #Mixxx #WaxCountRow WPushButton#WaxCount[displayValue="0"] {
   background-color: #161106;
   color: #8e6e29;
