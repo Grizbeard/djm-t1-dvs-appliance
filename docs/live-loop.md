@@ -20,7 +20,7 @@ With thru on and a record playing:
 | AUTO LOOP, push | loop from here: starts at the nearest beat, is heard while it fills, then repeats. **Push again: back to the record** at the end of the bar |
 | SHIFT + push | loop the beats that just played, at once. While it loops: back on the next beat |
 | hot cue 1 to 4 | "this beat is the 1" (or 2, 3, 4). Their lights count along |
-| SHIFT + hot cue 1, 2, 3 | the count is half a beat over; the tempo should be half; double |
+| SHIFT + hot cue 1, 2, 3 | the count is half a beat over (once more: back again); the tempo should be half; double |
 | SHIFT + AUTO LOOP, turn | the beat 2 ms earlier or later a step |
 | SHIFT + CH CUE (TAP) | listen for the tempo again |
 
@@ -29,25 +29,35 @@ The panel has the same on the deck: the count where the hot cues are, then **loo
 pressed before there was a sure tempo. Then nothing happens to the sound; wait until the count runs.
 
 - **The count starts on the wrong beat** three times out of four, because the detector hears beats, not bars. Press
-  hot cue 1 on the one. It stays right from then on, also through a loop, until the needle is lifted. If nothing was
-  pressed, a loop's first beat counts as the one.
+  hot cue 1 on the one, or tap 1, 2, 3, 4 along with it. It stays right from then on, also through a loop, until the needle is
+  lifted. Pressed before the count runs, it is remembered, and the count starts from it. If nothing was pressed, a loop's first
+  beat counts as the one.
+- **If the lights run at half or twice the speed,** put the tempo right with SHIFT + hot cue 3 or 2, before or after counting: the
+  beat you tapped last keeps its number.
 - **If the lights change between the beats,** the detector is half a beat over. In 8 of 81 songs it was, from start to finish.
   Press hot cue 1 on the one all the same: pressed between two of its beats, it takes yours at once. That put 6 of the 8 right.
   About a quarter of a beat over (2 of 81) it has to be told twice, because one press could be a slip.
 - **While a loop plays,** the hot cues and SHIFT + AUTO LOOP are about what you hear, the loop. They count for the record too if
   the two are in time. If they are not, because you have changed the record, say its one once it is back. Half and double
-  tempo wait until the loop is over: it keeps its beats.
-- **After a needle drop, or a push on the record by hand,** the beat has to find its place again. Tried on 81 songs: 7 s after a
-  needle drop, or 12 s after a push, three out of four were right again, and about one in ten was still wrong a minute later. A
-  hot cue pressed on the beat puts it right sooner, and says which beat it is.
-- **With the needle up there is nothing to loop:** the button says *no beat*. A loop that was playing plays on, but cannot be
-  made longer than what was heard before the needle was lifted.
+  tempo change the record's beats; the loop keeps its own length and lights until it is over.
+- **After the needle was up it is another record,** wherever it comes down: the count goes dark and starts anew once the tempo is
+  known. Half of the songs take 7 s for that, nine out of ten at most 18 s. Until then the loop button says *no beat*. A record
+  that a hand has held still for a quarter of a second or more is the same to it: all it hears is that nothing comes.
+- **Lift the needle under a loop** and the loop plays on. It cannot be made longer than what was heard before, and if the lift
+  itself got into it, it is cut to half its beats. A loop that was still filling is dropped. If you let go before the next record's
+  count runs, that record comes in with the echo at the end of the loop's bar, wherever its own beat is.
+- **After moving the pitch fader, wait 5 s** before you loop or press a hot cue. The new tempo is heard about 4 s late, and a loop
+  pushed sooner has the old length.
+- **After a push on the record by hand** the beat has to find its place again. Tried on 81 songs: after 12 s three out of four were
+  right, and about one in ten was still wrong a minute later. A hot cue pressed on the beat puts it right sooner, and says which
+  beat it is.
 - **The waveform:** "now" is in the middle, as in a track's, so the record's beats stand above the other deck's.
   To the right there is only what can be known: faint dashed lines where its next beats should be, with bar
   numbers. While a loop runs it takes the upper two thirds, and the record goes on as a thin strip under it. If
   the beats of the two are in line, it is a good moment to go back.
 - **SYNC** (options > records > **vinyl sync** on): hold SYNC on the other deck and its track follows the record,
-  and the loop while there is one. When the loop is let go, the track stays with the record.
+  and the loop while there is one. When the loop is let go, the track stays with the record. When you change the record, the
+  track plays on at its own tempo; to follow the new one, switch SYNC off and on again.
 - **The track that is loaded on the deck is never touched**: no cue, loop or grid of it changes.
 
 ## Switching it off
@@ -89,7 +99,7 @@ pc/deploy-extras.sh live-loop           # Mixxx, kiosk, skin, mapping, detector,
 ```
 
 The first two are needed only after a change to Mixxx: the package that goes with this branch is
-`mixxx-appliance-live_2.7.0~live202612250929+g37643663_arm64.deb`.
+`mixxx-appliance-live_2.7.0~live202612251631+g99ce41a8_arm64.deb`.
 
 The box needs internet for that, once. Then restart the Pi, because the kiosk itself has changed. After that `mixxx-kiosk use live` and `use stock`
 on the Pi switch between the two in about 15 seconds ([pi/kiosk](../pi/kiosk/README.md)).
@@ -117,6 +127,9 @@ then 8 and 16, then SHIFT. SYNC last; **track later** on the options page may ha
 - **SYNC** keeps a track within about 5 ms of the record (9 at worst, on four songs), and stays there when a loop starts and
   ends. After the pitch fader was moved the tempo has to be heard anew: after a quick 3 % the two were up to 114 ms apart, and
   within 5 ms again 13 s later. Measured in Mixxx's engine; the sound card, the mixer and the needle come on top.
+- **Another record.** The needle was moved 217 times between 24 of the owner's tracks, and a loop of 4 pushed 1 to 25 s after each.
+  Not one had the wrong length: in the first 6 s all were refused, after 8 s 4 in 10, after 15 s 2 in 10, after 25 s none. Hot
+  cue 1 pressed on a beat within about 4 s of the needle coming down counted from that beat in 204 of 204.
 - **What it costs:** about 0.01 ms of every 5.3 ms audio buffer for two decks (timed on the Mac and scaled to
   the Pi), 1.1 % of a core for finding the beat, and 17 MB a deck.
 
@@ -128,7 +141,8 @@ then 8 and 16, then SHIFT. SYNC last; **track later** on the options page may ha
 - A record changed by hand while a loop plays. In the tests it works: the loop goes on, and letting go leads into the new
   record, on its beat if the tempos are near, else with an echo. But there the needle is a file that stops and starts.
 - Whether the box notices that the needle is up: that is less than −60 dB for a quarter of a second. Its inputs measured
-  −83 dB with nothing playing.
+  −83 dB with nothing playing. And whether it thinks so when it is not: a full stop in the music as quiet as that would start the
+  count anew. In the one recording there is of a real record, the quietest quarter of a second was −34 dB.
 
 ## Why it is the way it is
 
@@ -142,8 +156,9 @@ then 8 and 16, then SHIFT. SYNC last; **track later** on the options page may ha
 - **The beat is held** while a loop runs, or once a hot cue was pressed. The detector changes its mind about every two
   minutes, mostly by a quarter or half a beat, and a record does not do that: so then it is not believed. Any other place
   it stays at for 8 s means that a hand has moved the record. A push of exactly a quarter or half a beat therefore goes
-  unnoticed, until a hot cue is pressed. After the needle was up the detector is believed again whatever it says, and a
-  moved pitch fader always is.
+  unnoticed, until a hot cue is pressed. A moved pitch fader is always believed.
+- **After the needle was up nothing is kept.** At first the old tempo stood until the detector had noticed the new one by itself.
+  Then a loop pushed one second after a change of record was out of time in 214 of 217 tries, and after 15 s still in 68.
 - **No guess at the coming music** (the owner agreed). Copying what played a few bars ago into the empty half was measured
   on 103 tracks (17,176 bars): two bars back looks right for 43 % of bars and clearly wrong for 19 %, four bars
   back 43 % and 26 %. It would be wrong just where the music changes.

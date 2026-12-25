@@ -1,6 +1,6 @@
-From 2605d1e957c8f5f4123627fcae45ab5ebba3fedb Mon Sep 17 00:00:00 2001
+From 6713b3e1a77d9146fb37feae467f49663c3160f1 Mon Sep 17 00:00:00 2001
 From: Blaine Booher <booherbg@users.noreply.github.com>
-Date: Fri, 25 Dec 2026 03:17:52 -0600
+Date: Fri, 25 Dec 2026 10:17:59 -0600
 Subject: [PATCH] Loop, count and show a record that is playing on passthrough
 
 A deck on passthrough copies its input to its output. WaxDeck sits on that
@@ -26,13 +26,15 @@ plays, lined up with the other decks', and the loop above it.
 - The track that is loaded on the deck is never touched.
 
 The controls and the reasons are in docs/live-loop-build.md of the DJM-T1
-appliance's repository. This is these commits in one, up to 376436634f:
+appliance's repository. This is these commits in one, up to 99ce41a84a:
 
   270f63f Loop, count and show a record that is playing on passthrough
   44b22ce Wax: tell a panel which of its buttons are the record's
   61e0701 Wax: hold the beat while a loop runs, and come back on one of the record's
   06bc754 Wax: follow the needle and the hand, let nothing tick, count what is heard
   3764366 Wax: a pad pressed between two of our beats moves them there
+  fb8cbc9 Wax: a record changed is another record, and nothing that was said is lost
+  99ce41a Wax: put right after it was counted, a beat keeps its number
 
 This text was written autonomously by an AI agent (Claude).
 
@@ -40,36 +42,36 @@ Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
 ---
  CMakeLists.txt                                |   22 +
  lib/djmt1-bpm/README.md                       |    2 +
- lib/djmt1-bpm/djmt1_bpm.c                     | 1129 +++++++++++++++++
+ lib/djmt1-bpm/djmt1_bpm.c                     | 1129 ++++++++++++
  lib/djmt1-bpm/djmt1_bpm.h                     |   50 +
  src/engine/channels/enginedeck.cpp            |   13 +
  src/engine/channels/enginedeck.h              |    4 +
- src/engine/wax/waxdeck.cpp                    |  441 +++++++
- src/engine/wax/waxdeck.h                      |  127 ++
- src/engine/wax/waxgrid.cpp                    |  286 +++++
- src/engine/wax/waxgrid.h                      |  139 ++
+ src/engine/wax/waxdeck.cpp                    |  464 +++++
+ src/engine/wax/waxdeck.h                      |  129 ++
+ src/engine/wax/waxgrid.cpp                    |  305 +++
+ src/engine/wax/waxgrid.h                      |  149 ++
  src/engine/wax/waxhistory.cpp                 |   42 +
  src/engine/wax/waxhistory.h                   |   38 +
  src/engine/wax/waxlane.cpp                    |   13 +
  src/engine/wax/waxlane.h                      |   35 +
- src/engine/wax/waxloop.cpp                    |  691 ++++++++++
- src/engine/wax/waxloop.h                      |  210 +++
+ src/engine/wax/waxloop.cpp                    |  763 ++++++++
+ src/engine/wax/waxloop.h                      |  234 +++
  src/engine/wax/waxpeaks.cpp                   |  136 ++
- src/engine/wax/waxpeaks.h                     |   73 ++
- src/engine/wax/waxtracker.cpp                 |   97 ++
- src/engine/wax/waxtracker.h                   |   58 +
- src/test/waxdeck_test.cpp                     |  843 ++++++++++++
- src/test/waxgrid_test.cpp                     |  662 ++++++++++
- src/test/waxloop_test.cpp                     |  903 +++++++++++++
- src/test/waxpeaks_test.cpp                    |  166 +++
+ src/engine/wax/waxpeaks.h                     |   73 +
+ src/engine/wax/waxtracker.cpp                 |   97 +
+ src/engine/wax/waxtracker.h                   |   61 +
+ src/test/waxdeck_test.cpp                     | 1292 +++++++++++++
+ src/test/waxgrid_test.cpp                     |  828 +++++++++
+ src/test/waxloop_test.cpp                     | 1628 +++++++++++++++++
+ src/test/waxpeaks_test.cpp                    |  166 ++
  src/test/waxrecord.h                          |   41 +
- .../allshader/waveformrendererwax.cpp         |  500 ++++++++
- .../renderers/allshader/waveformrendererwax.h |   97 ++
+ .../allshader/waveformrendererwax.cpp         |  506 +++++
+ .../renderers/allshader/waveformrendererwax.h |  102 ++
  .../renderers/waveformwidgetrenderer.cpp      |   42 +-
  .../renderers/waveformwidgetrenderer.h        |   29 +-
  .../widgets/allshader/waveformwidget.cpp      |    6 +
  .../widgets/allshader/waveformwidget.h        |    1 +
- 31 files changed, 6874 insertions(+), 22 deletions(-)
+ 31 files changed, 8378 insertions(+), 22 deletions(-)
  create mode 100644 lib/djmt1-bpm/README.md
  create mode 100644 lib/djmt1-bpm/djmt1_bpm.c
  create mode 100644 lib/djmt1-bpm/djmt1_bpm.h
@@ -1419,10 +1421,10 @@ index 26dae14..b18dfef 100644
  };
 diff --git a/src/engine/wax/waxdeck.cpp b/src/engine/wax/waxdeck.cpp
 new file mode 100644
-index 0000000..7132135
+index 0000000..a241f99
 --- /dev/null
 +++ b/src/engine/wax/waxdeck.cpp
-@@ -0,0 +1,441 @@
+@@ -0,0 +1,464 @@
 +#include "engine/wax/waxdeck.h"
 +
 +#include <algorithm>
@@ -1446,8 +1448,6 @@ index 0000000..7132135
 +constexpr double kQuietSeconds = 0.25;
 +// It makes a noise when it is lifted, about so long before.
 +constexpr double kLiftSeconds = 0.25;
-+// After so long, what comes next does not belong to what was before.
-+constexpr double kGoneSeconds = 1.0;
 +
 +// What wax_loop_state says.
 +constexpr int kRefused = 4;
@@ -1621,6 +1621,8 @@ index 0000000..7132135
 +    m_pLane->peaks.clear();
 +    m_oldest = m_history.end();
 +    m_quiet = 0;
++    m_halfLater = false;
++    m_size = 0;
 +    m_refusedUntil = 0;
 +    m_apartAt = 0;
 +    m_commands = 0;
@@ -1650,20 +1652,29 @@ index 0000000..7132135
 +    m_refusedUntil = m_history.end() + static_cast<std::int64_t>(m_sampleRate / 2);
 +}
 +
-+void WaxDeck::obey() {
++void WaxDeck::obey(int frames) {
 +    const int commands = m_commands.exchange(0);
 +    if (commands & Restart) {
 +        // Forget the tempo and listen again. A loop goes on.
 +        m_grid.reset();
-+        m_listening = m_tracker.listen(m_history.end());
++        if (!isNeedleUp()) {
++            m_listening = m_tracker.listen(m_history.end());
++        }
 +    }
 +    // What the DJ says of the beat is said of what is heard. Under a loop it is true of the
 +    // record too if the two are in time. Without a beat it is not kept for the next record.
 +    const bool ofTheRecord = m_loop.isInTime(m_grid);
++    // And that was two buffers ago when it was pressed, on average: these frames have only just
++    // come in, and the ones before are being heard. For the loop that is one, which has not got
++    // to these yet.
++    const double heard = static_cast<double>(m_history.end() - 2 * frames);
 +    if (commands & ShiftHalf) {
-+        m_loop.shiftBeats(m_loop.framesPerBeat() / 2);
++        // Pressed again it is all as it was, with the same count.
++        const double beats = m_halfLater ? -0.5 : 0.5;
++        m_halfLater = !m_halfLater;
++        m_loop.shiftBeats(beats * m_loop.framesPerBeat());
 +        if (ofTheRecord) {
-+            m_grid.shiftHalf();
++            m_grid.shift(beats * m_grid.framesPerBeat(), heard);
 +        }
 +    }
 +    const double nudge = m_nudge.exchange(0) * m_sampleRate / 1000;
@@ -1677,28 +1688,32 @@ index 0000000..7132135
 +    if (count > 0) {
 +        if (ofTheRecord) {
 +            // A loop has its beats from the record: if those were wrong, so are the loop's.
-+            m_loop.shiftBeats(m_grid.countNow(static_cast<double>(m_history.end()), count));
++            m_loop.shiftBeats(m_grid.countNow(heard, count));
 +        } else {
 +            m_grid.forgetCount();
-+            if (WaxGrid::isBetween(m_loop.beatFromOne())) {
++            if (WaxGrid::isBetween(m_loop.beatFromOne(frames))) {
 +                m_loop.shiftBeats(m_loop.framesPerBeat() / 2);
 +            }
 +        }
-+        m_loop.countNow(count);
++        m_loop.countNow(count, frames);
 +    }
-+    // A loop keeps its beats.
++    // A loop keeps the length of its beats.
 +    if (commands & DoubleTempo) {
 +        m_grid.doubleTempo();
 +    }
 +    if (commands & HalveTempo) {
 +        m_grid.halveTempo();
 +    }
++    if (commands & (DoubleTempo | HalveTempo) && ofTheRecord) {
++        m_loop.countLike(m_grid);
++    }
++    if (count > 0 || commands & (ShiftHalf | DoubleTempo | HalveTempo)) {
++        m_loop.planAgain(m_grid);
++    }
 +
 +    const WaxLoop::State state = m_loop.state();
 +    if (!m_pSwitches->pLoop->toBool()) {
-+        if (state != WaxLoop::State::Off && state != WaxLoop::State::Leaving) {
-+            m_loop.stop();
-+        }
++        m_loop.stop();
 +        return;
 +    }
 +    if (commands & (ShorterLoop | LongerLoop)) {
@@ -1709,44 +1724,53 @@ index 0000000..7132135
 +    }
 +    const int beats = std::clamp(
 +            static_cast<int>(std::lround(m_pLoopSize->get())), kLeastBeats, kMostBeats);
++    const bool turned = beats != m_size;
 +    // Once the record is back, a push is for the next loop.
 +    const bool on = state != WaxLoop::State::Off && !m_loop.isGoing();
 +    if (commands & (FromHere | Last)) {
++        m_refusedUntil = 0; // that was the one before
 +        if (on && commands & FromHere) {
-+            m_loop.letGo(m_grid, static_cast<WaxLoop::Exit>(static_cast<int>(m_pSwitches->pExit->get())));
++            const int exit = static_cast<int>(m_pSwitches->pExit->get());
++            m_loop.letGo(m_grid, static_cast<WaxLoop::Exit>(exit));
 +        } else if (on) {
 +            m_loop.cut(m_grid);
-+        } else if (isNeedleUp() ||
-+                !(commands & FromHere ? m_loop.fromHere(m_grid, beats)
-+                                      : m_loop.last(m_grid, beats, m_oldest))) {
++        } else if (!(commands & FromHere ? m_loop.fromHere(m_grid, beats)
++                                         : m_loop.last(m_grid, beats, m_oldest))) {
 +            refuse();
 +        }
-+    } else if (on && state != WaxLoop::State::Leaving && !m_loop.resize(beats)) {
-+        m_pLoopSize->set(m_loop.beats());
++    } else if (turned && state != WaxLoop::State::Off && !m_loop.resize(beats)) {
++        m_pLoopSize->set(m_size);
 +        refuse();
++        return;
 +    }
++    m_size = beats;
 +}
 +
 +bool WaxDeck::isNeedleUp() const {
 +    return m_quiet >= kQuietSeconds * m_sampleRate;
 +}
 +
++// Wherever it comes down again, that is another record: in another place at least, and very
++// likely at another tempo. What the tracker knew would be believed for seconds, and be wrong.
 +void WaxDeck::listenForTheNeedle(const CSAMPLE* pIn, int frames) {
-+    if (SampleUtil::maxAbsAmplitude(pIn, frames * mixxx::kEngineChannelOutputCount) >= kQuiet) {
-+        m_quiet = 0;
-+        return;
-+    }
-+    m_quiet = std::min(m_quiet + frames, static_cast<int>(kGoneSeconds * m_sampleRate));
-+    if (!isNeedleUp()) {
++    const bool wasUp = isNeedleUp();
++    const int samples = frames * mixxx::kEngineChannelOutputCount;
++    const bool quiet = SampleUtil::maxAbsAmplitude(pIn, samples) < kQuiet;
++    m_quiet = quiet ? std::min(m_quiet + frames, static_cast<int>(m_sampleRate)) : 0;
++    if (isNeedleUp() == wasUp) {
 +        return;
 +    }
 +    const std::int64_t end = m_history.end();
-+    m_grid.needleUp(static_cast<double>(end));
++    if (wasUp) {
++        m_oldest = end - frames;
++        m_listening = m_tracker.listen(m_oldest);
++        return;
++    }
++    m_tracker.rest();
++    m_listening = 0; // news of the record that was on is nobody's
++    m_grid.reset();
 +    if (m_loop.recordEnds(end - m_quiet - static_cast<int>(kLiftSeconds * m_sampleRate))) {
 +        refuse();
-+    }
-+    if (m_quiet >= kGoneSeconds * m_sampleRate) {
-+        m_oldest = end;
 +    }
 +}
 +
@@ -1784,7 +1808,7 @@ index 0000000..7132135
 +        }
 +    }
 +    if (enabled) {
-+        obey();
++        obey(frames);
 +    } else {
 +        // Switched off under a loop: the record comes back first, as fast as it can.
 +        m_loop.stop();
@@ -1824,8 +1848,9 @@ index 0000000..7132135
 +    }
 +    const bool beat = framesPerBeat > 0;
 +    const std::int64_t playing = static_cast<std::int64_t>(std::floor(fromOne));
++    const std::int64_t bar = std::max<std::int64_t>(WaxGrid::barOf(playing), 0);
 +    show(m_pCount, beat ? WaxGrid::countOf(playing) : 0);
-+    show(m_pBar, beat ? static_cast<double>(std::max<std::int64_t>(WaxGrid::barOf(playing), 0)) : 0);
++    show(m_pBar, beat ? static_cast<double>(bar) : 0);
 +    show(m_pBpm, beat ? 60 * m_sampleRate / framesPerBeat : 0);
 +    show(m_pBeatDistance, beat ? fromOne - static_cast<double>(playing) : 0);
 +    const double apart = m_loop.apart(m_grid) / m_sampleRate * 1000;
@@ -1866,10 +1891,10 @@ index 0000000..7132135
 +}
 diff --git a/src/engine/wax/waxdeck.h b/src/engine/wax/waxdeck.h
 new file mode 100644
-index 0000000..a006dd0
+index 0000000..541cb29
 --- /dev/null
 +++ b/src/engine/wax/waxdeck.h
-@@ -0,0 +1,127 @@
+@@ -0,0 +1,129 @@
 +#pragma once
 +
 +#include <QObject>
@@ -1951,7 +1976,7 @@ index 0000000..a006dd0
 +    void halt();
 +    void listenForTheNeedle(const CSAMPLE* pIn, int frames);
 +    bool isNeedleUp() const;
-+    void obey();
++    void obey(int frames);
 +    void refuse();
 +    void publish(int frames);
 +
@@ -1969,6 +1994,8 @@ index 0000000..a006dd0
 +    double m_sampleRate{48000};
 +    std::int64_t m_oldest{}; // this record began here
 +    int m_quiet{};           // so many frames ago there was a sound
++    bool m_halfLater{};      // half a beat, says the DJ
++    int m_size{};            // what wax_loop_size was (a loop may have had to be shorter)
 +    std::int64_t m_refusedUntil{};
 +    std::int64_t m_apartAt{};
 +
@@ -1999,12 +2026,13 @@ index 0000000..a006dd0
 +};
 diff --git a/src/engine/wax/waxgrid.cpp b/src/engine/wax/waxgrid.cpp
 new file mode 100644
-index 0000000..a5d54b5
+index 0000000..d391139
 --- /dev/null
 +++ b/src/engine/wax/waxgrid.cpp
-@@ -0,0 +1,286 @@
+@@ -0,0 +1,305 @@
 +#include "engine/wax/waxgrid.h"
 +
++#include <algorithm>
 +#include <cmath>
 +
 +namespace {
@@ -2028,8 +2056,8 @@ index 0000000..a5d54b5
 +constexpr int kInsist = 3;
 +constexpr int kInsistTrusted = 8;
 +constexpr double kSamePlace = 0.04;
-+// So long after it has begun, the needle has come down or the DJ has pressed off the beat, the
-+// tracker is sure of the place. And so long the DJ may take to press again.
++// So long after it has begun, or the DJ has pressed off the beat, the tracker is sure of the
++// place. So long the DJ may take to press again, and so long what was pressed is remembered.
 +constexpr double kOpenSeconds = 20.0;
 +// A button pressed on a beat is this close to it, and if it is this far away, it is not one.
 +constexpr double kOnBeat = 0.10;
@@ -2055,6 +2083,11 @@ index 0000000..a5d54b5
 +}
 +
 +void WaxGrid::reset() {
++    lose();
++    m_pressed = 0;
++}
++
++void WaxGrid::lose() {
 +    if (m_valid) {
 +        m_epoch++;
 +    }
@@ -2108,7 +2141,7 @@ index 0000000..a5d54b5
 +            waitForTempo(now);
 +            return;
 +        }
-+        reset();
++        lose();
 +        update(beats, now);
 +        return;
 +    }
@@ -2121,15 +2154,25 @@ index 0000000..a5d54b5
 +        m_anchorIndex = std::llround((beat - now) / period);
 +        m_one = 0;
 +        m_openUntil = now + kOpenSeconds * m_sampleRate;
++        m_placedAt = now;
++        if (m_pressed > 0 && now - m_pressedAt < kOpenSeconds * m_sampleRate) {
++            // The DJ was quicker.
++            countNow(m_pressedAt, m_pressed);
++            if (std::abs(m_said) > kOffBeat * m_period) {
++                // But was on no beat of ours, nor between two: the place may still be anywhere.
++                m_openUntil = now + kOpenSeconds * m_sampleRate;
++            }
++        }
 +        return;
 +    }
 +
 +    anchorAt(nearest(now));
 +    m_period = period;
 +    if (std::abs(m_faderPeriod / period - 1) > kFaderChange) {
-+        // The fader has moved, at once or little by little, and all of it was noticed late:
-+        // so many beats more, or fewer, have gone by since.
-+        m_anchor -= kFaderSeconds * m_sampleRate * (1 - period / m_faderPeriod);
++        // The fader has moved, at once or little by little, and all of it was noticed late. The
++        // beats are so far apart since then, or since the DJ has moved them to where they were.
++        const double since = std::max(now - kFaderSeconds * m_sampleRate, m_placedAt);
++        m_anchor = since + (m_anchor - since) * period / m_faderPeriod;
 +        m_faderPeriod = period;
 +        m_elsewhere = 0;
 +        m_settled = now + kSettleSeconds * m_sampleRate;
@@ -2164,13 +2207,6 @@ index 0000000..a5d54b5
 +    }
 +}
 +
-+void WaxGrid::needleUp(double now) {
-+    m_openUntil = now + kOpenSeconds * m_sampleRate;
-+    m_trusted = false;
-+    m_counted = false;
-+    m_said = 0;
-+}
-+
 +// static
 +bool WaxGrid::isBetween(double beat) {
 +    return std::abs(wrapHalf(beat)) > kBetween;
@@ -2201,6 +2237,7 @@ index 0000000..a5d54b5
 +    }
 +    m_one = index - (count - 1);
 +    m_counted = true;
++    m_countedBeat = index;
 +    trust();
 +}
 +
@@ -2212,6 +2249,8 @@ index 0000000..a5d54b5
 +}
 +
 +double WaxGrid::countNow(double now, int count) {
++    m_pressed = count;
++    m_pressedAt = now;
 +    if (!m_valid) {
 +        return 0;
 +    }
@@ -2237,64 +2276,71 @@ index 0000000..a5d54b5
 +            said = wrapHalf(off - move);
 +        }
 +    }
-+    m_anchor += move * m_period;
++    if (move != 0) {
++        m_anchor += move * m_period;
++        m_placedAt = std::max(m_placedAt, now);
++    }
 +    setCount(nearest(now), count);
 +    m_said = said * m_period;
 +    m_saidUntil = now + kOpenSeconds * m_sampleRate;
 +    return move * m_period;
 +}
 +
-+void WaxGrid::shiftHalf() {
-+    if (!m_valid) {
-+        return;
-+    }
-+    m_anchor += m_period / 2;
++void WaxGrid::move(double frames) {
++    m_anchor += frames;
++    m_pressedAt += frames;
 +    trust();
 +}
 +
-+void WaxGrid::doubleTempo() {
-+    if (!m_valid || m_factor < 1) {
-+        return;
++void WaxGrid::shift(double frames, double now) {
++    if (m_valid) {
++        move(frames);
++        m_placedAt = now;
 +    }
-+    // The beat at the anchor stays one; there is a new one between every two.
-+    m_epoch++;
-+    m_factor /= 2;
-+    m_period /= 2;
-+    m_faderPeriod /= 2;
-+    m_one = m_anchorIndex - 2 * (m_anchorIndex - m_one);
-+    trust();
-+}
-+
-+void WaxGrid::halveTempo() {
-+    if (!m_valid || m_factor > 1) {
-+        return;
-+    }
-+    // Every second beat goes; the one stays.
-+    m_epoch++;
-+    if ((m_anchorIndex - m_one) % 2 != 0) {
-+        anchorAt(m_anchorIndex + 1);
-+    }
-+    m_factor *= 2;
-+    m_period *= 2;
-+    m_faderPeriod *= 2;
-+    m_one = m_anchorIndex - (m_anchorIndex - m_one) / 2;
-+    trust();
 +}
 +
 +void WaxGrid::nudge(double frames) {
-+    if (!m_valid) {
-+        return;
++    if (m_valid) {
++        move(frames);
++        m_offset += frames;
 +    }
-+    m_offset += frames;
-+    m_anchor += frames;
++}
++
++void WaxGrid::doubleTempo() {
++    if (m_valid && m_factor >= 1) {
++        stretch(0.5);
++    }
++}
++
++void WaxGrid::halveTempo() {
++    if (m_valid && m_factor <= 1) {
++        stretch(2);
++    }
++}
++
++// A new beat between every two, or every second beat goes. The one is one still. Or if the DJ
++// has said of another beat which it is, that one stays, and is that.
++void WaxGrid::stretch(double factor) {
++    const std::int64_t beat = m_counted ? m_countedBeat : m_one;
++    const int number = count(beat);
++    if (factor > 1 && (m_anchorIndex - beat) % 2 != 0) {
++        anchorAt(m_anchorIndex + 1);
++    }
++    m_factor *= factor;
++    m_period *= factor;
++    m_faderPeriod *= factor;
++    const std::int64_t since = m_anchorIndex - beat;
++    m_countedBeat = m_anchorIndex - (factor > 1 ? since / 2 : since * 2);
++    m_one = m_countedBeat - (number - 1);
++    m_epoch++;
 +    trust();
 +}
 diff --git a/src/engine/wax/waxgrid.h b/src/engine/wax/waxgrid.h
 new file mode 100644
-index 0000000..8852134
+index 0000000..5dc8f1b
 --- /dev/null
 +++ b/src/engine/wax/waxgrid.h
-@@ -0,0 +1,139 @@
+@@ -0,0 +1,149 @@
 +#pragma once
 +
 +#include <cstdint>
@@ -2326,7 +2372,7 @@ index 0000000..8852134
 +    }
 +    void setSampleRate(double sampleRate);
 +
-+    /// Forget everything: the needle is up, or another record is on.
++    /// Forget everything: the needle is up, and may come down on any other record.
 +    void reset();
 +    /// The tracker's latest word, and the position up to which it can have heard.
 +    void update(const WaxBeats& beats, double now);
@@ -2335,10 +2381,6 @@ index 0000000..8852134
 +    void setHeld(bool held) {
 +        m_held = held;
 +    }
-+    /// The needle is up, or was until now: it may come down anywhere, so for a while the
-+    /// tracker is believed whatever it says, and nobody knows the one.
-+    void needleUp(double now);
-+
 +    bool isValid() const {
 +        return m_valid;
 +    }
@@ -2385,23 +2427,33 @@ index 0000000..8852134
 +    /// Nobody knows which beat is the one any more.
 +    void forgetCount() {
 +        m_counted = false;
++        m_pressed = 0;
 +    }
 +    /// The DJ says so on the beat. If that is clearly not where we have it, and the tracker has
 +    /// it there too, or comes there soon, that is the place. But in some songs the tracker is
 +    /// half a beat over from beginning to end, and in a few a quarter. So a beat that the DJ
 +    /// has between two of ours is there, and one that is about a quarter off is when it is said
 +    /// again. Returns by how many frames the beats were moved.
++    /// Said before there is a beat, or shortly before the tracker finds another tempo, it holds
++    /// from then on.
 +    double countNow(double now, int count);
 +    /// Whether a place, in beats, is about in the middle between two of them.
 +    static bool isBetween(double beat);
-+    void shiftHalf();
++    /// The DJ says that the beats are so many frames later: half a beat, and so they are where
++    /// they should be by now. Or a little, by which the tracker is always early or late.
++    void shift(double frames, double now);
++    void nudge(double frames);
++    /// Twice as many beats, or half. One that the DJ has counted stays, with its number.
 +    void doubleTempo();
 +    void halveTempo();
-+    void nudge(double frames);
 +
 +  private:
 +    void anchorAt(std::int64_t index);
++    /// Forget the tempo and the place, but not what the DJ has just said.
++    void lose();
 +    void waitForTempo(double now);
++    void move(double frames);
++    void stretch(double factor);
 +    /// Whether the DJ has lately pressed there: so many frames off ours, give or take whole
 +    /// `period`s.
 +    bool isWhereSaid(double off, double period, double now) const;
@@ -2419,15 +2471,19 @@ index 0000000..8852134
 +    double m_factor{1};      // beats of the tracker's to one of ours: 0.5, 1 or 2
 +    double m_anchor{};       // beat m_anchorIndex is here
 +    std::int64_t m_anchorIndex{};
-+    std::int64_t m_one{}; // a beat that is the first of its bar
-+    bool m_counted{};
-+    bool m_trusted{}; // the DJ has said something, and so vouches for the place
++    std::int64_t m_one{};         // a beat that is the first of its bar
++    bool m_counted{};             // the DJ has said so,
++    std::int64_t m_countedBeat{}; // and of this beat
++    bool m_trusted{};             // the DJ has said something, and so vouches for the place
 +    bool m_held{};
 +    double m_offset{};      // nudged by this much
 +    int m_elsewhere{};      // so often in a row the tracker had it somewhere else,
 +    double m_elsewhereAt{}; // so many beats of its own away
 +    double m_settled{};     // until then the tracker does not know where the beat is
 +    double m_openUntil{};   // until then it may be anywhere
++    double m_placedAt{};    // then the beats were where the tracker first, or the DJ, had them
++    int m_pressed{};        // the DJ's latest count,
++    double m_pressedAt{};   // and where that beat was
 +    double m_said{};        // so many frames off ours the DJ has pressed, if that was far off:
 +    double m_saidUntil{};   // until then the tracker is believed if it comes there
 +    double m_unlockedSince{-1};
@@ -2588,10 +2644,10 @@ index 0000000..60e7c3f
 +};
 diff --git a/src/engine/wax/waxloop.cpp b/src/engine/wax/waxloop.cpp
 new file mode 100644
-index 0000000..d3f93ea
+index 0000000..5d39035
 --- /dev/null
 +++ b/src/engine/wax/waxloop.cpp
-@@ -0,0 +1,691 @@
+@@ -0,0 +1,763 @@
 +#include "engine/wax/waxloop.h"
 +
 +#include <algorithm>
@@ -2603,11 +2659,11 @@ index 0000000..d3f93ea
 +
 +namespace {
 +
-+constexpr int kBlock = 256;         // frames rendered at a time
-+constexpr int kMaxFrames = 1300000; // 27 s at 48 kHz: 16 beats at 36 bpm
-+constexpr int kLead = 4096;         // kept from before the start, for the join
-+constexpr int kAlikeFrames = 2048;
-+constexpr int kStep = 12; // the search for the hit goes in steps of 1/4 ms
++constexpr int kBlock = 256;             // frames rendered at a time
++constexpr int kMaxFrames = 1300000;     // 27 s at 48 kHz: 16 beats at 36 bpm
++constexpr int kLead = 4096;             // kept from before the start, for the join
++constexpr double kAlikeSeconds = 0.025; // how long lately is, in a fade
++constexpr int kStep = 12;               // the search for the hit goes in steps of 1/4 ms
 +constexpr double kMaxSampleRate = 96000;
 +
 +// The hit that belongs to a beat is this close to where the tracker has the beat.
@@ -2622,6 +2678,7 @@ index 0000000..d3f93ea
 +constexpr double kJoin = 0.008;     // before a hit
 +constexpr double kJoinSoft = 0.040; // where there is none
 +constexpr double kJumpFade = 0.015; // at any other moment
++constexpr double kStopFade = 0.005; // switched off
 +
 +constexpr double kMostBend = 0.01; // faster or slower than this would be heard
 +constexpr double kInTime = 0.1;    // beats: a button pressed on the one's is pressed on the other's
@@ -2643,16 +2700,16 @@ index 0000000..d3f93ea
 +          m_echo(static_cast<std::size_t>(kMaxSampleRate) * 2, 0.0f),
 +          m_new(kBlock * 2),
 +          m_old(kBlock * 2),
-+          m_work((std::max(kAlikeFrames * 2,
-+                          static_cast<int>(2 * (kSearch + kQuietFrom + kHitRise) * kMaxSampleRate)) +
-+                         64) *
++          m_work((static_cast<int>(2 * (kSearch + kQuietFrom + kHitRise) * kMaxSampleRate) + 64) *
 +                  2),
 +          m_energy(m_work.size() / 2 + 1) {
++    setSampleRate(m_sampleRate);
 +}
 +
 +void WaxLoop::setSampleRate(double sampleRate) {
 +    if (sampleRate > 0) {
 +        m_sampleRate = std::min(sampleRate, kMaxSampleRate);
++        m_lately = std::exp(-1 / (kAlikeSeconds * m_sampleRate));
 +    }
 +}
 +
@@ -2672,10 +2729,16 @@ index 0000000..d3f93ea
 +    m_playedBefore = 0;
 +    m_speed = 1;
 +    m_state = static_cast<double>(m_now) < m_beat ? State::Waiting : State::Filling;
++    m_nextBeats = 0; // this is it
++}
++
++// static
++bool WaxLoop::canHold(const WaxGrid& grid, int beats) {
++    return beats >= 1 && beats * grid.framesPerBeat() <= kMaxFrames;
 +}
 +
 +bool WaxLoop::start(WaxGrid& grid, std::int64_t firstBeat, int beats) {
-+    if (beats < 1 || beats * grid.framesPerBeat() > kMaxFrames) {
++    if (!canHold(grid, beats)) {
 +        return false;
 +    }
 +    grid.suppose(firstBeat, 1);
@@ -2684,6 +2747,7 @@ index 0000000..d3f93ea
 +        m_nextBeats = beats;
 +        m_nextFirst = firstBeat;
 +        m_nextEpoch = grid.epoch();
++        m_nextBeat = grid.beatAt(firstBeat);
 +    } else {
 +        begin(grid, firstBeat, beats);
 +    }
@@ -2707,11 +2771,21 @@ index 0000000..d3f93ea
 +}
 +
 +bool WaxLoop::recordEnds(std::int64_t at) {
-+    m_recordEnd = std::min(m_recordEnd, at);
 +    const bool next = m_nextBeats > 0;
 +    m_nextBeats = 0;
 +    if (m_state == State::Waiting || m_state == State::Filling) {
 +        m_state = State::Off;
++        return true;
++    }
++    if (!hasTaken()) {
++        return next;
++    }
++    m_recordEnd = std::min(m_recordEnd, at);
++    while (m_wantBeats > 1 && !isWhole(m_wantBeats)) {
++        m_wantBeats /= 2;
++    }
++    if (!isWhole(m_wantBeats)) {
++        stop();
 +        return true;
 +    }
 +    return next;
@@ -2809,51 +2883,40 @@ index 0000000..d3f93ea
 +        for (int c = 0; c < 2; c++) {
 +            const CSAMPLE* p = m_work.data() + 2 * k + c;
 +            const float y0 = p[0], y1 = p[2], y2 = p[4], y3 = p[6];
-+            pOut[2 * i + c] = y1 +
-+                    0.5f * t *
-+                            (y2 - y0 +
-+                                    t * (2 * y0 - 5 * y1 + 4 * y2 - y3 + t * (3 * (y1 - y2) + y3 - y0)));
++            const float square = 2 * y0 - 5 * y1 + 4 * y2 - y3;
++            const float cube = 3 * (y1 - y2) + y3 - y0;
++            pOut[2 * i + c] = y1 + 0.5f * t * (y2 - y0 + t * (square + t * cube));
 +        }
 +    }
 +}
 +
-+// How much two voices sound the same just now, 0 to 1: two that do add up to more than two
-+// that do not, and the fade between them must not swell or dip.
-+float WaxLoop::alike(const Voice& a, const Voice& b, std::int64_t now, int count) {
-+    count = std::min(count, kAlikeFrames);
-+    CSAMPLE* const pA = m_work.data();
-+    CSAMPLE* const pB = pA + 2 * count;
-+    const auto before = [&](const Voice& voice, CSAMPLE* pOut) {
-+        if (voice.live) {
-+            m_pHistory->read(now - count, count, pOut);
-+        } else {
-+            readLoop(static_cast<std::int64_t>(std::floor(voice.at)) - count, count, pOut);
-+        }
-+    };
-+    before(a, pA);
-+    before(b, pB);
-+    double ab = 0, aa = 1e-9, bb = 1e-9;
-+    for (int i = 0; i < 2 * count; i++) {
-+        ab += pA[i] * pB[i];
-+        aa += pA[i] * pA[i];
-+        bb += pB[i] * pB[i];
-+    }
-+    return static_cast<float>(std::clamp(ab / std::sqrt(aa * bb), 0.0, 1.0));
++// How much the two sides of a fade sound the same by now, 0 to 1: two that do add up to more than
++// two that do not, and the fade must not swell or dip. In the quiet before a kick two bars are
++// not alike, and in the kick they are.
++float WaxLoop::alike(const CSAMPLE* pA, const CSAMPLE* pB) {
++    m_ab = m_lately * m_ab + pA[0] * pB[0] + pA[1] * pB[1];
++    m_aa = m_lately * m_aa + pA[0] * pA[0] + pA[1] * pA[1] + 1e-12;
++    m_bb = m_lately * m_bb + pB[0] * pB[0] + pB[1] * pB[1] + 1e-12;
++    return static_cast<float>(std::clamp(m_ab / std::sqrt(m_aa * m_bb), 0.0, 1.0));
 +}
 +
-+void WaxLoop::jump(const Voice& to, int fadeFrames, std::int64_t now) {
-+    m_alike = alike(m_voice, to, now, fadeFrames);
++void WaxLoop::jump(const Voice& to, int fadeFrames) {
 +    m_fadingOut = m_voice;
 +    m_voice = to;
 +    m_fadeFrames = std::max(fadeFrames, 1);
 +    m_fadeDone = 0;
++    m_ab = m_aa = m_bb = 0;
 +}
 +
 +bool WaxLoop::resize(int beats) {
++    if (m_state == State::Leaving) {
++        if (m_nextBeats > 0) {
++            m_nextBeats = beats;
++        }
++        return true;
++    }
 +    const double length = beats * framesPerBeat();
-+    if (beats < 1 || length > kMaxFrames ||
-+            (beats > m_beats && static_cast<double>(m_start) + length > static_cast<double>(m_recordEnd))) {
-+        m_wantBeats = m_beats;
++    if (beats < 1 || length > kMaxFrames || !isWhole(beats)) {
 +        return false;
 +    }
 +    m_wantBeats = beats;
@@ -2865,7 +2928,7 @@ index 0000000..d3f93ea
 +    return true;
 +}
 +
-+void WaxLoop::applySize(std::int64_t now) {
++void WaxLoop::applySize() {
 +    const double perBeat = framesPerBeat();
 +    const int length = static_cast<int>(std::lround(m_wantBeats * perBeat));
 +    if (m_start + length > m_pHistory->end() || (length > m_length && length + kLead > m_kept)) {
@@ -2881,7 +2944,7 @@ index 0000000..d3f93ea
 +            to.at -= length;
 +        }
 +        m_playedBefore += (m_voice.at - to.at) / perBeat;
-+        jump(to, frames(kJumpFade), now);
++        jump(to, frames(kJumpFade));
 +    }
 +}
 +
@@ -2893,14 +2956,32 @@ index 0000000..d3f93ea
 +    return (m_voice.live ? 0 : m_playedBefore) + (at - m_shift) / framesPerBeat();
 +}
 +
-+double WaxLoop::beatFromOne() const {
-+    return static_cast<double>(m_fromOne) + beatsPlayed() - lead() / framesPerBeat();
++double WaxLoop::beatFromOne(int ago) const {
++    return static_cast<double>(m_fromOne) + beatsPlayed() - (lead() + ago) / framesPerBeat();
 +}
 +
-+void WaxLoop::countNow(int count) {
++void WaxLoop::countNow(int count, int ago) {
 +    if (hasTaken()) {
-+        m_fromOne += count - WaxGrid::countOf(std::llround(beatFromOne()));
++        m_fromOne += count - WaxGrid::countOf(std::llround(beatFromOne(ago)));
 +    }
++}
++
++void WaxLoop::countLike(const WaxGrid& grid) {
++    const double unit = gridBeat(grid);
++    if (unit == 0 || !m_settled) {
++        return;
++    }
++    const double theirs = grid.indexAt(static_cast<double>(m_now) + lead()) -
++            static_cast<double>(grid.one());
++    const double off = std::round(2 * (unit * theirs - beatsPlayed())) / 2 -
++            static_cast<double>(m_fromOne);
++    const std::int64_t beats = std::llround(std::floor(off));
++    if (off != std::floor(off)) {
++        // Only every second beat of the record's is one of the loop's, and it had the others.
++        shiftBeats(-framesPerBeat() / 2);
++    }
++    const std::int64_t bars = std::llround(static_cast<double>(beats) / WaxGrid::kBeatsPerBar);
++    m_fromOne += beats - bars * WaxGrid::kBeatsPerBar;
 +}
 +
 +void WaxLoop::shiftBeats(double frames) {
@@ -2909,6 +2990,7 @@ index 0000000..d3f93ea
 +    }
 +    if (m_settled) {
 +        m_shift += frames;
++        m_bar -= frames / framesPerBeat();
 +    } else {
 +        m_beat += frames;
 +        m_start = std::llround(m_beat);
@@ -2952,6 +3034,7 @@ index 0000000..d3f93ea
 +    const double perBeat = framesPerBeat();
 +    const int cutFade = frames(kJoin);
 +    m_state = State::Leaving;
++    m_atTheBar = false;
 +    if (exit == Exit::Cut || !inTime) {
 +        // Over before the record's hit comes.
 +        m_releaseFade = cutFade;
@@ -2997,6 +3080,7 @@ index 0000000..d3f93ea
 +    if (m_state != State::Looping) {
 +        return;
 +    }
++    m_exit = exit;
 +    const double perBeat = framesPerBeat();
 +    const double now = static_cast<double>(m_now);
 +    const double played = beatsPlayed();
@@ -3017,6 +3101,8 @@ index 0000000..d3f93ea
 +            if (std::abs(speed - 1) <= kMostBend) {
 +                m_speed = speed;
 +                release(std::llround(beat), exit, true);
++                m_atTheBar = true;
++                m_bar = static_cast<double>(bar);
 +                return;
 +            }
 +        }
@@ -3033,6 +3119,22 @@ index 0000000..d3f93ea
 +        at = grid.beatAt(beat) - lead;
 +    }
 +    release(std::llround(at), Exit::Echo, false);
++    m_atTheBar = true;
++    m_bar = static_cast<double>(bar);
++}
++
++void WaxLoop::planAgain(const WaxGrid& grid) {
++    if (m_state != State::Leaving || !m_atTheBar || m_voice.live) {
++        return;
++    }
++    const std::int64_t beat = std::llround(m_bar);
++    if (WaxGrid::countOf(m_fromOne + beat) == 1 &&
++            std::abs(m_bar - static_cast<double>(beat)) < kInTime) {
++        return; // it still is
++    }
++    quietEcho();
++    m_state = State::Looping;
++    letGo(grid, m_exit);
 +}
 +
 +void WaxLoop::cut(const WaxGrid& grid) {
@@ -3062,9 +3164,17 @@ index 0000000..d3f93ea
 +        m_state = State::Off;
 +        return;
 +    }
++    const int fade = frames(kStopFade);
++    if (m_fadeFrames - m_fadeDone > fade) {
++        // What fades out already goes on from where it is, only faster.
++        const double done = static_cast<double>(m_fadeDone) / m_fadeFrames;
++        m_fadeFrames = static_cast<int>(std::lround(fade / (1 - done)));
++        m_fadeDone = m_fadeFrames - fade;
++    }
 +    m_state = State::Leaving;
++    m_atTheBar = false;
 +    m_release = m_now;
-+    m_releaseFade = frames(0.005);
++    m_releaseFade = fade;
 +}
 +
 +void WaxLoop::reset() {
@@ -3091,7 +3201,7 @@ index 0000000..d3f93ea
 +            return;
 +        }
 +        if (now >= m_release) {
-+            jump(Voice{}, m_releaseFade, now);
++            jump(Voice{}, m_releaseFade);
 +            return;
 +        }
 +    }
@@ -3105,24 +3215,28 @@ index 0000000..d3f93ea
 +            m_state = State::Looping;
 +            // Called for in the middle of something, it needs a softer way in.
 +            const bool late = now > m_start + m_length - m_fade;
-+            jump(loop, late ? std::max(m_fade, frames(kJumpFade)) : m_fade, now);
++            jump(loop, late ? std::max(m_fade, frames(kJumpFade)) : m_fade);
 +        }
 +        return;
 +    }
-+    if (m_state == State::Looping && m_wantBeats != m_beats) {
-+        applySize(now);
++    if (m_state != State::Looping && m_state != State::Leaving) {
++        return;
++    }
++    // With the record about to take over there is no way round to finish.
++    const auto endsWithin = [&](int fade) {
++        return m_state == State::Leaving && m_release < now + fade - frames(0.001);
++    };
++    if (m_wantBeats != m_beats && !endsWithin(frames(kJumpFade))) {
++        applySize();
 +        if (isFading()) {
 +            return;
 +        }
 +    }
-+    // With the record about to take over there is no way round to finish.
-+    const bool ends = m_state == State::Leaving && m_release < now + m_fade - frames(0.001);
-+    if ((m_state == State::Looping || m_state == State::Leaving) && !ends &&
-+            m_voice.at >= m_length - m_fade) {
++    if (m_voice.at >= m_length - m_fade && !endsWithin(m_fade)) {
 +        Voice again = m_voice;
 +        again.at -= m_length;
 +        m_playedBefore += m_beats;
-+        jump(again, m_fade, now);
++        jump(again, m_fade);
 +    }
 +}
 +
@@ -3211,7 +3325,8 @@ index 0000000..d3f93ea
 +            const float in = (static_cast<float>(m_fadeDone + i) + 0.5f) / m_fadeFrames;
 +            const float out = 1 - in;
 +            // As loud all the way as either side.
-+            const float gain = 1 / std::sqrt(in * in + out * out + 2 * m_alike * in * out);
++            const float same = alike(pOld + 2 * i, pNew + 2 * i);
++            const float gain = 1 / std::sqrt(in * in + out * out + 2 * same * in * out);
 +            for (int c = 0; c < 2; c++) {
 +                const float a = pOld[2 * i + c];
 +                const float b = pNew[2 * i + c];
@@ -3233,19 +3348,32 @@ index 0000000..d3f93ea
 +    const std::int64_t end = m_pHistory->end();
 +    m_now = end;
 +    if (m_state == State::Off && m_nextBeats > 0) {
-+        if (grid.isValid() && grid.epoch() == m_nextEpoch) {
-+            begin(grid, m_nextFirst, m_nextBeats);
++        if (grid.isValid() && canHold(grid, m_nextBeats)) {
++            const bool same = grid.epoch() == m_nextEpoch;
++            begin(grid, same ? m_nextFirst : grid.nearest(m_nextBeat), m_nextBeats);
 +        }
 +        m_nextBeats = 0;
 +    }
 +    if (m_state == State::Off && !m_echoing) {
 +        return;
 +    }
-+    if ((m_state == State::Waiting || m_state == State::Filling) && grid.isValid() &&
-+            grid.epoch() == m_epoch) {
-+        // It is still the record, and the tempo gets surer while it fills.
-+        m_fromOne = m_firstBeat - grid.one();
-+        m_length = static_cast<int>(std::lround(m_beats * grid.framesPerBeat()));
++    if ((m_state == State::Waiting || m_state == State::Filling) && grid.isValid()) {
++        const double beat = gridBeat(grid);
++        if (grid.epoch() == m_epoch) {
++            // It is still the record, and the tempo gets surer while it fills.
++            m_fromOne = m_firstBeat - grid.one();
++            m_length = static_cast<int>(std::lround(m_beats * grid.framesPerBeat()));
++        } else if (beat > 0) {
++            // It was double or half, or was lost and found: this loop keeps the one it has, but
++            // the DJ goes on counting.
++            m_fromOne = std::llround(beat *
++                    (grid.indexAt(m_beat + m_shift) - static_cast<double>(grid.one())));
++        } else if (canHold(grid, m_beats)) {
++            // It was wrong, and so would the loop be: that much from the same place again.
++            begin(grid, grid.nearest(m_beat), m_beats);
++        } else {
++            m_state = State::Off;
++        }
 +    }
 +    if (!m_settled &&
 +            static_cast<double>(end) >= m_beat + frames(kSearch + kQuietFrom + kHitRise)) {
@@ -3285,10 +3413,10 @@ index 0000000..d3f93ea
 +}
 diff --git a/src/engine/wax/waxloop.h b/src/engine/wax/waxloop.h
 new file mode 100644
-index 0000000..7e27ba6
+index 0000000..3d872de
 --- /dev/null
 +++ b/src/engine/wax/waxloop.h
-@@ -0,0 +1,210 @@
+@@ -0,0 +1,234 @@
 +#pragma once
 +
 +#include <cstdint>
@@ -3348,16 +3476,22 @@ index 0000000..7e27ba6
 +    /// Loop the `beats` beats before the one nearest to now, at once. False if not that
 +    /// much has been heard since `oldest`.
 +    bool last(WaxGrid& grid, int beats, std::int64_t oldest);
-+    /// A running loop gets this long as soon as that much is there. False if it cannot.
++    /// A running loop gets this long as soon as that much is there. False if it cannot, and
++    /// then it stays as it is. One that is on its way out does, and the next one gets this long.
 +    bool resize(int beats);
-+    /// The needle was lifted there: a loop does not grow past it, and one that was not yet
-+    /// whole is forgotten. True if there was one.
++    /// The needle was lifted there: a loop does not grow past it, and one that has the lift in
++    /// it gets shorter by halves until it has not. One that was not yet whole is forgotten, or
++    /// has no good beat in it: true if there was one.
 +    bool recordEnds(std::int64_t at);
 +    /// Back to the record at the end of the bar. Before the loop has closed: forget it.
 +    void letGo(const WaxGrid& grid, Exit exit);
++    /// The DJ has just moved the count or the beats. If it was to go back at the end of a bar,
++    /// that is another moment now.
++    void planAgain(const WaxGrid& grid);
 +    /// Back to the record on its next beat.
 +    void cut(const WaxGrid& grid);
-+    /// Back to the record in 5 ms.
++    /// Back to the record in 5 ms, also if it is on its way already. Told so again and again
++    /// it is no slower.
 +    void stop();
 +    /// Forget everything: the deck is not on thru any more.
 +    void reset();
@@ -3389,9 +3523,9 @@ index 0000000..7e27ba6
 +    bool isHeard() const {
 +        return !m_voice.live || isFading() || m_echoing;
 +    }
-+    /// The beat of the loop's that is heard now, and how far into it, counted from the first
-+    /// of a bar.
-+    double beatFromOne() const;
++    /// The beat of the loop's that is heard now, or was so many frames ago, and how far into
++    /// it, counted from the first of a bar.
++    double beatFromOne(int ago = 0) const;
 +    double framesPerBeat() const {
 +        return m_beats > 0 ? static_cast<double>(m_length) / m_beats : 0;
 +    }
@@ -3399,11 +3533,14 @@ index 0000000..7e27ba6
 +    double apart(const WaxGrid& grid) const;
 +    /// Whether what the DJ says of the beat that is heard is true of the record's too.
 +    bool isInTime(const WaxGrid& grid) const;
-+    /// The DJ says so of the beat that is heard now, if it is the loop's. Its bars keep their
-+    /// numbers.
-+    void countNow(int count);
++    /// The DJ says so of the beat that is heard now, or was so many frames ago, if it is the
++    /// loop's. Its bars keep their numbers.
++    void countNow(int count, int ago = 0);
 +    /// The DJ says that its beats are so many frames later than we have them.
 +    void shiftBeats(double frames);
++    /// The record it is in time with has twice as many beats from now on, or half, and so
++    /// another one: the loop's are where that is. The numbers of its bars change by 1 at most.
++    void countLike(const WaxGrid& grid);
 +    View view() const;
 +
 +  private:
@@ -3418,6 +3555,7 @@ index 0000000..7e27ba6
 +    int frames(double seconds) const {
 +        return static_cast<int>(seconds * m_sampleRate + 0.5);
 +    }
++    static bool canHold(const WaxGrid& grid, int beats);
 +    bool start(WaxGrid& grid, std::int64_t firstBeat, int beats);
 +    void begin(const WaxGrid& grid, std::int64_t firstBeat, int beats);
 +    void settle();
@@ -3428,9 +3566,14 @@ index 0000000..7e27ba6
 +    void startEcho(double perBeat);
 +    void quietEcho();
 +    void echo(CSAMPLE* pInOut, const CSAMPLE* pLoop, std::int64_t now, int frames);
-+    void jump(const Voice& to, int fadeFrames, std::int64_t now);
-+    float alike(const Voice& a, const Voice& b, std::int64_t now, int frames);
-+    void applySize(std::int64_t now);
++    void jump(const Voice& to, int fadeFrames);
++    float alike(const CSAMPLE* pA, const CSAMPLE* pB);
++    void applySize();
++    /// Whether that much of it was heard before the needle was lifted.
++    bool isWhole(int beats) const {
++        return static_cast<double>(m_start) + beats * framesPerBeat() <=
++                static_cast<double>(m_recordEnd);
++    }
 +    /// Beats since the start, going on through every pass, and into the present one.
 +    double beatsPlayed() const;
 +    double lead() const {
@@ -3467,16 +3610,25 @@ index 0000000..7e27ba6
 +    Voice m_fadingOut;
 +    int m_fadeFrames{};
 +    int m_fadeDone{};
-+    float m_alike{};
++    // How much the two have been alike lately: the sums of a * b, a * a and b * b.
++    double m_ab{};
++    double m_aa{};
++    double m_bb{};
++    double m_lately{}; // what is left of them after a frame
 +    double m_speed{1};
 +
 +    std::int64_t m_release{};
 +    int m_releaseFade{};
++    Exit m_exit{Exit::Echo}; // as it was asked for
++    bool m_atTheBar{};       // and to be at the end of one:
++    double m_bar{};          // so many beats after the start
 +
-+    // The next one, while this one fades out.
++    // The next one, while this one fades out: from this beat on, or if the grid is another by
++    // then, from the one that is there.
 +    int m_nextBeats{};
 +    std::int64_t m_nextFirst{};
 +    int m_nextEpoch{};
++    double m_nextBeat{};
 +
 +    // The loop's own copy: the history forgets after 43 s.
 +    std::vector<CSAMPLE> m_sound;
@@ -3825,15 +3977,16 @@ index 0000000..59e6a23
 +}
 diff --git a/src/engine/wax/waxtracker.h b/src/engine/wax/waxtracker.h
 new file mode 100644
-index 0000000..0d47735
+index 0000000..26773a1
 --- /dev/null
 +++ b/src/engine/wax/waxtracker.h
-@@ -0,0 +1,58 @@
+@@ -0,0 +1,61 @@
 +#pragma once
 +
 +#include <QThread>
 +#include <atomic>
 +#include <cstdint>
++#include <limits>
 +
 +#include "control/controlvalue.h"
 +#include "engine/wax/waxgrid.h"
@@ -3871,9 +4024,11 @@ index 0000000..0d47735
 +    News news() const {
 +        return m_news.getValue();
 +    }
-+    /// For tests: up to which frame it has heard.
++    /// For tests: up to which frame it has heard. If there is no record, nobody waits for it.
 +    std::int64_t heardTo() const {
-+        return m_heardTo.load(std::memory_order_acquire);
++        return m_from.load(std::memory_order_relaxed) < 0
++                ? std::numeric_limits<std::int64_t>::max()
++                : m_heardTo.load(std::memory_order_acquire);
 +    }
 +
 +  protected:
@@ -3889,10 +4044,10 @@ index 0000000..0d47735
 +};
 diff --git a/src/test/waxdeck_test.cpp b/src/test/waxdeck_test.cpp
 new file mode 100644
-index 0000000..8b59a4d
+index 0000000..f3c8c00
 --- /dev/null
 +++ b/src/test/waxdeck_test.cpp
-@@ -0,0 +1,843 @@
+@@ -0,0 +1,1292 @@
 +#include "engine/wax/waxdeck.h"
 +
 +#include <gtest/gtest.h>
@@ -3901,6 +4056,7 @@ index 0000000..8b59a4d
 +#include <algorithm>
 +#include <cmath>
 +#include <functional>
++#include <limits>
 +#include <vector>
 +
 +#include "control/controlobject.h"
@@ -3957,9 +4113,9 @@ index 0000000..8b59a4d
 +    void play(const std::vector<CSAMPLE>& sound, double seconds) {
 +        const std::int64_t end = std::min<std::int64_t>(
 +                static_cast<std::int64_t>(seconds * 48000), sound.size() / 2);
-+        std::vector<CSAMPLE> buffer(2 * kFrames);
-+        for (; at + kFrames <= end; at += kFrames) {
-+            std::copy_n(sound.begin() + 2 * at, 2 * kFrames, buffer.begin());
++        std::vector<CSAMPLE> buffer(2 * frames);
++        for (; at + frames <= end; at += frames) {
++            std::copy_n(sound.begin() + 2 * at, 2 * frames, buffer.begin());
 +            pDeck->process(buffer.data(), buffer.size(), sampleRate);
 +            out.insert(out.end(), buffer.begin(), buffer.end());
 +            while (pDeck->tracker().isRunning() &&
@@ -3998,6 +4154,7 @@ index 0000000..8b59a4d
 +
 +    std::unique_ptr<WaxDeck> pDeck;
 +    mixxx::audio::SampleRate sampleRate{48000};
++    int frames{kFrames};
 +    std::int64_t at{};
 +    std::vector<CSAMPLE> out;
 +};
@@ -4145,6 +4302,54 @@ index 0000000..8b59a4d
 +    }
 +}
 +
++TEST_F(WaxDeckTest, TheLiftOfTheNeedleIsNotLooped) {
++    // The loop closes at beat 34, at 17 s, just after the needle was lifted, with a scratch. Or
++    // just before that, and the scratch is in it.
++    for (const double before : {-0.1, 0.05, 0.2, 0.4}) {
++        SCOPED_TRACE(before);
++        fresh();
++        const double lifted = 17 - before;
++        std::vector<CSAMPLE> sound = moved(TestRecord(24000, 40), lifted, 40, 0);
++        const std::int64_t scratch = static_cast<std::int64_t>(
++                std::min(lifted - 0.02, 16.95) * 48000);
++        std::fill_n(sound.begin() + 2 * scratch, 2 * 480, 0.98f);
++        ControlObject::set(ConfigKey(kGroup, "wax_loop_size"), 4);
++        play(sound, 15.05); // beat 30.1
++        press("wax_loop_from_here");
++        play(sound, 17.6);
++        if (before > 0.25) {
++            // That was noticed before it closed: it is forgotten.
++            EXPECT_EQ(0, get("wax_loop_state"));
++            continue;
++        }
++        const auto beats = [] { return WaxLane::forGroup(kGroup)->data.getValue().loop.beats; };
++        EXPECT_EQ(2, beats());
++        play(sound, 30);
++        for (double t = 17.5; t < 29.5; t += 0.5) {
++            EXPECT_GT(loudest(t, t + 0.5), 0.3) << t;
++            EXPECT_LT(loudest(t, t + 0.5), 0.9) << t;
++        }
++        // The next one is as long as the DJ wants them, and so is this one if that is possible.
++        EXPECT_EQ(2, get("wax_loop_state"));
++        EXPECT_EQ(4, get("wax_loop_size"));
++        press("wax_loop_double");
++        play(sound, 30.1);
++        EXPECT_EQ(4, get("wax_loop_state"));
++        EXPECT_EQ(4, get("wax_loop_size"));
++        press("wax_loop_halve");
++        play(sound, 31);
++        EXPECT_EQ(2, get("wax_loop_state"));
++        EXPECT_EQ(2, get("wax_loop_size"));
++        EXPECT_EQ(2, beats());
++        press("wax_loop_halve");
++        play(sound, 32);
++        EXPECT_EQ(1, beats());
++        press("wax_loop_double");
++        play(sound, 40);
++        EXPECT_EQ(2, beats());
++    }
++}
++
 +TEST_F(WaxDeckTest, WithTheNeedleUpThereIsNothingToLoop) {
 +    const std::vector<CSAMPLE> sound = moved(TestRecord(24000, 20), 15, 20, 0);
 +    play(sound, 14.9);
@@ -4166,8 +4371,10 @@ index 0000000..8b59a4d
 +
 +    // Nor what just played, with half a second of nothing at its end.
 +    fresh();
-+    play(sound, 15.5);
++    play(sound, 15.1);
 +    ASSERT_NEAR(120, get("wax_bpm"), 0.2);
++    play(sound, 15.5);
++    EXPECT_EQ(0, get("wax_bpm"));
 +    press("wax_loop_last");
 +    play(sound, 15.6);
 +    EXPECT_EQ(4, get("wax_loop_state"));
@@ -4175,26 +4382,152 @@ index 0000000..8b59a4d
 +    EXPECT_TRUE(std::equal(out.begin(), out.end(), sound.begin()));
 +}
 +
++TEST_F(WaxDeckTest, WhereTheNeedleComesDownIsAnotherRecord) {
++    // Up for a moment, and on is another song, a little faster. Its loops are never as long as
++    // the first one's beats.
++    const TestRecord first(24000, 40);
++    const TestRecord second(22500, 40);
++    for (const double silence : {0.3, 0.9, 3.0}) {
++        for (const bool loop : {false, true}) {
++            SCOPED_TRACE(silence);
++            SCOPED_TRACE(loop);
++            fresh();
++            const double down = 16 + silence;
++            std::vector<CSAMPLE> sound = moved(first, 16, 40, 0);
++            const std::int64_t from = static_cast<std::int64_t>(down * 48000);
++            std::copy_n(second.sound.begin(), sound.size() - 2 * from, sound.begin() + 2 * from);
++            play(sound, 14.05);
++            ControlObject::set(ConfigKey(kGroup, "wax_count_set"), 1);
++            play(sound, 15.05);
++            ASSERT_NEAR(120, get("wax_bpm"), 0.2);
++            if (loop) {
++                press("wax_loop_last");
++            }
++            play(sound, 15.9);
++            // Until its own tempo is found there is none, and no loop.
++            double found = 0;
++            for (double t = 16.4; t < 32; t += 0.1) {
++                play(sound, t);
++                const bool known = WaxLane::forGroup(kGroup)->data.getValue().framesPerBeat > 0;
++                if (loop) {
++                    ASSERT_EQ(2, get("wax_loop_state"));
++                    ASSERT_NEAR(120, get("wax_bpm"), 0.2); // the loop's own
++                    ASSERT_TRUE(known || get("wax_apart") == 0) << t;
++                } else if (!known) {
++                    ASSERT_EQ(0, get("wax_bpm")) << t;
++                    ASSERT_EQ(0, get("wax_count")) << t;
++                    if (t < down + 3) {
++                        press(static_cast<int>(t * 10) % 2
++                                        ? "wax_loop_last"
++                                        : "wax_loop_from_here");
++                        play(sound, t + 0.02);
++                        ASSERT_EQ(4, get("wax_loop_state")) << t;
++                    }
++                }
++                if (known) {
++                    found = t;
++                    break;
++                }
++            }
++            EXPECT_GT(found, down + 3);
++            EXPECT_LT(found, down + 12);
++            if (loop) {
++                press("wax_loop_last"); // back at once
++            }
++            play(sound, found + 3);
++            ASSERT_EQ(0, get("wax_loop_state"));
++            EXPECT_NEAR(128, get("wax_bpm"), 0.3);
++            expectOnTheBeat(static_cast<double>(at - from) / second.beat);
++            press("wax_loop_last");
++            play(sound, found + 4);
++            ASSERT_EQ(2, get("wax_loop_state"));
++            EXPECT_NEAR(4 * second.beat,
++                    WaxLane::forGroup(kGroup)->data.getValue().loop.length,
++                    100);
++        }
++    }
++}
++
++TEST_F(WaxDeckTest, TapWithTheNeedleUpWaitsForIt) {
++    const std::vector<CSAMPLE> sound = moved(TestRecord(24000, 40), 15, 20, 0.35);
++    play(sound, 17);
++    const auto isListening = [&] {
++        return pDeck->tracker().heardTo() < std::numeric_limits<std::int64_t>::max();
++    };
++    EXPECT_FALSE(isListening());
++    press("wax_beats_reset");
++    play(sound, 19);
++    EXPECT_FALSE(isListening()); // else it might find a beat in the hum
++    EXPECT_EQ(0, get("wax_bpm"));
++    play(sound, 34);
++    EXPECT_TRUE(isListening());
++    EXPECT_NEAR(120, get("wax_bpm"), 0.2);
++    expectOnTheBeat(at / 24000.0 - 0.35);
++}
++
++TEST_F(WaxDeckTest, NewsOfTheLastRecordMayComeLate) {
++    // The needle is up while the tracker is still at work on what was before.
++    const std::vector<CSAMPLE> sound = moved(TestRecord(24000, 20), 13.05, 20, 0);
++    for (int i = 0; i < 20; i++) {
++        SCOPED_TRACE(i);
++        fresh();
++        play(sound, 12);
++        ASSERT_NEAR(120, get("wax_bpm"), 0.2);
++        std::vector<CSAMPLE> buffer(2 * frames);
++        const auto rush = [&](double seconds) {
++            for (; at + frames <= static_cast<std::int64_t>(seconds * 48000); at += frames) {
++                std::copy_n(sound.begin() + 2 * at, 2 * frames, buffer.begin());
++                pDeck->process(buffer.data(), buffer.size(), sampleRate);
++            }
++        };
++        rush(13.25);
++        // It says something every 48000 frames.
++        while (pDeck->tracker().heardTo() < 13 * 48000 - 2048) {
++        }
++        rush(13.35);
++        QThread::msleep(5);
++        rush(13.5);
++        ASSERT_EQ(0, get("wax_bpm"));
++    }
++}
++
 +TEST_F(WaxDeckTest, WhatWasBeforeTheNeedleWasUpIsNotLooped) {
-+    // More than a second without a sound (but not a whole one of the tracker's), or half a
-+    // second: a stop in the music.
-+    for (const double silence : {1.2, 0.5}) {
++    // The needle was up for 1.2 s; or that is a stop in the music, of 0.2 s.
++    for (const double silence : {1.2, 0.2}) {
 +        SCOPED_TRACE(silence);
 +        fresh();
 +        const double down = 15.5 + silence;
-+        const std::vector<CSAMPLE> sound = moved(TestRecord(24000, 25), 15.5, down, 0);
-+        play(sound, down + 1.2);
-+        ASSERT_NEAR(120, get("wax_bpm"), 0.2);
++        const std::vector<CSAMPLE> sound = moved(TestRecord(24000, 30), 15.5, down, 0);
++        ControlObject::set(ConfigKey(kGroup, "wax_loop_size"), 16); // 8 s
++        while (at < static_cast<std::int64_t>((down + 0.1) * 48000) || get("wax_bpm") == 0) {
++            play(sound, at / 48000.0 + 0.1);
++        }
++        EXPECT_EQ(silence < 1, at / 48000.0 < down + 0.2);
++        // Less than 8 s after the needle came down the tempo is known.
++        ASSERT_LT(at / 48000.0, down + 8);
 +        press("wax_loop_last");
-+        play(sound, down + 1.3);
++        play(sound, at / 48000.0 + 0.3);
 +        EXPECT_EQ(silence > 1 ? 4 : 2, get("wax_loop_state"));
 +        press("wax_loop_last"); // the other one is cut on the next beat
-+        play(sound, down + 2.9);
++        play(sound, down + 9);
 +        EXPECT_EQ(0, get("wax_loop_state"));
 +        press("wax_loop_last");
-+        play(sound, down + 3);
++        play(sound, down + 9.3);
 +        EXPECT_EQ(2, get("wax_loop_state"));
 +    }
++}
++
++TEST_F(WaxDeckTest, APushThatWorksIsNotShownAsRefused) {
++    const TestRecord record(24000, 20);
++    play(record.sound, 14.05);
++    ControlObject::set(ConfigKey(kGroup, "wax_loop_size"), 16);
++    press("wax_beats_halve"); // so that 16 beats are more than there has been
++    press("wax_loop_last");
++    play(record.sound, 14.1);
++    EXPECT_EQ(4, get("wax_loop_state"));
++    press("wax_loop_from_here");
++    play(record.sound, 14.15);
++    EXPECT_EQ(1, get("wax_loop_state"));
 +}
 +
 +TEST_F(WaxDeckTest, SwitchedOffUnderALoopTheRecordComesBackSoftly) {
@@ -4267,8 +4600,147 @@ index 0000000..8b59a4d
 +    EXPECT_EQ(3, get("wax_count"));
 +}
 +
++TEST_F(WaxDeckTest, TappedAlongAndThenTheTempoIsPutRight) {
++    // The tracker takes it for twice or half as fast. The DJ taps 1, 2, 3 and 4 to the record
++    // all the same, and only then says so.
++    const TestRecord record(24000, 20);
++    for (const auto& [wrong, right] : {std::pair{"wax_beats_double", "wax_beats_halve"},
++                 std::pair{"wax_beats_halve", "wax_beats_double"}}) {
++        SCOPED_TRACE(right);
++        fresh();
++        play(record.sound, 13.8);
++        press(wrong);
++        for (int count = 1; count <= 4; count++) {
++            play(record.sound, 13.52 + 0.5 * count); // beat 28 is the 1
++            ControlObject::set(ConfigKey(kGroup, "wax_count_set"), count);
++        }
++        play(record.sound, 15.6);
++        press(right);
++        for (int beat = 32; beat < 38; beat++) {
++            play(record.sound, 0.5 * beat + 0.05);
++            EXPECT_EQ(beat % 4 + 1, get("wax_count"));
++            EXPECT_NEAR(120, get("wax_bpm"), 0.2);
++            expectOnTheBeat(at / record.beat);
++        }
++    }
++}
++
++TEST_F(WaxDeckTest, PutRightUnderALoopTheTwoHaveTheirOnesTogether) {
++    // The loop keeps its beats, half as long or twice as long as the record's from then on. It
++    // goes back at the end of a bar of its own, and that has to be on a 1 of the record's, or on
++    // a 3 if its bars are the shorter ones.
++    const TestRecord record(24000, 30);
++    enum class When {
++        Filling,
++        Looping,
++        Leaving,
++    };
++    for (const auto& [wrong, right] : {std::pair{"wax_beats_double", "wax_beats_halve"},
++                 std::pair{"wax_beats_halve", "wax_beats_double"}}) {
++        const bool shorter = right == std::string("wax_beats_halve");
++        for (const When when : {When::Filling, When::Looping, When::Leaving}) {
++            for (const int count : {1, 2, 3, 4}) {
++                SCOPED_TRACE(right);
++                SCOPED_TRACE(static_cast<int>(when));
++                SCOPED_TRACE(count);
++                fresh();
++                play(record.sound, 14.05);
++                press(wrong);
++                press(when == When::Filling ? "wax_loop_from_here" : "wax_loop_last");
++                play(record.sound, 14.52); // beat 29
++                ASSERT_EQ(when == When::Filling ? 1 : 2, get("wax_loop_state"));
++                ControlObject::set(ConfigKey(kGroup, "wax_count_set"), count);
++                play(record.sound, 14.56);
++                if (when == When::Leaving) {
++                    press("wax_loop_from_here");
++                    play(record.sound, 14.6);
++                    ASSERT_EQ(3, get("wax_loop_state"));
++                }
++                const double bar = get("wax_bar");
++                press(right);
++                play(record.sound, 14.64);
++                if (when != When::Filling) {
++                    EXPECT_NEAR(bar, get("wax_bar"), 1);
++                }
++                if (when != When::Leaving) {
++                    play(record.sound, 21.3);
++                    ASSERT_EQ(2, get("wax_loop_state"));
++                    press("wax_loop_from_here");
++                    play(record.sound, 21.32);
++                }
++                ASSERT_EQ(3, get("wax_loop_state"));
++                const WaxLoop::View loop = WaxLane::forGroup(kGroup)->data.getValue().loop;
++                const double back = static_cast<double>(loop.release) / record.beat;
++                EXPECT_NEAR(back, std::round(back), 0.03);
++                play(record.sound, 29.05); // beat 58
++                ASSERT_EQ(0, get("wax_loop_state"));
++                expectOnTheBeat(at / record.beat);
++                const int then = WaxGrid::countOf(static_cast<int>(get("wax_count")) - 1 - 58 +
++                        std::llround(back));
++                EXPECT_TRUE(then == 1 || (then == 3 && shorter)) << then;
++            }
++        }
++    }
++}
++
++TEST_F(WaxDeckTest, PutRightForAnotherRecordTheLoopCountsOn) {
++    // Another place of the record is on by then, a third of a beat away from the loop's.
++    const std::vector<CSAMPLE> sound = moved(TestRecord(24000, 40), 18, 18.5, 0.3);
++    play(sound, 14.05);
++    press("wax_loop_last");
++    play(sound, 30.05);
++    ASSERT_EQ(2, get("wax_loop_state"));
++    ASSERT_NEAR(150, std::abs(get("wax_apart")), 20);
++    for (const char* const button : {"wax_beats_double", "wax_beats_halve", "wax_beats_halve"}) {
++        SCOPED_TRACE(button);
++        for (int i = 0; i < 4; i++) {
++            const double before = get("wax_count") + get("wax_beat_distance");
++            const std::int64_t then = at;
++            if (i == 0) {
++                press(button);
++            }
++            play(sound, at / 48000.0 + 0.33);
++            const double beats = get("wax_count") + get("wax_beat_distance") - before -
++                    static_cast<double>(at - then) / 24000;
++            EXPECT_NEAR(0, beats - 4 * std::round(beats / 4), 0.01);
++        }
++    }
++}
++
++TEST_F(WaxDeckTest, HalfABeatOverAndBackAgainTheCountIsTheSame) {
++    for (const bool loop : {false, true}) {
++        SCOPED_TRACE(loop);
++        fresh();
++        const TestRecord record(24000, 30);
++        play(record.sound, 14.05);
++        ControlObject::set(ConfigKey(kGroup, "wax_count_set"), 1); // beat 28
++        play(record.sound, 16.05);
++        if (loop) {
++            press("wax_loop_last");
++        }
++        for (int i = 0; i < 2; i++) {
++            play(record.sound, 17.05 + i);
++            press("wax_beats_half");
++            play(record.sound, 17.55 + i);
++            expectOnTheBeat(at / record.beat + 0.5);
++            press("wax_beats_half");
++            play(record.sound, 17.75 + i); // beat 35.5, and 37.5
++            expectOnTheBeat(at / record.beat);
++            EXPECT_EQ(i == 0 ? 4 : 2, get("wax_count"));
++        }
++        if (loop) {
++            press("wax_loop_last");
++        }
++        play(record.sound, 21.25); // beat 42.5
++        EXPECT_EQ(0, get("wax_loop_state"));
++        EXPECT_EQ(3, get("wax_count"));
++        expectOnTheBeat(at / record.beat);
++    }
++}
++
 +TEST_F(WaxDeckTest, TheLightsAreTheLoopsWhateverBecomesOfTheBeat) {
-+    for (const char* const button : {"", "wax_beats_double", "wax_beats_halve", "wax_beats_reset"}) {
++    for (const char* const button :
++            {"", "wax_beats_double", "wax_beats_halve", "wax_beats_reset"}) {
 +        SCOPED_TRACE(button);
 +        fresh();
 +        const TestRecord record(24000, 30);
@@ -4337,6 +4809,40 @@ index 0000000..8b59a4d
 +    expectOnTheBeat(at / record.beat - 0.58);
 +}
 +
++TEST_F(WaxDeckTest, SaidWhileTheLoopIsLetGoItGoesBackOnThatOne) {
++    const auto release = [] {
++        return static_cast<double>(WaxLane::forGroup(kGroup)->data.getValue().loop.release) /
++                24000;
++    };
++    for (const bool half : {false, true}) {
++        SCOPED_TRACE(half);
++        fresh();
++        const TestRecord record(24000, 24);
++        play(record.sound, 14.05);
++        ControlObject::set(ConfigKey(kGroup, "wax_count_set"), 1); // beat 28
++        play(record.sound, 16.05);
++        press("wax_loop_last");
++        play(record.sound, 17.3);
++        press("wax_loop_from_here");
++        play(record.sound, 17.55);
++        EXPECT_NEAR(36, release(), 0.05);
++        if (half) {
++            press("wax_beats_half");
++            play(record.sound, 17.6);
++            EXPECT_NEAR(36.5, release(), 0.05);
++            continue;
++        }
++        ControlObject::set(ConfigKey(kGroup, "wax_count_set"), 1); // no, 35 is one
++        play(record.sound, 17.6);
++        EXPECT_NEAR(39, release(), 0.05);
++        play(record.sound, 19.55); // beat 39.1
++        EXPECT_EQ(1, get("wax_count"));
++        play(record.sound, 22.05); // beat 44.1
++        EXPECT_EQ(0, get("wax_loop_state"));
++        EXPECT_EQ(2, get("wax_count"));
++    }
++}
++
 +TEST_F(WaxDeckTest, PressedBetweenTwoBeatsTheyAreHalfABeatOver) {
 +    const TestRecord record(24000, 40);
 +    play(record.sound, 14.25); // beat 28.5
@@ -4371,6 +4877,71 @@ index 0000000..8b59a4d
 +    EXPECT_EQ(0, get("wax_loop_state"));
 +    EXPECT_EQ(3, get("wax_count"));
 +    expectOnTheBeat(at / record.beat - 0.5);
++}
++
++TEST_F(WaxDeckTest, PressedOnTheBeatThatIsHeardWhateverTheBufferSize) {
++    // What the DJ presses to was read two buffers ago: one has been heard since, and one is
++    // being heard.
++    const TestRecord record(18000, 30);
++    for (const int size : {64, 256, 1024, 2048}) {
++        for (const bool loop : {false, true}) {
++            SCOPED_TRACE(size);
++            SCOPED_TRACE(loop);
++            fresh();
++            frames = size;
++            play(record.sound, 14);
++            press("wax_beats_double"); // the tracker takes it for 80
++            play(record.sound, 14.1);
++            ASSERT_NEAR(160, get("wax_bpm"), 0.3);
++            if (loop) {
++                press("wax_loop_last");
++            }
++            // Beat 44 is a 1, and so on, each of them a little early or late.
++            for (int i = 0; i < 6; i++) {
++                const double late = i % 2 ? 0.03 : -0.03;
++                play(record.sound, (44 + i + late) * record.beat / 48000 + size / 48000.0);
++                ControlObject::set(ConfigKey(kGroup, "wax_count_set"), i % 4 + 1);
++            }
++            play(record.sound, 52.5 * record.beat / 48000);
++            EXPECT_EQ(1, get("wax_count"));
++            expectOnTheBeat(at / record.beat);
++        }
++    }
++}
++
++TEST_F(WaxDeckTest, PressedOnTheLoopsBeatThatIsHeardWhateverTheBufferSize) {
++    // While the tempo is looked for again, so that nothing but the loop has a beat.
++    const TestRecord record(22500, 50);
++    for (const int size : {256, 8192}) {
++        SCOPED_TRACE(size);
++        fresh();
++        frames = size;
++        play(record.sound, 14);
++        ASSERT_NEAR(128, get("wax_bpm"), 0.3);
++        press("wax_loop_last");
++        play(record.sound, 15);
++        ASSERT_EQ(2, get("wax_loop_state"));
++        double over = 0; // the loop's beats, after the record's
++        for (int i = 0; i < 60; i++) {
++            press("wax_beats_reset");
++            play(record.sound, static_cast<double>(at) / 48000 + 0.2 + 0.17 * (i % 4)); // anywhere
++            double heard = static_cast<double>(at - frames) / record.beat - over;
++            const double between = std::abs(heard - std::round(heard));
++            if (std::abs(between - 0.35) < 0.05) {
++                continue;
++            }
++            if (between > 0.35) {
++                over += 0.5; // that was between two of them
++                heard -= 0.5;
++            }
++            const double one = std::round(heard);
++            ControlObject::set(ConfigKey(kGroup, "wax_count_set"), 1);
++            play(record.sound, static_cast<double>(at + frames + 1) / 48000);
++            const double beat = static_cast<double>(at) / record.beat - over - one;
++            const double off = (get("wax_count") - 1 + get("wax_beat_distance") - beat) / 4;
++            EXPECT_NEAR(0, off - std::round(off), 0.02) << beat;
++        }
++    }
 +}
 +
 +TEST_F(WaxDeckTest, PressedBetweenALoopsBeatsOnlyThoseMove) {
@@ -4490,12 +5061,16 @@ index 0000000..8b59a4d
 +    play(record.sound, 18.1);
 +    ASSERT_EQ(3, get("wax_loop_state"));
 +    press("wax_loop_from_here"); // a little late: from beat 36 on
++    play(record.sound, 18.2);
++    press("wax_loop_double"); // and eight of them
 +    play(record.sound, 18.7);
 +    EXPECT_EQ(1, get("wax_loop_state"));
-+    play(record.sound, 21);
++    play(record.sound, 23);
 +    EXPECT_EQ(2, get("wax_loop_state"));
++    EXPECT_EQ(8, get("wax_loop_size"));
 +    const WaxLane::Data data = WaxLane::forGroup(kGroup)->data.getValue();
 +    EXPECT_NEAR(36 * 24000, static_cast<double>(data.loop.start), 0.013 * 48000);
++    EXPECT_EQ(8, data.loop.beats);
 +}
 +
 +TEST_F(WaxDeckTest, ItGoesBackAsChosen) {
@@ -4593,9 +5168,38 @@ index 0000000..8b59a4d
 +    press("wax_loop_last");
 +    play(record.sound, 20);
 +    EXPECT_EQ(0, get("wax_loop_state"));
-+    EXPECT_TRUE(std::equal(out.end() - 48000, out.end(), record.sound.begin() + out.size() - 48000));
++    EXPECT_TRUE(std::equal(out.end() - 48000,
++            out.end(),
++            record.sound.begin() + out.size() - 48000));
 +    // The beat is still counted.
 +    EXPECT_NEAR(120, get("wax_bpm"), 0.1);
++}
++
++TEST_F(WaxDeckTest, SwitchedOffWhileALoopIsLetGo) {
++    // It would go back at beat 36, at 18 s, and be gone half a second later.
++    const TestRecord record(24000, 24);
++    for (const char* const name : {"loop", "enabled"}) {
++        for (const double off : {17.5, 18.2}) {
++            SCOPED_TRACE(name);
++            SCOPED_TRACE(off);
++            fresh();
++            ControlObject::set(ConfigKey(kWax, "exit"), 1);
++            play(record.sound, 14.05);
++            ControlObject::set(ConfigKey(kGroup, "wax_count_set"), 1); // beat 28
++            play(record.sound, 16.05);
++            press("wax_loop_last");
++            play(record.sound, 17.3);
++            press("wax_loop_from_here");
++            play(record.sound, off);
++            ASSERT_EQ(3, get("wax_loop_state"));
++            ControlObject::set(ConfigKey(kWax, name), 0);
++            play(record.sound, off + 1);
++            EXPECT_EQ(0, get("wax_loop_state"));
++            const std::size_t from = static_cast<std::size_t>((off + 0.03) * 48000) * 2;
++            EXPECT_TRUE(std::equal(out.begin() + from, out.end(), record.sound.begin() + from));
++            ControlObject::set(ConfigKey(kWax, name), 1);
++        }
++    }
 +}
 +
 +TEST_F(WaxDeckTest, TapStartsTheTempoAgainAndTheLoopGoesOn) {
@@ -4738,10 +5342,10 @@ index 0000000..8b59a4d
 +} // namespace
 diff --git a/src/test/waxgrid_test.cpp b/src/test/waxgrid_test.cpp
 new file mode 100644
-index 0000000..ede518a
+index 0000000..f442e00
 --- /dev/null
 +++ b/src/test/waxgrid_test.cpp
-@@ -0,0 +1,662 @@
+@@ -0,0 +1,828 @@
 +#include "engine/wax/waxgrid.h"
 +
 +#include <gtest/gtest.h>
@@ -4911,35 +5515,6 @@ index 0000000..ede518a
 +    EXPECT_NEAR(0, off(grid, 0), 1e-6);
 +}
 +
-+TEST(WaxGridTest, AfterTheNeedleWasUpTheTrackerIsRight) {
-+    // Also about what it would otherwise not be believed.
-+    for (const double by : {0.0, 0.1, 0.25, 0.37, 0.5, 0.75}) {
-+        for (const bool loop : {false, true}) {
-+            SCOPED_TRACE(by);
-+            WaxGrid grid(kRate);
-+            for (int second = 0; second <= 30; second++) {
-+                grid.update(heard(second * kRate), second * kRate);
-+            }
-+            grid.countNow(30 * kRate, 1);
-+            grid.setHeld(loop);
-+            grid.needleUp(32 * kRate);
-+            EXPECT_FALSE(grid.isCounted());
-+            for (int second = 33; second <= 60; second++) {
-+                // At first it is not sure.
-+                const double place = second < 38 ? 0 : by;
-+                grid.update(heard(second * kRate + place * kBeat), second * kRate);
-+            }
-+            EXPECT_NEAR(0, off(grid, by * kBeat), 0.001);
-+            // And then half a beat is believed again, or not: the DJ has said nothing about
-+            // the place where the needle is now.
-+            for (int second = 61; second <= 80; second++) {
-+                grid.update(heard(second * kRate + (by + 0.5) * kBeat), second * kRate);
-+            }
-+            EXPECT_NEAR(0, off(grid, (loop ? by : by + 0.5) * kBeat), 0.001);
-+        }
-+    }
-+}
-+
 +TEST(WaxGridTest, AYoungBeatMayStillMoveUnderALoop) {
 +    WaxGrid grid(kRate);
 +    grid.update(heard(0), 0);
@@ -5067,8 +5642,6 @@ index 0000000..ede518a
 +    EXPECT_EQ(0, grid.countNow(31 * kRate + 0.2 * kBeat, 1));
 +    grid = heardWrong();
 +    grid.countNow(10 * kRate + 0.2 * kBeat, 1);
-+    grid.needleUp(12 * kRate);
-+    EXPECT_EQ(0, grid.countNow(14 * kRate + 0.2 * kBeat, 1));
 +    grid.reset();
 +    grid.update(heard(20 * kRate), 20 * kRate);
 +    EXPECT_EQ(0, grid.countNow(22 * kRate + 0.2 * kBeat, 1));
@@ -5121,7 +5694,7 @@ index 0000000..ede518a
 +    WaxGrid grid(kRate);
 +    grid.update(heard(0), 0);
 +    grid.countNow(0.3 * kBeat, 1);
-+    grid.shiftHalf();
++    grid.shift(kBeat / 2, kBeat);
 +    for (int second = 1; second <= 30; second++) {
 +        grid.update(heard(second * kRate), second * kRate);
 +    }
@@ -5129,7 +5702,7 @@ index 0000000..ede518a
 +    // And what was said before that is not to be found again from the new place.
 +    grid = heardWrong();
 +    grid.countNow(10 * kRate + 0.25 * kBeat, 1);
-+    grid.shiftHalf();
++    grid.shift(kBeat / 2, 10.5 * kRate);
 +    for (int second = 11; second <= 29; second++) {
 +        grid.update(heard(second * kRate - 0.25 * kBeat), second * kRate);
 +    }
@@ -5138,12 +5711,11 @@ index 0000000..ede518a
 +
 +TEST(WaxGridTest, WithoutABeatThereIsNothingToCorrect) {
 +    const std::vector<std::function<void(WaxGrid&)>> corrections{
-+            [](WaxGrid& grid) { grid.shiftHalf(); },
++            [](WaxGrid& grid) { grid.shift(kBeat / 2, 1000); },
 +            [](WaxGrid& grid) { grid.doubleTempo(); },
 +            [](WaxGrid& grid) { grid.halveTempo(); },
 +            [](WaxGrid& grid) { grid.nudge(960); },
 +            [](WaxGrid& grid) { grid.setCount(3, 2); },
-+            [](WaxGrid& grid) { grid.countNow(1000, 2); },
 +            [](WaxGrid& grid) { grid.suppose(3, 2); },
 +    };
 +    for (std::size_t i = 0; i < corrections.size(); i++) {
@@ -5163,6 +5735,84 @@ index 0000000..ede518a
 +            grid.update(heard(second * kRate + kBeat / 2), second * kRate);
 +        }
 +        EXPECT_NEAR(0, off(grid, kBeat / 2), 1e-6);
++    }
++}
++
++TEST(WaxGridTest, SaidBeforeThereIsABeatItHoldsFromTheFirstOne) {
++    // Beat 7 is a 2, says the DJ, on it or a little beside it. The tracker is there at 6 s.
++    const auto go = [](double by, double place, int from, int to) {
++        WaxGrid grid(kRate);
++        EXPECT_EQ(0, grid.countNow((7 + by) * kBeat, 2));
++        for (int second = 6; second <= 60; second++) {
++            const bool there = second >= from && second <= to;
++            grid.update(heard(second * kRate + (there ? place : 0) * kBeat), second * kRate);
++        }
++        return grid;
++    };
++    for (const double by : {-0.12, 0.0, 0.12}) {
++        SCOPED_TRACE(by);
++        // The two agree, so that half a beat later on is a mistake.
++        const WaxGrid grid = go(by, 0.5, 8, 60);
++        EXPECT_NEAR(0, off(grid, 0), 1e-6);
++        EXPECT_TRUE(grid.isCounted());
++        EXPECT_EQ(2, grid.count(grid.nearest(7 * kBeat)));
++    }
++    for (const double by : {0.38, 0.5, 0.62}) {
++        SCOPED_TRACE(by);
++        // The tracker is half a beat over all along.
++        const WaxGrid grid = go(by, 0, 0, 0);
++        EXPECT_NEAR(0.5, std::abs(off(grid, 0)), 1e-6);
++        EXPECT_EQ(2, grid.count(grid.nearest(7.5 * kBeat)));
++    }
++    for (const double place : {0.25, 0.5}) {
++        SCOPED_TRACE(place);
++        // Neither here nor there: that may be the tracker's first guess.
++        const WaxGrid grid = go(0.25, place, 9, 60);
++        EXPECT_NEAR(0, off(grid, place * kBeat), 1e-6);
++        EXPECT_TRUE(grid.isCounted());
++        EXPECT_NEAR(0, off(go(0.25, place, 28, 60), 0), 1e-6); // but not its last
++    }
++}
++
++TEST(WaxGridTest, WhatWasSaidIsKeptForThisRecordAndNotForLong) {
++    WaxGrid grid(kRate);
++    grid.countNow(7 * kBeat, 2);
++    grid.update(heard(24 * kRate), 24 * kRate);
++    EXPECT_FALSE(grid.isCounted());
++    for (const auto forget : {+[](WaxGrid* p) { p->reset(); },
++                 +[](WaxGrid* p) { p->forgetCount(); }}) {
++        grid.reset();
++        grid.countNow(7 * kBeat, 2);
++        forget(&grid);
++        grid.update(heard(6 * kRate), 6 * kRate);
++        EXPECT_FALSE(grid.isCounted());
++    }
++}
++
++TEST(WaxGridTest, TheTempoWasWrongTheCountWasNot) {
++    // The tracker has begun with three beats for every two, or four.
++    for (const double wrong : {2.0 / 3, 4.0 / 3, 0.5, 2.0}) {
++        SCOPED_TRACE(wrong);
++        WaxGrid grid(kRate);
++        grid.update(heard(0, wrong * kBeat), 0);
++        grid.countNow(9 * kBeat, 4);
++        for (int second = 5; second <= 9; second++) {
++            grid.update(heard(second * kRate, wrong * kBeat), second * kRate);
++        }
++        grid.update(heard(10 * kRate), 10 * kRate);
++        EXPECT_NEAR(kBeat, grid.framesPerBeat(), 1e-6);
++        EXPECT_TRUE(grid.isCounted());
++        EXPECT_EQ(4, grid.count(grid.nearest(9 * kBeat)));
++        // Half a beat over, says the DJ then: so was what was pressed.
++        grid.update(heard(11 * kRate, wrong * kBeat), 11 * kRate);
++        grid.countNow(23 * kBeat, 1);
++        grid.shift(kBeat / 2, 12 * kRate);
++        grid.update(heard(26.5 * kBeat), 13 * kRate);
++        EXPECT_NEAR(0, off(grid, 23.5 * kBeat), 1e-6);
++        EXPECT_EQ(1, grid.count(grid.nearest(23.5 * kBeat)));
++        // Long afterwards it is not the same place any more.
++        grid.update(heard(40 * kRate, wrong * kBeat), 40 * kRate);
++        EXPECT_FALSE(grid.isCounted());
 +    }
 +}
 +
@@ -5192,7 +5842,7 @@ index 0000000..ede518a
 +    WaxGrid grid(kRate);
 +    grid.update(heard(0), 0);
 +    std::vector<int> epochs{grid.epoch()};
-+    grid.shiftHalf();
++    grid.shift(kBeat / 2, 0);
 +    grid.nudge(100);
 +    grid.countNow(0, 2);
 +    EXPECT_EQ(epochs.back(), grid.epoch());
@@ -5235,12 +5885,12 @@ index 0000000..ede518a
 +    grid.update(heard(0), 0);
 +    grid.countNow(0, 1);
 +    grid.halveTempo();
-+    // Even when the tracker is believed: it does not know which half that is.
-+    grid.needleUp(0);
++    // Also when a hand moves the record: the tracker, which is believed then, does not know
++    // which half that is.
 +    for (int second = 1; second <= 15; second++) {
-+        grid.update(heard(second * kRate + kBeat), second * kRate);
++        grid.update(heard(second * kRate + 1.13 * kBeat), second * kRate);
 +    }
-+    EXPECT_NEAR(0, off(grid, 0), 1e-6);
++    EXPECT_NEAR(0, off(grid, 0.13 * kBeat), 1e-6);
 +}
 +
 +TEST(WaxGridTest, SmallErrorsAreEasedNotJumped) {
@@ -5296,6 +5946,78 @@ index 0000000..ede518a
 +    const double x = grid.indexAt(beatAfter(8));
 +    EXPECT_LT(std::abs(x - std::round(x)), 0.02);
 +    EXPECT_EQ(static_cast<std::int64_t>(std::ceil(atMove)) + 8, grid.nearest(beatAfter(8)));
++}
++
++TEST(WaxGridTest, PressedBeforeThePitchFaderIsNoticed) {
++    // The lights run away, the DJ says where the beat is, and only then the tracker tells the
++    // new tempo, 4.3 s after the fader was moved.
++    const double moved = 10.7 * kRate;
++    for (const double by : {-0.08, -0.05, -0.02, 0.02, 0.05, 0.08}) {
++        for (const double after : {0.5, 1.5, 2.5, 3.5}) {
++            SCOPED_TRACE(by);
++            SCOPED_TRACE(after);
++            const double period = kBeat / (1 + by);
++            const auto beatsAt = [&](double frame) {
++                return std::min(frame, moved) / kBeat + std::max(frame - moved, 0.0) / period;
++            };
++            const auto beatAt = [&](double beat) {
++                return moved + (beat - moved / kBeat) * period;
++            };
++            WaxGrid grid(kRate);
++            for (int second = 0; second <= 10; second++) {
++                grid.update(heard(second * kRate), second * kRate);
++            }
++            const double one = std::ceil(beatsAt(moved + after * kRate));
++            for (int second = 11; second <= 45; second++) {
++                const double now = second * kRate;
++                if (beatAt(one) > now - kRate && beatAt(one) <= now) {
++                    grid.countNow(beatAt(one), 1);
++                }
++                // For a while it has the beat where the grid has it.
++                const double beat = second < 18 ? grid.beatAt(grid.nearest(now))
++                                                : beatAt(std::round(beatsAt(now)));
++                grid.update(heard(beat, second < 15 ? kBeat : period), now);
++                const double late = (beatAt(one) - moved) * (1 / period - 1 / kBeat);
++                if (second == 15 && std::abs(late) < 0.14) {
++                    // On the beat, more or less, the press has moved nothing.
++                    EXPECT_NEAR(0, off(grid, beatAt(100)), 0.02);
++                }
++            }
++            EXPECT_NEAR(0, off(grid, beatAt(100)), 0.02);
++            EXPECT_EQ(1, grid.count(grid.nearest(beatAt(one + 40))));
++        }
++    }
++}
++
++TEST(WaxGridTest, PutRightByHandBeforeThePitchFaderIsNoticed) {
++    // 3 s after it was moved by 8 % the beats are 0.48 over, and the DJ says that it is a half.
++    // A second later the tracker tells, and all that is left to make up for is that second.
++    // Whoever corrects them by 2 ms has not put them right.
++    const double moved = 10 * kRate;
++    const double fast = kBeat / 1.08;
++    for (const bool half : {true, false}) {
++        SCOPED_TRACE(half);
++        WaxGrid grid(kRate);
++        for (int second = 0; second <= 13; second++) {
++            grid.update(heard(second * kRate), second * kRate);
++        }
++        if (half) {
++            grid.shift(-kBeat / 2, 13 * kRate);
++        } else {
++            grid.nudge(-96);
++        }
++        grid.update(heard(14 * kRate, fast), moved + 4.3 * kRate);
++        EXPECT_NEAR(half ? 0.02 : 0, off(grid, moved + 9 * fast), 0.005);
++    }
++    // And what it finds out within a second of the first beat is no fader: also not if the DJ
++    // was quicker, and has moved that beat by a half.
++    for (const double by : {0.0, 0.5}) {
++        WaxGrid grid(kRate);
++        grid.countNow((36 + by) * kBeat, 1);
++        grid.update(heard(20 * kRate), 20 * kRate);
++        grid.update(heard(21 * kRate, 1.005 * kBeat), 21 * kRate);
++        EXPECT_NEAR(0, off(grid, 20 * kRate + by * kBeat), 0.005);
++    }
 +}
 +
 +TEST(WaxGridTest, FollowsThePitchFaderRiddenSlowly) {
@@ -5364,17 +6086,65 @@ index 0000000..ede518a
 +    EXPECT_FALSE(grid.isValid());
 +}
 +
++TEST(WaxGridTest, ABeatThatWasCountedKeepsItsNumberAtAnotherTempo) {
++    for (const int count : {1, 2, 3, 4}) {
++        for (const int beat : {20, 21}) {
++            for (const bool doubled : {false, true}) {
++                SCOPED_TRACE(count);
++                SCOPED_TRACE(beat);
++                SCOPED_TRACE(doubled);
++                WaxGrid grid(kRate);
++                for (int second = 0; second <= 10; second++) {
++                    grid.update(heard(second * kRate), second * kRate);
++                }
++                grid.countNow(beat * kBeat, count);
++                const auto said = [&](double period) {
++                    EXPECT_NEAR(period, grid.framesPerBeat(), 1e-6);
++                    const std::int64_t index = grid.nearest(beat * kBeat);
++                    EXPECT_NEAR(beat * kBeat, grid.beatAt(index), 1e-6);
++                    EXPECT_EQ(count, grid.count(index));
++                    EXPECT_EQ(1, grid.bar(index));
++                };
++                said(kBeat);
++                doubled ? grid.doubleTempo() : grid.halveTempo();
++                said(doubled ? kBeat / 2 : 2 * kBeat);
++                doubled ? grid.halveTempo() : grid.doubleTempo();
++                said(kBeat);
++            }
++        }
++    }
++}
++
++TEST(WaxGridTest, IfNobodyHasCountedItIsTheOneThatStays) {
++    for (const int one : {8, 9, 10, 11}) {
++        SCOPED_TRACE(one);
++        WaxGrid grid(kRate);
++        // Somebody had, but that was another record.
++        grid.update(heard(0), 0);
++        grid.countNow(5 * kBeat, 2);
++        grid.reset();
++        grid.update(heard(0), 0);
++        grid.suppose(grid.nearest(one * kBeat), 1);
++        grid.halveTempo();
++        const std::int64_t index = grid.nearest(one * kBeat);
++        EXPECT_NEAR(one * kBeat, grid.beatAt(index), 1e-6);
++        EXPECT_EQ(1, grid.count(index));
++    }
++}
++
 +TEST(WaxGridTest, TheDjsCorrections) {
 +    WaxGrid grid(kRate);
 +    grid.update(heard(0), 0);
 +    grid.setCount(grid.nearest(8 * kBeat), 1);
 +
-+    grid.shiftHalf();
++    grid.shift(kBeat / 2, 5 * kRate);
 +    EXPECT_NEAR(8.5 * kBeat, grid.beatAt(grid.nearest(8.5 * kBeat)), 1e-6);
 +    // The tracker still has them half a beat away, and is not believed.
 +    grid.update(heard(kRate * 6), kRate * 6);
 +    EXPECT_NEAR(12.5 * kBeat, grid.beatAt(grid.nearest(12.5 * kBeat)), 1);
-+    grid.shiftHalf();
++    // Back again they are the beats they were.
++    grid.shift(-kBeat / 2, 6 * kRate);
++    EXPECT_EQ(1, grid.count(grid.nearest(8 * kBeat)));
 +
 +    const auto one = [&](double frame) {
 +        return grid.count(grid.nearest(frame)) == 1;
@@ -5406,10 +6176,10 @@ index 0000000..ede518a
 +} // namespace
 diff --git a/src/test/waxloop_test.cpp b/src/test/waxloop_test.cpp
 new file mode 100644
-index 0000000..7c61617
+index 0000000..990f73b
 --- /dev/null
 +++ b/src/test/waxloop_test.cpp
-@@ -0,0 +1,903 @@
+@@ -0,0 +1,1628 @@
 +#include "engine/wax/waxloop.h"
 +
 +#include <gtest/gtest.h>
@@ -5418,6 +6188,7 @@ index 0000000..7c61617
 +#include <cmath>
 +#include <functional>
 +#include <optional>
++#include <string>
 +#include <tuple>
 +#include <vector>
 +
@@ -5578,9 +6349,47 @@ index 0000000..7c61617
 +TEST_F(WaxLoopTest, SwitchedOffItIsGoneAtOnce) {
 +    const std::vector<CSAMPLE> sound = hum(12);
 +    beats();
-+    play(sound, 12, 256, {{beat(8.3), [&] { loop->last(grid, 4, 0); }}, {beat(10.3), [&] { loop->stop(); }}});
++    play(sound,
++            12,
++            256,
++            {{beat(8.3), [&] { loop->last(grid, 4, 0); }},
++                    {beat(10.3), [&] { loop->stop(); }}});
 +    EXPECT_GT(backSince(sound), beat(10.3) + 200);
 +    EXPECT_LT(backSince(sound), beat(10.3) + 256 + 0.006 * kRate);
++}
++
++TEST_F(WaxLoopTest, SwitchedOffWhileItIsLetGoItIsGoneAtOnce) {
++    // It would go back at beat 12, and fade out until 13. Four beats later this hum is a quarter
++    // of a wave over: neither the loop nor its next round is ever the same as the record.
++    const std::vector<CSAMPLE> sound = hum(12, 0.4, 55.125);
++    for (const auto exit : {WaxLoop::Exit::Echo, WaxLoop::Exit::Fade}) {
++        for (const double off : {10.5, 11.6, 11.99, 12.0, 12.1, 12.5, 12.97}) {
++            for (const int block : {64, 256, 2048}) {
++                SCOPED_TRACE(static_cast<int>(exit));
++                SCOPED_TRACE(off);
++                SCOPED_TRACE(block);
++                fresh();
++                beats();
++                Presses presses{{beat(8.3), [&] { loop->last(grid, 4, 0); }},
++                        {beat(10.3), [&, exit = exit] { loop->letGo(grid, exit); }}};
++                // A switch that is off says so again before every buffer.
++                for (std::int64_t i = 0; i < 100; i++) {
++                    presses.emplace_back(beat(off) + i * block, [&] { loop->stop(); });
++                }
++                // And what the DJ says of the beat by then does not start it again.
++                presses.emplace_back(beat(off), [&, off = off] {
++                    grid.setCount(grid.nearest(static_cast<double>(beat(off))), 3);
++                    loop->countNow(3);
++                    loop->planAgain(grid);
++                });
++                play(sound, 12, block, std::move(presses));
++                EXPECT_EQ(WaxLoop::State::Off, loop->state());
++                EXPECT_FALSE(loop->isHeard());
++                EXPECT_LT(backSince(sound), beat(off) + block + 0.021 * kRate);
++                EXPECT_LT(treble(out, 3, 12 * 48000 - 2048), kNoTick);
++            }
++        }
++    }
 +}
 +
 +TEST_F(WaxLoopTest, TheEchoIsHeardAndRingsOut) {
@@ -5589,7 +6398,13 @@ index 0000000..7c61617
 +        SCOPED_TRACE(static_cast<int>(exit));
 +        fresh();
 +        beats();
-+        play(sound, 20, 256, {{beat(8.3), [&] { loop->last(grid, 4, 0); }}, {beat(10.3), [&, exit = exit] { loop->letGo(grid, exit); }}});
++        play(sound,
++                20,
++                256,
++                {{beat(8.3), [&] { loop->last(grid, 4, 0); }},
++                        {beat(10.3), [&, exit = exit] {
++                             loop->letGo(grid, exit);
++                         }}});
 +        std::vector<CSAMPLE> rest(out);
 +        for (std::size_t i = 0; i < rest.size(); i++) {
 +            rest[i] -= sound[i];
@@ -5614,7 +6429,12 @@ index 0000000..7c61617
 +TEST_F(WaxLoopTest, TheEchoGivesWayToALoudRecord) {
 +    const std::vector<CSAMPLE> sound = hum(10, 0.97, 600.25);
 +    beats();
-+    play(sound, 10, 256, {{beat(8.3), [&] { loop->last(grid, 4, 0); }}, {beat(10.3), [&] { loop->letGo(grid, WaxLoop::Exit::Echo); }}});
++    play(sound,
++            10,
++            256,
++            {{beat(8.3), [&] { loop->last(grid, 4, 0); }},
++                    {beat(10.3),
++                            [&] { loop->letGo(grid, WaxLoop::Exit::Echo); }}});
 +    float loudest = 0;
 +    for (const CSAMPLE x : out) {
 +        loudest = std::max(loudest, std::abs(x));
@@ -5630,13 +6450,23 @@ index 0000000..7c61617
 +        fresh();
 +        beats();
 +        // It lets go at 16; at 17 there is another loop, and that is let go again.
-+        play(sound, 20, 256, {{beat(8.3), [&] { loop->last(grid, 4, 0); }}, {beat(14.3), [&] { loop->letGo(grid, WaxLoop::Exit::Echo); }}, {beat(17.1), [&] { EXPECT_TRUE(loop->last(grid, 2, 0)); }}, {beat(17.6), [&, stopped = stopped] {
-+                                                                                                                                                                                                            if (stopped) {
-+                                                                                                                                                                                                                loop->stop();
-+                                                                                                                                                                                                            } else {
-+                                                                                                                                                                                                                loop->letGo(grid, WaxLoop::Exit::Echo);
-+                                                                                                                                                                                                            }
-+                                                                                                                                                                                                        }}});
++        play(sound,
++                20,
++                256,
++                {{beat(8.3), [&] { loop->last(grid, 4, 0); }},
++                        {beat(14.3),
++                                [&] {
++                                    loop->letGo(grid, WaxLoop::Exit::Echo);
++                                }},
++                        {beat(17.1),
++                                [&] { EXPECT_TRUE(loop->last(grid, 2, 0)); }},
++                        {beat(17.6), [&, stopped = stopped] {
++                             if (stopped) {
++                                 loop->stop();
++                             } else {
++                                 loop->letGo(grid, WaxLoop::Exit::Echo);
++                             }
++                         }}});
 +        EXPECT_FALSE(loop->isHeard());
 +        // 600 Hz has more treble of its own.
 +        EXPECT_LT(treble(out, 3, 20 * 48000 - 256), 2 * treble(sound, 3, 48000) + kNoTick);
@@ -5655,7 +6485,13 @@ index 0000000..7c61617
 +            seed = seed * 1103515245 + 12345;
 +            sound[i] = 0.4f * static_cast<float>((seed >> 16) & 0x7fff) / 16383.5f - 0.4f;
 +        }
-+        play(sound, 20, 256, {{beat(8.3), [&] { loop->last(grid, 4, 0); }}, {beat(14.3), [&] { loop->letGo(grid, WaxLoop::Exit::Fade); }}});
++        play(sound,
++                20,
++                256,
++                {{beat(8.3), [&] { loop->last(grid, 4, 0); }},
++                        {beat(14.3), [&] {
++                             loop->letGo(grid, WaxLoop::Exit::Fade);
++                         }}});
 +        const double usual = level(sound, beat(16), beat(17));
 +        for (double b = 15.5; b < 17.5; b += 0.1) {
 +            EXPECT_NEAR(usual, level(out, beat(b), beat(b + 0.1)), 0.06 * usual) << b;
@@ -5663,44 +6499,193 @@ index 0000000..7c61617
 +    }
 +}
 +
++TEST_F(WaxLoopTest, NorInAHitThatComesInTheMiddleOfIt) {
++    // The same hit on every half beat, and noise in between that never comes again: just before
++    // the fade the two sides have nothing in common.
++    std::vector<CSAMPLE> sound(static_cast<std::size_t>(beat(40)) * 2);
++    unsigned seed = 1;
++    for (std::size_t i = 0; i < sound.size(); i += 2) {
++        seed = seed * 1103515245 + 12345;
++        const double t = static_cast<double>(i / 2 % 12000) / kRate;
++        sound[i] = sound[i + 1] = static_cast<float>(
++                0.6 * std::exp(-t / 0.03) * std::sin(2 * M_PI * 60 * t) +
++                0.02 * (((seed >> 16) & 0x7fff) / 16383.5 - 1));
++    }
++    beats();
++    play(sound,
++            20,
++            256,
++            {{beat(8.3), [&] { loop->last(grid, 4, 0); }},
++                    {beat(14.3),
++                            [&] { loop->letGo(grid, WaxLoop::Exit::Fade); }}});
++    for (double b = 16; b < 17; b += 0.5) {
++        const double usual = level(sound, beat(b), beat(b + 0.1));
++        EXPECT_NEAR(usual, level(out, beat(b), beat(b + 0.1)), 0.05 * usual) << b;
++        // And in the noise again, once that has been forgotten.
++        const double less = level(sound, beat(b + 0.42), beat(b + 0.5));
++        EXPECT_NEAR(less, level(out, beat(b + 0.42), beat(b + 0.5)), 0.08 * less) << b;
++    }
++}
++
++TEST_F(WaxLoopTest, NorIsAFadeLikeTheOneBefore) {
++    // The same noise every four beats, so that the loop meets itself, and from beat 19 on
++    // another: what it is cut to at 20 has nothing to do with it.
++    std::vector<CSAMPLE> sound(static_cast<std::size_t>(beat(24)) * 2);
++    unsigned seed = 1;
++    for (std::size_t i = 0; i < sound.size(); i++) {
++        seed = seed * 1103515245 + 12345;
++        const std::size_t round = 2 * static_cast<std::size_t>(beat(4));
++        sound[i] = i < round || i >= 2 * static_cast<std::size_t>(beat(19))
++                ? 0.4f * (static_cast<float>((seed >> 16) & 0x7fff) / 16383.5f - 1)
++                : sound[i - round];
++    }
++    beats();
++    play(sound,
++            12,
++            256,
++            {{beat(8.3), [&] { loop->last(grid, 4, 0); }},
++                    {beat(18.3),
++                            [&] { loop->letGo(grid, WaxLoop::Exit::Cut); }}});
++    const std::int64_t fade = backSince(sound) - 384; // 8 ms
++    EXPECT_NEAR(beat(20) - 384, static_cast<double>(fade), 2);
++    const double usual = level(sound, beat(20), beat(21));
++    EXPECT_NEAR(usual, level(out, fade + 96, fade + 288), 0.12 * usual);
++}
++
 +TEST_F(WaxLoopTest, ItDoesNotGrowPastTheEndOfTheRecord) {
 +    // Up at beat 14.6, with a loop of beats 8 to 12.
 +    Record record(24000, 40);
 +    std::fill(record.sound.begin() + 2 * beat(14.6), record.sound.end(), 0.0f);
 +    beats(record);
-+    play(record, 40, 256, {{beat(12.3), [&] { loop->last(grid, 4, 0); }}, {beat(12.4), [&] { EXPECT_TRUE(loop->resize(16)); }}, // it may still come
-+                                  {beat(15), [&] {
-+                                       EXPECT_FALSE(loop->recordEnds(beat(14.5)));
-+                                       EXPECT_FALSE(loop->resize(16));
-+                                       EXPECT_FALSE(loop->resize(8));
-+                                       EXPECT_TRUE(loop->resize(6));
-+                                   }},
-+                                  {beat(16), [&] {
-+                                       EXPECT_EQ(6, loop->beats());
-+                                       EXPECT_FALSE(loop->recordEnds(beat(15.5))); // it has ended before
-+                                       EXPECT_FALSE(loop->resize(7));
-+                                       EXPECT_TRUE(loop->resize(4));
-+                                   }},
-+                                  {beat(40), [&] { EXPECT_TRUE(loop->resize(5)); }}});
++    play(record,
++            40,
++            256,
++            {{beat(12.3), [&] { loop->last(grid, 4, 0); }},
++                    {beat(12.4),
++                            [&] {
++                                EXPECT_TRUE(loop->resize(16));
++                            }}, // it may still come
++                    {beat(15),
++                            [&] {
++                                EXPECT_FALSE(loop->recordEnds(beat(14.5)));
++                                EXPECT_TRUE(loop->resize(6));
++                                EXPECT_FALSE(loop->resize(16));
++                                EXPECT_FALSE(loop->resize(8));
++                            }},
++                    {beat(16),
++                            [&] {
++                                EXPECT_EQ(6, loop->beats());
++                                EXPECT_FALSE(loop->recordEnds(
++                                        beat(15.5))); // it has ended before
++                                EXPECT_TRUE(loop->resize(4));
++                                EXPECT_FALSE(loop->resize(7));
++                            }},
++                    {beat(40), [&] {
++                         EXPECT_EQ(4, loop->beats());
++                         EXPECT_TRUE(loop->resize(5));
++                     }}});
 +    EXPECT_EQ(5, loop->beats());
 +    for (double b = 16; b < 78; b++) {
 +        EXPECT_GT(level(out, beat(b), beat(b + 1)), 0.05) << b;
 +    }
 +}
 +
++TEST_F(WaxLoopTest, TheLiftOfTheNeedleIsTakenOutAgain) {
++    // It is noticed half a beat after it was lifted, with a scratch, and by then the loop has
++    // closed: a beat or more of it is good.
++    struct Case {
++        const char* name;
++        double lifted;
++        int beats;
++        std::function<void()> press; // at beat 4.1
++        double again;                // and at this one,
++        std::function<void()> pressAgain;
++        int left;
++        double until; // it is heard
++    };
++    const auto here = [&](int beats) {
++        return [&, beats] { EXPECT_TRUE(loop->fromHere(grid, beats)); };
++    };
++    const auto letGo = [&] { loop->letGo(grid, WaxLoop::Exit::Cut); };
++    const auto grow = [&] { EXPECT_TRUE(loop->resize(8)); };
++    const std::vector<Case> cases{
++            {"4 beats", 7.9, 4, here(4), 5, nullptr, 2, 38},
++            {"just", 7.6, 4, here(4), 5, nullptr, 2, 38},
++            {"after it has closed", 8.2, 4, here(4), 5, nullptr, 2, 38},
++            {"not in it", 8.6, 4, here(4), 5, nullptr, 4, 38},
++            {"16 beats", 19.7, 16, here(16), 5, nullptr, 8, 38},
++            {"it has grown", 11.9, 4, here(4), 9, grow, 4, 38},
++            {"it is about to grow", 11, 4, here(4), 9, grow, 4, 38},
++            {"3 beats", 6.9, 3, here(3), 5, nullptr, 1, 38},
++            {"while it is let go", 7.9, 4, here(4), 8.1, letGo, 2, 12},
++            {"in the same moment", 7.9, 4, here(4), 8.4, letGo, 2, 12},
++    };
++    for (const Case& c : cases) {
++        SCOPED_TRACE(c.name);
++        fresh();
++        Record record(24000, 20);
++        beats(record);
++        const std::int64_t lifted = beat(c.lifted);
++        for (std::int64_t i = lifted - 2400; i < lifted; i++) {
++            record.sound[2 * i] = record.sound[2 * i + 1] = i % 2 ? 0.98f : -0.98f;
++        }
++        std::fill(record.sound.begin() + 2 * lifted, record.sound.end(), 0.0f);
++        const auto noticed = [&] { EXPECT_FALSE(loop->recordEnds(lifted - 12000)); };
++        play(record,
++                19,
++                256,
++                {{beat(4.1), c.press},
++                        {beat(c.lifted + 0.5), noticed},
++                        {beat(c.again), c.pressAgain}});
++        EXPECT_EQ(c.left, loop->beats());
++        for (double b = c.lifted + 0.6; b + 1 <= 38; b++) {
++            // Every beat has a kick, and none has the scratch.
++            const double kick = level(out, beat(b), beat(b + 1));
++            EXPECT_EQ(b + 1 <= c.until, kick > 0.05) << b;
++            EXPECT_LT(kick, 0.2) << b;
++        }
++        if (c.until == 38) {
++            // The DJ's count goes on.
++            EXPECT_EQ(WaxLoop::State::Looping, loop->state());
++            EXPECT_NEAR(38, loop->beatFromOne(), 0.02);
++        }
++    }
++}
++
++TEST_F(WaxLoopTest, WithoutOneGoodBeatThereIsNoLoop) {
++    // Of beat 7, with the needle up at 7.9.
++    Record record(24000, 10);
++    std::fill(record.sound.begin() + 2 * beat(7.9), record.sound.end(), 0.0f);
++    beats(record);
++    play(record,
++            10,
++            256,
++            {{beat(7.1), [&] { loop->fromHere(grid, 1); }},
++                    {beat(8.4), [&] {
++                         EXPECT_EQ(WaxLoop::State::Looping, loop->state());
++                         EXPECT_TRUE(loop->recordEnds(beat(7.4)));
++                     }}});
++    EXPECT_EQ(WaxLoop::State::Off, loop->state());
++    EXPECT_LT(backSince(record.sound), beat(8.4) + 256 + 0.02 * kRate);
++}
++
 +TEST_F(WaxLoopTest, TheNextLoopMayGrowAgain) {
 +    const Record record(24000, 20);
 +    beats(record);
-+    play(record, 20, 256, {{beat(8.3), [&] {
-+                                loop->last(grid, 4, 0);
-+                                loop->recordEnds(beat(8));
++    play(record,
++            20,
++            256,
++            {{beat(8.3), [&] { loop->last(grid, 4, 0); }},
++                    {beat(9),
++                            [&] {
++                                EXPECT_FALSE(loop->recordEnds(beat(8.5)));
 +                                EXPECT_FALSE(loop->resize(8));
 +                                loop->stop();
 +                            }},
-+                                  {beat(12), [&] {
-+                                       EXPECT_TRUE(loop->last(grid, 2, beat(8.5)));
-+                                       EXPECT_TRUE(loop->resize(4));
-+                                   }}});
++                    {beat(12), [&] {
++                         EXPECT_TRUE(loop->last(grid, 2, beat(8.5)));
++                         EXPECT_TRUE(loop->resize(4));
++                     }}});
 +    EXPECT_EQ(4, loop->beats());
 +}
 +
@@ -5710,9 +6695,13 @@ index 0000000..7c61617
 +        fresh();
 +        const Record record(24000, 8);
 +        beats(record);
-+        play(record, 8, 256, {{beat(3.7), [&] { loop->fromHere(grid, 4); }}, {beat(lifted), [&, at = beat(lifted)] {
-+                                                                                  EXPECT_TRUE(loop->recordEnds(at));
-+                                                                              }}});
++        play(record,
++                8,
++                256,
++                {{beat(3.7), [&] { loop->fromHere(grid, 4); }},
++                        {beat(lifted), [&, at = beat(lifted)] {
++                             EXPECT_TRUE(loop->recordEnds(at));
++                         }}});
 +        EXPECT_EQ(WaxLoop::State::Off, loop->state());
 +        EXPECT_TRUE(std::equal(out.begin(), out.end(), record.sound.begin()));
 +    }
@@ -5735,11 +6724,17 @@ index 0000000..7c61617
 +        fresh();
 +        beats(record);
 +        // The first lets go at beat 16 and fades until 17.
-+        play(record, 20, 256, {{beat(8.3), first}, {beat(14.3), letGo}, {beat(16.2), [&, before = before] {
-+                                                                             EXPECT_TRUE(loop->isGoing());
-+                                                                             EXPECT_TRUE(before ? loop->last(grid, 4, 0) : loop->fromHere(grid, 4));
-+                                                                             EXPECT_EQ(WaxLoop::State::Leaving, loop->state());
-+                                                                         }}});
++        play(record,
++                20,
++                256,
++                {{beat(8.3), first},
++                        {beat(14.3), letGo},
++                        {beat(16.2), [&, before = before] {
++                             EXPECT_TRUE(loop->isGoing());
++                             EXPECT_TRUE(before ? loop->last(grid, 4, 0)
++                                                : loop->fromHere(grid, 4));
++                             EXPECT_EQ(WaxLoop::State::Leaving, loop->state());
++                         }}});
 +        EXPECT_EQ(WaxLoop::State::Looping, loop->state());
 +        EXPECT_EQ(4, loop->beats());
 +        EXPECT_NEAR(beat(before ? 12 : 16), static_cast<double>(loop->start()), 0.012 * kRate + 24);
@@ -5757,14 +6752,117 @@ index 0000000..7c61617
 +
 +TEST_F(WaxLoopTest, ThatPushIsForgottenWithEverythingElse) {
 +    const Record record(24000, 14);
-+    const std::vector<std::function<void()>> ends{[&] { EXPECT_TRUE(loop->recordEnds(beat(16.3))); },
++    const std::vector<std::function<void()>> ends{
++            [&] { EXPECT_TRUE(loop->recordEnds(beat(16.3))); },
 +            [&] { loop->stop(); },
 +            [&] { loop->reset(); },
 +            [&] { grid.reset(); }};
 +    for (const auto& end : ends) {
 +        fresh();
 +        beats(record);
-+        play(record, 14, 256, {{beat(8.3), [&] { loop->last(grid, 4, 0); }}, {beat(14.3), [&] { loop->letGo(grid, WaxLoop::Exit::Fade); }}, {beat(16.2), [&] { loop->fromHere(grid, 4); }}, {beat(16.4), end}});
++        play(record,
++                14,
++                256,
++                {{beat(8.3), [&] { loop->last(grid, 4, 0); }},
++                        {beat(14.3),
++                                [&] {
++                                    loop->letGo(grid, WaxLoop::Exit::Fade);
++                                }},
++                        {beat(16.2), [&] { loop->fromHere(grid, 4); }},
++                        {beat(16.4), end}});
++        EXPECT_EQ(WaxLoop::State::Off, loop->state());
++    }
++}
++
++TEST_F(WaxLoopTest, PushedAgainRightAfterTheFadeThereIsOneLoop) {
++    // One push while the last one fades out, and another in the very moment that is over, before
++    // the first has become a loop.
++    const Record record(24000, 20);
++    beats(record);
++    Presses presses{{beat(8.3), [&] { loop->last(grid, 4, 0); }},
++            {beat(14.3), [&] { loop->letGo(grid, WaxLoop::Exit::Fade); }},
++            {beat(16.2), [&] { EXPECT_TRUE(loop->fromHere(grid, 4)); }},
++            {beat(25.3), [&] { loop->letGo(grid, WaxLoop::Exit::Fade); }}};
++    int pushes = 0;
++    for (std::int64_t frame = beat(16.5); frame < beat(17.5); frame += 256) {
++        presses.emplace_back(frame, [&] {
++            if (loop->state() == WaxLoop::State::Off) {
++                EXPECT_TRUE(loop->fromHere(grid, 4));
++                pushes++;
++            }
++        });
++    }
++    play(record, 20, 256, std::move(presses));
++    EXPECT_EQ(1, pushes);
++    EXPECT_EQ(WaxLoop::State::Off, loop->state());
++    EXPECT_LT(backSince(record.sound), beat(30));
++}
++
++TEST_F(WaxLoopTest, ThatPushStillHoldsWhenTheTempoIsCorrected) {
++    // Pushed at 16.2 for the four beats from 16 on, while the last loop fades out until 17.
++    struct Case {
++        const char* name;
++        std::function<void()> change;
++        double start;
++        int length;
++    };
++    const auto another = [&](double perBeat, double at) {
++        return [&, perBeat, at] {
++            grid.reset();
++            grid.update(WaxBeats{true, true, perBeat, at}, beat(16.4));
++        };
++    };
++    const std::vector<Case> cases{
++            {"double", [&] { grid.doubleTempo(); }, 16, 48000},
++            {"halve", [&] { grid.halveTempo(); }, 16, 192000},
++            {"found again", another(24010, beat(15)), 16, 96040},
++            {"another", another(32000, beat(15.9)), 15.9, 128000},
++            {"half a beat over", [&] { grid.shift(12000, beat(16.4)); }, 16.5, 96000},
++    };
++    for (const Case& c : cases) {
++        SCOPED_TRACE(c.name);
++        fresh();
++        const Record record(24000, 20);
++        beats(record);
++        play(record,
++                20,
++                256,
++                {{beat(8.3), [&] { loop->last(grid, 4, 0); }},
++                        {beat(14.3),
++                                [&] {
++                                    loop->letGo(grid, WaxLoop::Exit::Fade);
++                                }},
++                        {beat(16.2),
++                                [&] { EXPECT_TRUE(loop->fromHere(grid, 4)); }},
++                        {beat(16.4), c.change}});
++        EXPECT_EQ(WaxLoop::State::Looping, loop->state());
++        EXPECT_EQ(c.length, loop->length());
++        EXPECT_NEAR(beat(c.start), static_cast<double>(loop->start()), 0.031 * kRate);
++    }
++}
++
++TEST_F(WaxLoopTest, MoreThanItCanHoldIsNoLoop) {
++    // 16 beats are 22 s, and at the tempo that turns out to be right they are 30.
++    const Record record(66000, 40);
++    for (const bool filling : {true, false}) {
++        SCOPED_TRACE(filling);
++        fresh();
++        grid.update(WaxBeats{true, true, 66000, 0}, 0);
++        play(record, 1.4, 256);
++        ASSERT_TRUE(loop->fromHere(grid, filling ? 16 : 1));
++        if (!filling) {
++            play(record, 5, 256);
++            loop->letGo(grid, WaxLoop::Exit::Fade);
++            for (int i = 0; i < 1000 && !loop->isGoing(); i++) {
++                play(record, static_cast<double>(history->end()) / kRate + 0.01, 256);
++            }
++            ASSERT_TRUE(loop->isGoing());
++            ASSERT_TRUE(loop->fromHere(grid, 16));
++        }
++        play(record, static_cast<double>(history->end()) / kRate + 0.1, 256);
++        grid.reset();
++        grid.update(WaxBeats{true, true, 90000, 0}, static_cast<double>(history->end()));
++        play(record, 40, 256);
 +        EXPECT_EQ(WaxLoop::State::Off, loop->state());
 +    }
 +}
@@ -5801,19 +6899,29 @@ index 0000000..7c61617
 +        SCOPED_TRACE(by);
 +        fresh();
 +        beats(record);
-+        play(record, 14, 256, {{beat(8.1), [&] { ASSERT_TRUE(loop->last(grid, 4, 0)); }}, {beat(13.1), [&, by = by] {
-+                                                                                               ASSERT_TRUE(loop->isInTime(grid));
-+                                                                                               loop->shiftBeats(by * 24000);
-+                                                                                               EXPECT_NEAR(13.1 - by, loop->beatFromOne(), 0.02);
-+                                                                                               EXPECT_EQ(std::abs(by) < 0.09, loop->isInTime(grid));
-+                                                                                               grid.nudge(by * 24000);
-+                                                                                               EXPECT_NEAR(0, loop->apart(grid), 1);
-+                                                                                           }},
-+                                      {beat(14.1), [&, by = by] {
-+                                           loop->letGo(grid, WaxLoop::Exit::Fade);
-+                                           EXPECT_NEAR(beat(16 + by), static_cast<double>(loop->view().release), 0.013 * kRate);
-+                                           EXPECT_NEAR(1, loop->view().speed, 1e-4);
-+                                       }}});
++        play(record,
++                14,
++                256,
++                {{beat(8.1), [&] { ASSERT_TRUE(loop->last(grid, 4, 0)); }},
++                        {beat(13.1),
++                                [&, by = by] {
++                                    ASSERT_TRUE(loop->isInTime(grid));
++                                    loop->shiftBeats(by * 24000);
++                                    EXPECT_NEAR(13.1 - by,
++                                            loop->beatFromOne(),
++                                            0.02);
++                                    EXPECT_EQ(std::abs(by) < 0.09,
++                                            loop->isInTime(grid));
++                                    grid.nudge(by * 24000);
++                                    EXPECT_NEAR(0, loop->apart(grid), 1);
++                                }},
++                        {beat(14.1), [&, by = by] {
++                             loop->letGo(grid, WaxLoop::Exit::Fade);
++                             EXPECT_NEAR(beat(16 + by),
++                                     static_cast<double>(loop->view().release),
++                                     0.013 * kRate);
++                             EXPECT_NEAR(1, loop->view().speed, 1e-4);
++                         }}});
 +        EXPECT_EQ(WaxLoop::State::Off, loop->state());
 +        // A pass is a pass, wherever its beats are.
 +        for (std::int64_t i = beat(9); i < beat(10); i++) {
@@ -5822,37 +6930,325 @@ index 0000000..7c61617
 +    }
 +}
 +
++TEST_F(WaxLoopTest, CountedWhileItIsLetGoItGoesBackOnThatOne) {
++    // Asked at 17.2, it is to go back at beat 20.
++    const auto count = [&](std::int64_t index, int count) {
++        return [&, index, count] {
++            grid.setCount(index, count);
++            loop->countNow(count);
++        };
++    };
++    const auto shift = [&](double frames) {
++        return [&, frames] {
++            grid.shift(frames, static_cast<double>(history->end()));
++            loop->shiftBeats(frames);
++        };
++    };
++    struct Case {
++        const char* name;
++        double pressed;
++        std::function<void()> press;
++        double back;
++    };
++    const std::vector<Case> cases{
++            {"18 is a 3", 18.1, count(18, 3), 20},
++            {"no, a 1", 18.1, count(18, 1), 22},
++            {"no, a 4", 18.1, count(18, 4), 19},
++            {"19 is a 1, late", 19.4, count(19, 1), 23},
++            {"it says so just before", 19.95, count(20, 1), 20},
++            {"half a beat over", 18.1, shift(12000), 20.5},
++            {"the other way", 18.1, shift(-12000), 19.5},
++            {"a little", 18.1, shift(960), 20},
++    };
++    for (const auto exit : {WaxLoop::Exit::Echo, WaxLoop::Exit::Fade, WaxLoop::Exit::Cut}) {
++        for (const Case& c : cases) {
++            SCOPED_TRACE(static_cast<int>(exit));
++            SCOPED_TRACE(c.name);
++            fresh();
++            const Record record(24000, 16);
++            beats(record);
++            double before = 0;
++            double after = 0;
++            play(record,
++                    16,
++                    256,
++                    {{beat(4.1), [&] { loop->fromHere(grid, 4); }},
++                            {beat(17.2),
++                                    [&, exit = exit] {
++                                        loop->letGo(grid, exit);
++                                        before = static_cast<double>(
++                                                loop->view().release);
++                                    }},
++                            {beat(c.pressed), [&] {
++                                 c.press();
++                                 loop->planAgain(grid);
++                                 after = static_cast<double>(
++                                         loop->view().release);
++                             }}});
++            EXPECT_NEAR(beat(20), before, 0.021 * kRate);
++            EXPECT_NEAR(before + beat(c.back - 20), after, 1);
++            EXPECT_EQ(WaxLoop::State::Off, loop->state());
++            // As it was asked for.
++            const double gone = static_cast<double>(backSince(record.sound)) / 24000 - c.back;
++            if (exit == WaxLoop::Exit::Echo) {
++                EXPECT_NEAR(3.9, gone, 0.4);
++            } else {
++                EXPECT_NEAR(exit == WaxLoop::Exit::Fade ? 1 : 0, gone, 0.05);
++            }
++        }
++    }
++}
++
++TEST_F(WaxLoopTest, PlannedAgainTheEchoOfTheFirstPlanIsNotHeard) {
++    // Half a beat over it would have to ring out. Put right it can do what was asked for: to
++    // fade out over the beat from 16.5 on.
++    const Record record(24000, 16);
++    beats(record);
++    play(record,
++            16,
++            256,
++            {{beat(8.3), [&] { loop->last(grid, 4, 0); }},
++                    {beat(9.1), [&] { grid.nudge(12000); }},
++                    {beat(13.1),
++                            [&] { loop->letGo(grid, WaxLoop::Exit::Fade); }},
++                    {beat(14.1), [&] {
++                         loop->shiftBeats(12000);
++                         loop->planAgain(grid);
++                         EXPECT_NEAR(beat(16.5),
++                                 static_cast<double>(loop->view().release),
++                                 0.013 * kRate);
++                     }}});
++    EXPECT_EQ(WaxLoop::State::Off, loop->state());
++    EXPECT_GT(backSince(record.sound), beat(17.4));
++    EXPECT_LT(backSince(record.sound), beat(17.5) + 480);
++}
++
++TEST_F(WaxLoopTest, ShortenedJustBeforeItGoesItGoesInTime) {
++    // The needle was lifted, and that is noticed 4 ms before the loop is cut: there is no time
++    // for a jump to a place it still has, and the next beat of the record is to be whole.
++    const std::vector<CSAMPLE> sound = hum(10, 0.4, 55.125);
++    beats();
++    play(sound,
++            5.2,
++            64,
++            {{beat(8.3), [&] { loop->last(grid, 4, 0); }},
++                    {beat(10.3),
++                            [&] { loop->letGo(grid, WaxLoop::Exit::Cut); }}});
++    const std::int64_t release = loop->view().release;
++    EXPECT_NEAR(beat(12), static_cast<double>(release), 0.013 * kRate);
++    play(sound, 10, 64, {{release - 192, [&] {
++                              EXPECT_TRUE(loop->hasTaken());
++                              EXPECT_FALSE(loop->recordEnds(beat(6.5)));
++                          }}});
++    EXPECT_EQ(WaxLoop::State::Off, loop->state());
++    EXPECT_NEAR(static_cast<double>(release + 384), static_cast<double>(backSince(sound)), 8);
++    EXPECT_LT(treble(out, 3, 10 * 48000 - 64), kNoTick);
++}
++
++TEST_F(WaxLoopTest, TurnedWhileItLeavesItGoesAsItIs) {
++    const Record record(24000, 12);
++    std::vector<CSAMPLE> alone;
++    for (const int size : {4, 1, 8}) {
++        SCOPED_TRACE(size);
++        fresh();
++        beats(record);
++        play(record,
++                12,
++                256,
++                {{beat(8.3), [&] { loop->last(grid, 4, 0); }},
++                        {beat(13.1),
++                                [&] {
++                                    loop->letGo(grid, WaxLoop::Exit::Fade);
++                                }},
++                        {beat(13.2), [&, size = size] {
++                             EXPECT_TRUE(loop->resize(size));
++                         }}});
++        EXPECT_EQ(WaxLoop::State::Off, loop->state());
++        if (size == 4) {
++            alone = out;
++        }
++        EXPECT_TRUE(alone == out);
++    }
++}
++
++TEST_F(WaxLoopTest, CountedWhileItIsCutNothingChanges) {
++    const Record record(24000, 16);
++    beats(record);
++    std::int64_t before = 0;
++    std::int64_t after = 0;
++    play(record,
++            16,
++            256,
++            {{beat(4.1), [&] { loop->fromHere(grid, 4); }},
++                    {beat(17.2),
++                            [&] {
++                                loop->letGo(grid, WaxLoop::Exit::Echo);
++                                loop->cut(grid);
++                                before = loop->view().release;
++                            }},
++                    {beat(17.4), [&] {
++                         grid.setCount(17, 1);
++                         loop->countNow(1);
++                         loop->planAgain(grid);
++                         after = loop->view().release;
++                     }}});
++    EXPECT_NEAR(beat(18), static_cast<double>(before), 0.03 * kRate);
++    EXPECT_EQ(before, after);
++}
++
 +TEST_F(WaxLoopTest, CountedWhileItFills) {
 +    const Record record(24000, 12);
 +    beats(record);
-+    play(record, 12, 256, {{beat(4.1), [&] { ASSERT_TRUE(loop->fromHere(grid, 4)); }}, {beat(5.1), [&] { grid.setCount(5, 1); }}, {beat(17.1), [&] {
-+                                                                                                                                       EXPECT_EQ(WaxLoop::State::Looping, loop->state());
-+                                                                                                                                       EXPECT_NEAR(12.1, loop->beatFromOne(), 0.02);
-+                                                                                                                                       loop->letGo(grid, WaxLoop::Exit::Cut);
-+                                                                                                                                       EXPECT_NEAR(beat(21), static_cast<double>(loop->view().release), 0.021 * kRate);
-+                                                                                                                                   }}});
++    play(record,
++            12,
++            256,
++            {{beat(4.1), [&] { ASSERT_TRUE(loop->fromHere(grid, 4)); }},
++                    {beat(5.1), [&] { grid.setCount(5, 1); }},
++                    {beat(17.1), [&] {
++                         EXPECT_EQ(WaxLoop::State::Looping, loop->state());
++                         EXPECT_NEAR(12.1, loop->beatFromOne(), 0.02);
++                         loop->letGo(grid, WaxLoop::Exit::Cut);
++                         EXPECT_NEAR(beat(21),
++                                 static_cast<double>(loop->view().release),
++                                 0.021 * kRate);
++                     }}});
 +    EXPECT_EQ(WaxLoop::State::Off, loop->state());
++}
++
++TEST_F(WaxLoopTest, CountedWhileItFillsAndTheTempoIsAnother) {
++    // The tracker, or the DJ, corrects the tempo at 5: the loop keeps its own, and what is said
++    // afterwards is still said of its beats too.
++    const std::vector<std::pair<const char*, std::function<void()>>> changes{
++            {"none", [] {}},
++            {"double", [&] { grid.doubleTempo(); }},
++            {"halve", [&] { grid.halveTempo(); }},
++            {"found again", [&] {
++                 grid.reset();
++                 grid.update(WaxBeats{true, true, 24010, 5 * 24000}, beat(5));
++             }}};
++    for (const auto& [name, change] : changes) {
++        for (const int one : {6, 7}) {
++            SCOPED_TRACE(name);
++            SCOPED_TRACE(one);
++            if (std::string(name) == "halve" && one == 7) {
++                continue; // a beat it does not have
++            }
++            fresh();
++            const Record record(24000, 12);
++            beats(record);
++            play(record,
++                    12,
++                    256,
++                    {{beat(4.1), [&] { ASSERT_TRUE(loop->fromHere(grid, 8)); }},
++                            {beat(5.1), change},
++                            {beat(one + 0.05),
++                                    [&, one = one] {
++                                        grid.setCount(
++                                                grid.nearest(beat(one)), 1);
++                                        loop->countNow(1);
++                                    }},
++                            {beat(17.1), [&, one = one] {
++                                 EXPECT_EQ(WaxLoop::State::Looping,
++                                         loop->state());
++                                 EXPECT_EQ(8 * 24000, loop->length());
++                                 const double from = 17.1 - one;
++                                 EXPECT_NEAR(std::fmod(from, 4),
++                                         std::fmod(
++                                                 loop->beatFromOne() + 400, 4),
++                                         0.02);
++                             }}});
++        }
++    }
++}
++
++TEST_F(WaxLoopTest, TheTempoWasWrongWhenItBegan) {
++    // The tracker has three beats for every four, or four for three, and finds that out while
++    // the loop fills: early, or when the right one is over already.
++    for (const double wrong : {32000.0, 18000.0}) {
++        for (const double corrected : {4.5, 9.2}) {
++            SCOPED_TRACE(wrong);
++            SCOPED_TRACE(corrected);
++            fresh();
++            const Record record(24000, 20);
++            const int size = wrong > 24000 ? 4 : 8;
++            grid.update(WaxBeats{true, true, wrong, static_cast<double>(beat(4))}, 0);
++            play(record,
++                    20,
++                    256,
++                    {{beat(4.1),
++                             [&] { ASSERT_TRUE(loop->fromHere(grid, size)); }},
++                            {beat(corrected), [&] {
++                                 grid.update(WaxBeats{true, true, 24000, 0},
++                                         beat(corrected));
++                             }}});
++            EXPECT_EQ(WaxLoop::State::Looping, loop->state());
++            EXPECT_EQ(size * 24000, loop->length());
++            EXPECT_NEAR(beat(4), static_cast<double>(loop->start()), 0.013 * kRate);
++            // In step with the record, so that every beat has its kick.
++            EXPECT_NEAR(0, loop->apart(grid), 1);
++            for (int b = 13; b < 39; b++) {
++                EXPECT_GT(level(out, beat(b), beat(b + 0.1)), 0.1) << b;
++            }
++        }
++    }
 +}
 +
 +TEST_F(WaxLoopTest, HalfABeatOverBeforeItHasClosed) {
 +    const Record record(24000, 12);
 +    // Early for beat 4: then it starts half a beat later. Or after that has begun: then it is
-+    // from there, and its beats are half a beat over.
++    // from there, and its beats are half a beat over. The other way as well, and also if the DJ
++    // says after that that the tempo is double.
 +    for (const double pressed : {3.7, 4.1}) {
-+        SCOPED_TRACE(pressed);
-+        fresh();
-+        beats(record);
-+        play(record, 12, 256, {{beat(pressed), [&] { ASSERT_TRUE(loop->fromHere(grid, 4)); }}, {beat(pressed + 0.2), [&] {
-+                                                                                                    loop->shiftBeats(12000);
-+                                                                                                    grid.shiftHalf();
-+                                                                                                }},
-+                                      {beat(10.2), [&, pressed = pressed] {
-+                                           EXPECT_EQ(WaxLoop::State::Looping, loop->state());
-+                                           EXPECT_NEAR(beat(pressed < 4 ? 4.5 : 4), static_cast<double>(loop->start()), 0.013 * kRate);
-+                                           EXPECT_NEAR(9.7, loop->beatFromOne(), 0.02);
-+                                           EXPECT_NEAR(0, loop->apart(grid), 1);
-+                                       }}});
++        for (const double by : {0.5, -0.5}) {
++            for (const bool doubled : {false, true}) {
++                SCOPED_TRACE(pressed);
++                SCOPED_TRACE(by);
++                SCOPED_TRACE(doubled);
++                fresh();
++                beats(record);
++                const auto change = [&, by = by] {
++                    loop->shiftBeats(by * 24000);
++                    grid.shift(by * 24000, 0);
++                };
++                const auto tempo = [&, doubled = doubled] {
++                    if (doubled) {
++                        grid.doubleTempo();
++                    }
++                };
++                const auto check = [&, pressed = pressed, by = by] {
++                    EXPECT_EQ(WaxLoop::State::Looping, loop->state());
++                    EXPECT_NEAR(beat(pressed < 4 ? 4 + by : 4),
++                            static_cast<double>(loop->start()),
++                            0.031 * kRate);
++                    EXPECT_NEAR(10.2 - by, loop->beatFromOne(), 0.02);
++                    EXPECT_NEAR(0, loop->apart(grid), 1);
++                };
++                play(record,
++                        12,
++                        256,
++                        {{beat(pressed),
++                                 [&] { ASSERT_TRUE(loop->fromHere(grid, 4)); }},
++                                {beat(pressed + 0.2), change},
++                                {beat(5.1), tempo},
++                                {beat(10.2), check}});
++            }
++        }
 +    }
++}
++
++TEST_F(WaxLoopTest, CountedIsTheBeatThatWasHeardThen) {
++    const Record record(24000, 8);
++    beats(record);
++    play(record,
++            8,
++            64,
++            {{beat(8.3), [&] { loop->last(grid, 4, 0); }},
++                    {beat(10.55), [&] {
++                         EXPECT_NEAR(10.55, loop->beatFromOne(), 0.003);
++                         EXPECT_NEAR(10.45, loop->beatFromOne(2400), 0.003);
++                         loop->countNow(1, 2400); // beat 10, a 3
++                         EXPECT_NEAR(8.55, loop->beatFromOne(), 0.003);
++                     }}});
 +}
 +
 +TEST_F(WaxLoopTest, ItsCountGoesOnWhateverBecomesOfTheGrid) {
@@ -5871,21 +7267,32 @@ index 0000000..7c61617
 +        const Record record(24000, 16);
 +        beats(record);
 +        // From beat 6, a 3, to 10; the bar begins at 12, 16, 20.
-+        play(record, 16, 256, {{beat(10.1), [&] { loop->last(grid, 4, 0); }}, {beat(14.1), change}, {beat(14.2), [&] {
-+                                                                                                         EXPECT_NEAR(14.2, loop->beatFromOne(), 0.02);
-+                                                                                                     }},
-+                                      {beat(17.3), [&] {
-+                                           EXPECT_NEAR(17.3, loop->beatFromOne(), 0.02);
-+                                           loop->letGo(grid, WaxLoop::Exit::Cut);
-+                                           const double back = static_cast<double>(loop->view().release);
-+                                           if (grid.isValid() && std::abs(grid.framesPerBeat() - 20000) < 1) {
-+                                               // On a beat of the other record's then.
-+                                               EXPECT_NEAR(beat(20), back, 10000 + 0.021 * kRate);
-+                                           } else {
-+                                               EXPECT_NEAR(beat(20), back, 0.021 * kRate);
-+                                               EXPECT_NEAR(1, loop->view().speed, 1e-3);
-+                                           }
-+                                       }}});
++        play(record,
++                16,
++                256,
++                {{beat(10.1), [&] { loop->last(grid, 4, 0); }},
++                        {beat(14.1), change},
++                        {beat(14.2),
++                                [&] {
++                                    EXPECT_NEAR(
++                                            14.2, loop->beatFromOne(), 0.02);
++                                }},
++                        {beat(17.3), [&] {
++                             EXPECT_NEAR(17.3, loop->beatFromOne(), 0.02);
++                             loop->letGo(grid, WaxLoop::Exit::Cut);
++                             const double back =
++                                     static_cast<double>(loop->view().release);
++                             if (grid.isValid() &&
++                                     std::abs(grid.framesPerBeat() - 20000) <
++                                             1) {
++                                 // On a beat of the other record's then.
++                                 EXPECT_NEAR(
++                                         beat(20), back, 10000 + 0.021 * kRate);
++                             } else {
++                                 EXPECT_NEAR(beat(20), back, 0.021 * kRate);
++                                 EXPECT_NEAR(1, loop->view().speed, 1e-3);
++                             }
++                         }}});
 +        EXPECT_EQ(WaxLoop::State::Off, loop->state());
 +    }
 +}
@@ -5899,23 +7306,70 @@ index 0000000..7c61617
 +        const Record record(24000, 14);
 +        beats(record);
 +        std::int64_t back = 0;
-+        play(record, 14, 256, {{beat(8.1), [&] { loop->last(grid, 4, 0); }}, {beat(13.1), [&, doubled = doubled] {
-+                                                                                  grid.nudge(-576);
-+                                                                                  doubled ? grid.doubleTempo() : grid.halveTempo();
-+                                                                                  EXPECT_NEAR(-576, loop->apart(grid), 1);
-+                                                                                  loop->letGo(grid, WaxLoop::Exit::Fade);
-+                                                                                  EXPECT_NEAR(1.0085, loop->view().speed, 0.001);
-+                                                                                  back = loop->view().release;
-+                                                                              }}});
++        play(record,
++                14,
++                256,
++                {{beat(8.1), [&] { loop->last(grid, 4, 0); }},
++                        {beat(13.1), [&, doubled = doubled] {
++                             grid.nudge(-576);
++                             doubled ? grid.doubleTempo() : grid.halveTempo();
++                             EXPECT_NEAR(-576, loop->apart(grid), 1);
++                             loop->letGo(grid, WaxLoop::Exit::Fade);
++                             EXPECT_NEAR(1.0085, loop->view().speed, 0.001);
++                             back = loop->view().release;
++                         }}});
 +        EXPECT_NEAR(beat(16) - 576, static_cast<double>(back), 0.013 * kRate);
 +        EXPECT_LT(backSince(record.sound), back + beat(1) + 480); // no echo
 +    }
 +}
 +
++TEST_F(WaxLoopTest, DoubleBeforeItHasBegunItBeginsWhereItWasTo) {
++    // It waits for beat 8, which is a 2. At double tempo the one is half a beat before that.
++    const Record record(24000, 14);
++    grid.update(WaxBeats{true, true, 24000, 0}, 0);
++    grid.setCount(8, 2);
++    play(record,
++            14,
++            256,
++            {{beat(7.8), [&] { EXPECT_TRUE(loop->fromHere(grid, 4)); }},
++                    {beat(7.9), [&] {
++                         EXPECT_EQ(WaxLoop::State::Waiting, loop->state());
++                         grid.doubleTempo();
++                         loop->countLike(grid);
++                     }}});
++    EXPECT_EQ(WaxLoop::State::Looping, loop->state());
++    EXPECT_NEAR(beat(8), static_cast<double>(loop->start()), 0.013 * kRate);
++    EXPECT_EQ(96000, loop->length());
++}
++
++TEST_F(WaxLoopTest, DoubleOfAnotherTempoIsNotAboutTheLoop) {
++    const Record record(24000, 14);
++    beats(record);
++    play(record,
++            14,
++            256,
++            {{beat(4.1), [&] { ASSERT_TRUE(loop->fromHere(grid, 8)); }},
++                    {beat(6.1), [&] {
++                         // The pitch fader was moved while it filled.
++                         grid.reset();
++                         grid.update(WaxBeats{true, true, 22800, 6 * 24000}, beat(6));
++                         const double before = loop->beatFromOne();
++                         grid.doubleTempo();
++                         loop->countLike(grid);
++                         EXPECT_EQ(before, loop->beatFromOne());
++                     }}});
++    EXPECT_EQ(WaxLoop::State::Looping, loop->state());
++}
++
 +TEST_F(WaxLoopTest, ItsPictureGoesOnWhileItFadesOut) {
 +    const Record record(24000, 12);
 +    beats(record);
-+    play(record, 12 - 0.0001, 256, {{beat(8.1), [&] { loop->last(grid, 4, 0); }}, {beat(13.1), [&] { loop->letGo(grid, WaxLoop::Exit::Fade); }}});
++    play(record,
++            12 - 0.0001,
++            256,
++            {{beat(8.1), [&] { loop->last(grid, 4, 0); }},
++                    {beat(13.1),
++                            [&] { loop->letGo(grid, WaxLoop::Exit::Fade); }}});
 +    // Once more, looking on.
 +    fresh();
 +    beats(record);
@@ -5977,14 +7431,28 @@ index 0000000..7c61617
 +TEST_F(WaxLoopTest, TheTempoGetsSurerWhileItFills) {
 +    const Record record(24000, 10);
 +    beats(record);
-+    play(record, 10, 256, {{beat(4.1), [&] { loop->fromHere(grid, 4); }}, {beat(6), [&] {
-+                                                                               grid.update(WaxBeats{true, true, 24030, static_cast<double>(beat(6))}, beat(6));
-+                                                                           }},
-+                                  {beat(9), [&] {
-+                                       EXPECT_EQ(WaxLoop::State::Looping, loop->state());
-+                                       EXPECT_EQ(4 * 24030, loop->length());
-+                                       grid.update(WaxBeats{true, true, 24060, static_cast<double>(beat(9))}, beat(9));
-+                                   }}});
++    play(record,
++            10,
++            256,
++            {{beat(4.1), [&] { loop->fromHere(grid, 4); }},
++                    {beat(6),
++                            [&] {
++                                grid.update(
++                                        WaxBeats{true,
++                                                true,
++                                                24030,
++                                                static_cast<double>(beat(6))},
++                                        beat(6));
++                            }},
++                    {beat(9), [&] {
++                         EXPECT_EQ(WaxLoop::State::Looping, loop->state());
++                         EXPECT_EQ(4 * 24030, loop->length());
++                         grid.update(WaxBeats{true,
++                                             true,
++                                             24060,
++                                             static_cast<double>(beat(9))},
++                                 beat(9));
++                     }}});
 +    EXPECT_EQ(4 * 24030, loop->length()); // closed, it stays as it is
 +}
 +
@@ -5994,7 +7462,11 @@ index 0000000..7c61617
 +        fresh(rate);
 +        const std::vector<CSAMPLE> sound = hum(12);
 +        beats();
-+        play(sound, 12, 64, {{beat(8.3), [&] { loop->last(grid, 4, 0); }}, {beat(10.3), [&] { loop->stop(); }}});
++        play(sound,
++                12,
++                64,
++                {{beat(8.3), [&] { loop->last(grid, 4, 0); }},
++                        {beat(10.3), [&] { loop->stop(); }}});
 +        const std::int64_t stopped = (beat(10.3) + 63) / 64 * 64;
 +        EXPECT_NEAR(0.005 * rate, static_cast<double>(backSince(sound) - stopped), 0.0005 * rate);
 +    }
@@ -6187,7 +7659,9 @@ index 0000000..7c61617
 +            {{static_cast<std::int64_t>(4.1 * record.beat), [&] { loop->fromHere(grid, 4); }},
 +                    {static_cast<std::int64_t>(pressed * record.beat), letGo}});
 +    EXPECT_EQ(WaxLoop::State::Off, loop->state());
-+    EXPECT_TRUE(std::equal(out.end() - 48000, out.end(), record.sound.begin() + out.size() - 48000));
++    EXPECT_TRUE(std::equal(out.end() - 48000,
++            out.end(),
++            record.sound.begin() + out.size() - 48000));
 +}
 +
 +INSTANTIATE_TEST_SUITE_P(WaxLoop,
@@ -6199,11 +7673,16 @@ index 0000000..7c61617
 +    const Record record(24000, 16);
 +    beats(record);
 +    std::int64_t asked = 0;
-+    play(record, 16, 256, {{static_cast<std::int64_t>(4.1 * record.beat), [&] { loop->fromHere(grid, 4); }}, {static_cast<std::int64_t>(12.2 * record.beat), [&] {
-+                                                                                                                  loop->letGo(grid, WaxLoop::Exit::Echo);
-+                                                                                                                  loop->letGo(grid, WaxLoop::Exit::Echo);
-+                                                                                                                  asked = loop->view().release;
-+                                                                                                              }}});
++    play(record,
++            16,
++            256,
++            {{static_cast<std::int64_t>(4.1 * record.beat),
++                     [&] { loop->fromHere(grid, 4); }},
++                    {static_cast<std::int64_t>(12.2 * record.beat), [&] {
++                         loop->letGo(grid, WaxLoop::Exit::Echo);
++                         loop->letGo(grid, WaxLoop::Exit::Echo);
++                         asked = loop->view().release;
++                     }}});
 +    EXPECT_NEAR(13 * record.beat, static_cast<double>(asked), 0.025 * kRate);
 +    EXPECT_EQ(WaxLoop::State::Off, loop->state());
 +}
@@ -6211,7 +7690,13 @@ index 0000000..7c61617
 +TEST_F(WaxLoopTest, LetGoBeforeItHasClosedNothingHappens) {
 +    const Record record(24000, 10);
 +    beats(record);
-+    play(record, 10, 256, {{static_cast<std::int64_t>(4.1 * record.beat), [&] { loop->fromHere(grid, 8); }}, {static_cast<std::int64_t>(6.0 * record.beat), [&] { loop->letGo(grid, WaxLoop::Exit::Echo); }}});
++    play(record,
++            10,
++            256,
++            {{static_cast<std::int64_t>(4.1 * record.beat),
++                     [&] { loop->fromHere(grid, 8); }},
++                    {static_cast<std::int64_t>(6.0 * record.beat),
++                            [&] { loop->letGo(grid, WaxLoop::Exit::Echo); }}});
 +    EXPECT_EQ(WaxLoop::State::Off, loop->state());
 +    EXPECT_TRUE(std::equal(out.begin(), out.end(), record.sound.begin()));
 +}
@@ -6219,7 +7704,15 @@ index 0000000..7c61617
 +TEST_F(WaxLoopTest, ResizingStaysInTheBeat) {
 +    const Record record(24000, 40);
 +    beats(record);
-+    play(record, 40, 256, {{static_cast<std::int64_t>(4.1 * record.beat), [&] { loop->fromHere(grid, 4); }}, {static_cast<std::int64_t>(18.6 * record.beat), [&] { loop->resize(1); }}, {static_cast<std::int64_t>(30.3 * record.beat), [&] { loop->resize(8); }}});
++    play(record,
++            40,
++            256,
++            {{static_cast<std::int64_t>(4.1 * record.beat),
++                     [&] { loop->fromHere(grid, 4); }},
++                    {static_cast<std::int64_t>(18.6 * record.beat),
++                            [&] { loop->resize(1); }},
++                    {static_cast<std::int64_t>(30.3 * record.beat),
++                            [&] { loop->resize(8); }}});
 +    EXPECT_EQ(WaxLoop::State::Looping, loop->state());
 +    EXPECT_EQ(8 * 24000, loop->length());
 +    // Whatever the size, what is heard is a beat into the loop when the record is at a beat.
@@ -6302,7 +7795,9 @@ index 0000000..7c61617
 +TEST_F(WaxLoopTest, OutlivesTheHistory) {
 +    const Record record(24000, 60);
 +    beats(record);
-+    play(record, 60, 1024, {{static_cast<std::int64_t>(4.1 * record.beat), [&] { loop->fromHere(grid, 4); }}});
++    play(record, 60, 1024, {{static_cast<std::int64_t>(4.1 * record.beat), [&] {
++                                 loop->fromHere(grid, 4);
++                             }}});
 +    ASSERT_LT(loop->start(), history->begin());
 +    const std::int64_t start = loop->start();
 +    const int length = loop->length();
@@ -6534,10 +8029,10 @@ index 0000000..9f41e93
 +};
 diff --git a/src/waveform/renderers/allshader/waveformrendererwax.cpp b/src/waveform/renderers/allshader/waveformrendererwax.cpp
 new file mode 100644
-index 0000000..21ca7a8
+index 0000000..b6570ab
 --- /dev/null
 +++ b/src/waveform/renderers/allshader/waveformrendererwax.cpp
-@@ -0,0 +1,500 @@
+@@ -0,0 +1,506 @@
 +#include "waveform/renderers/allshader/waveformrendererwax.h"
 +
 +#include <QDomNode>
@@ -6741,7 +8236,12 @@ index 0000000..21ca7a8
 +    if (!data.active || now < 0 || breadth <= 0 || m_length <= 0 || m_framesPerPixel <= 0) {
 +        geometry().allocate(0);
 +        markDirtyGeometry();
-+        for (Boxes* const pBoxes : {m_pTint, m_pBeats, m_pBars, m_pLoopEdges, m_pShade, m_pPlayPos}) {
++        for (Boxes* const pBoxes : {m_pTint,
++                     m_pBeats,
++                     m_pBars,
++                     m_pLoopEdges,
++                     m_pShade,
++                     m_pPlayPos}) {
 +            pBoxes->show(m_beatColor);
 +        }
 +        m_pNumbers->clear();
@@ -6764,7 +8264,8 @@ index 0000000..21ca7a8
 +    drawBeats(data, now);
 +
 +    const float x = std::round(static_cast<float>(
-+                            m_waveformRenderer->getPlayMarkerPosition() * m_length * m_pixelRatio)) /
++                            m_waveformRenderer->getPlayMarkerPosition() *
++                            m_length * m_pixelRatio)) /
 +            m_pixelRatio;
 +    m_pShade->add(x - 1, 4, x, breadth);
 +    m_pShade->add(x + 1, 4, x + 2, breadth);
@@ -7040,10 +8541,10 @@ index 0000000..21ca7a8
 +} // namespace allshader
 diff --git a/src/waveform/renderers/allshader/waveformrendererwax.h b/src/waveform/renderers/allshader/waveformrendererwax.h
 new file mode 100644
-index 0000000..680d188
+index 0000000..046b43f
 --- /dev/null
 +++ b/src/waveform/renderers/allshader/waveformrendererwax.h
-@@ -0,0 +1,97 @@
+@@ -0,0 +1,102 @@
 +#pragma once
 +
 +#include <QColor>
@@ -7101,7 +8602,12 @@ index 0000000..680d188
 +
 +    void drawSignal(const WaxLane::Data& data, double now);
 +    void drawBeats(const WaxLane::Data& data, double now);
-+    void addLine(double frame, int count, std::int64_t bar, const Band& band, bool dashed, std::vector<DigitsRenderNode::Text>* pNumbers);
++    void addLine(double frame,
++            int count,
++            std::int64_t bar,
++            const Band& band,
++            bool dashed,
++            std::vector<DigitsRenderNode::Text>* pNumbers);
 +    float xAt(double frame) const {
 +        return static_cast<float>(
 +                std::round((frame - m_firstFrame) / m_framesPerPixel) / m_pixelRatio);

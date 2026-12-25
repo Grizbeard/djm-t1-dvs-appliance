@@ -45,15 +45,20 @@ After a change there, the patch has to be made again: one commit from `appliance
 Each has its test in `waxdeck_test.cpp`, `waxloop_test.cpp`, `waxgrid_test.cpp` or `waxpeaks_test.cpp`.
 
 1. The needle is lifted or the record changed under a loop: the loop plays on; letting go ends in silence or the new
-   record, without a bang. It does not grow past where the needle was lifted.
+   record, without a bang. It does not grow past where the needle was lifted, and neither the lift nor the silence after it
+   goes round in it.
 2. Loop pressed without a sure tempo or with the needle up, or SHIFT + loop before enough was heard: refused visibly, the
-   sound untouched.
+   sound untouched. The tempo of the record before is not a tempo.
 3. Thru switched off, or the input lost, while looping: the loop ends and the deck is an ordinary deck again.
 4. The pitch slider moved while looping: more than 1 % of bending would be heard, so then the loop echoes out instead.
-5. Nothing ticks: every way in, round and out is faded, the echo's too. Pressing again in the middle of any of it does what
-   it says, and is not lost.
-6. The lights, the picture and the bar line it goes back on count the same, whatever is said about the beat meanwhile.
-7. Any buffer size from 128 to 2048 frames.
+5. Nothing ticks or swells: every way in, round and out is faded, the echo's too, and a fade is as loud as its two sides.
+   For that it goes by how much the two have been alike in the last 25 ms: two bars are, in the kick, and are not in the
+   quiet before it. (On 24 of the owner's tracks, 259 fades over one beat: with one look before the fade, 40 were for a
+   moment more than 2 dB louder than both sides; like this, none.) Pressing again in the middle of any of it does what it
+   says, once, and is not lost.
+6. The lights, the picture and the bar line it goes back on count the same, whatever is said about the beat meanwhile, also
+   while the loop fills or is let go.
+7. Any buffer size from 128 to 2048 frames. A press is about what was heard then, one or two buffers ago.
 
 It is made for 48 kHz, which is what the box runs at. At 44.1 kHz it works, but the detector hears tempos from 69 to 138 only
 (not 75 to 150), and a change of the rate has the picture's filters worked out on the audio thread.
@@ -77,7 +82,7 @@ only of the record under it and of the next one.
 | `[ChannelN],wax_count_set`, `wax_count_set_1` to `_4` | the nearest beat is that one |
 | `[ChannelN],wax_beats_half`, `_double`, `_halve`, `_nudge`, `_reset` | half a beat over; twice or half the tempo; ms; listen again |
 | `[ChannelN],wax_bpm`, `wax_beat_distance` | tempo and place in the beat of what is heard (the loop's while looping) |
-| `[ChannelN],wax_apart` | ms the loop is ahead of the record |
+| `[ChannelN],wax_apart` | ms the loop is ahead of the record; 0 while the record's beat is not known |
 
 ## What the grid believes
 
@@ -88,10 +93,15 @@ of the detector's own):
 - **Nobody has said anything:** a small error is eased in, and any other place is taken after 3 s.
 - **The DJ has, or a loop runs:** a quarter or half a beat off is its mistake, and ignored. An odd place that stays for 8 s means
   that a hand has moved the record, and is taken. Another tempo is not believed for 20 s.
-- **Open:** for the first 20 s of a beat, and for 20 s after the needle was up, it is believed as if nobody had said anything,
-  also under a loop. Whatever the DJ says ends that.
-- **The needle is up** after a quarter of a second below −60 dBFS. From then on nobody knows the one; a loop's first beat is
-  taken for it until the DJ counts. After a whole second what was before is not looped any more.
+- **Open:** for the first 20 s of a beat it is believed as if nobody had said anything, also under a loop. Whatever the DJ says
+  ends that.
+- **The needle is up** after a quarter of a second below −60 dBFS. Then everything is forgotten, tempo, place and count, and the
+  detector rests; from the frame where the needle is down again a new one listens. What was before that is not looped any more.
+  To let the old detector find out by itself was tried first, and is why it is like this: it stands by a tempo through 3 s of
+  silence and up to 30 s of music that does not fit it. (`djmt1_beats_hint` with the old tempo would save 2 s of the 7 when the
+  same record goes on. What it does to another record has not been tried.)
+- **A hot cue before there is a beat** is remembered for 20 s. When the beat is found, or found again at another tempo, the count
+  starts from where it was pressed, as if it were pressed then. Until somebody counts, a loop's first beat is the one.
 - **A hot cue** more than 0.15 beats off ours says that one of us is wrong:
   - within 0.1 of the detector's beat: the detector is right, at once.
   - else, more than 0.35 off, so between two of our beats: nobody slips that far. We are half a beat over, and move, at once.
@@ -101,8 +111,12 @@ of the detector's own):
 
   A loop's beats come from the record's, so they move along. Those of a loop that is no longer in time with the record move by
   half a beat only, by themselves.
+- **Half or double tempo** (SHIFT + hot cue 2 or 3): the beat that was counted last stays a beat and keeps its number, so one can
+  tap 1, 2, 3, 4 along with the record and put the tempo right afterwards. If nobody has counted, the one stays the one. A loop
+  that is in time keeps the length of its beats, and has its ones where the record now has them.
 - **A moved pitch fader**, at once or ridden slowly, shows as a change of period. The beats since then are made up for from
-  4.3 s back, and the detector's own beats are left out for 3.5 s, until it has caught up.
+  4.3 s back, or from when a hot cue or the half beat last put them right (not from a nudge of 2 ms), and the detector's own beats
+  are left out for 3.5 s, until it has caught up.
 - More than 15 % off is another record. 20 s without a tempo, or no music, and the grid starts again.
 
 The seconds in which the grid was off the beat, on 81 songs with the real detector and everything else simulated, before the
@@ -112,8 +126,8 @@ needle and the odd places were looked at, and now:
 |---|---|---|
 | left alone, counted / under a loop | 5.5 / 6.0 % | 4.4 / 2.9 % |
 | pushed by 0.12 to 0.63 of a beat, from 5 s after | 41 to 98 % | 12 to 24 % |
-| needle up for 1.8 s, down 0.31 to 0.75 of a beat over | 94 to 100 % | 9 to 11 % |
-| the same, but down in time (nothing to notice) | 4.0 % | 6.5 % |
+| needle up for 1.8 s, down 0.31 to 0.75 of a beat over | 94 to 100 % | 7 to 8 %, and no beat for 8 to 9 % |
+| the same, but down in time (nothing to notice) | 4.0 % | 5.8 %, and no beat for 8.6 % |
 
 "Off the beat" here means away from where the detector has the beat for most of that song. Against Mixxx's own beat grids that
 is the wrong place in 13 of the 81: half a beat over in 8, a quarter in 2, 0.12 to 0.16 of a beat in 3. The grid cannot know;
