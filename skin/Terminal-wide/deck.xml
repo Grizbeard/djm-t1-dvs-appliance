@@ -866,12 +866,13 @@
             <ObjectName>WaxLoop</ObjectName>
             <Tooltip>Loop the record from the nearest beat. Again: back to it at the end of the bar.</Tooltip>
             <Size>136f,42me</Size>
-            <NumberStates>5</NumberStates>
+            <NumberStates>6</NumberStates>
             <State><Number>0</Number><Text>loop</Text></State>
             <State><Number>1</Number><Text>filling</Text></State>
             <State><Number>2</Number><Text>looping</Text></State>
             <State><Number>3</Number><Text>leaving</Text></State>
             <State><Number>4</Number><Text>no beat</Text></State>
+            <State><Number>5</Number><Text>sampler</Text></State>
             <Connection>
               <ConfigKey><Variable name="Group"/>,wax_loop_from_here</ConfigKey>
               <ButtonState>LeftButton</ButtonState>
@@ -880,6 +881,42 @@
             <Connection>
               <ConfigKey><Variable name="Group"/>,wax_loop_state</ConfigKey>
               <ConnectValueFromWidget>false</ConnectValueFromWidget>
+            </Connection>
+            <Connection>
+              <ConfigKey><Variable name="Group"/>,wax_loop_state</ConfigKey>
+              <Transform><IsEqual>5</IsEqual><Not/></Transform>
+              <BindProperty>visible</BindProperty>
+            </Connection>
+          </PushButton>
+          <!-- In its place while the loop plays in a sampler and the deck is quiet: in which, by
+               the name that it has on the browse page. -->
+          <PushButton>
+            <ObjectName>WaxThrown</ObjectName>
+            <Tooltip>The loop plays in this sampler, and the deck is quiet until the needle is lifted. Press it to go back to the record at the end of the bar.</Tooltip>
+            <Size>136f,42me</Size>
+            <NumberStates>9</NumberStates>
+            <State><Number>0</Number><Text>sampler</Text></State>
+            <State><Number>1</Number><Text>in A1</Text></State>
+            <State><Number>2</Number><Text>in A2</Text></State>
+            <State><Number>3</Number><Text>in A3</Text></State>
+            <State><Number>4</Number><Text>in A4</Text></State>
+            <State><Number>5</Number><Text>in B1</Text></State>
+            <State><Number>6</Number><Text>in B2</Text></State>
+            <State><Number>7</Number><Text>in B3</Text></State>
+            <State><Number>8</Number><Text>in B4</Text></State>
+            <Connection>
+              <ConfigKey><Variable name="Group"/>,wax_loop_from_here</ConfigKey>
+              <ButtonState>LeftButton</ButtonState>
+              <ConnectValueToWidget>false</ConnectValueToWidget>
+            </Connection>
+            <Connection>
+              <ConfigKey><Variable name="Group"/>,wax_thrown</ConfigKey>
+              <ConnectValueFromWidget>false</ConnectValueFromWidget>
+            </Connection>
+            <Connection>
+              <ConfigKey><Variable name="Group"/>,wax_loop_state</ConfigKey>
+              <Transform><IsEqual>5</IsEqual></Transform>
+              <BindProperty>visible</BindProperty>
             </Connection>
           </PushButton>
           <PushButton>

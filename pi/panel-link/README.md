@@ -145,6 +145,21 @@ left, and its word that there is no record any more:
   In the model, a change in 1.5 s to a record 3.7 % faster leaves the track between 121.9 and 122.1;
   with both sources mixed it was pulled from 122 to 130 for a while. If the new record is within 1 %
   the track takes its tempo, but moves to its beat only if that is within 8 % of a beat;
+- **a loop in a sampler** is something to follow too, one thrown there just now or one played again
+  later. SYNC takes the record on the other deck if there is one, then a track that plays there,
+  as ever, and only then the first sampler with a loop to go by (`[SamplerN],wax_leads` 1: it
+  plays, is not turned down to nothing, and goes by nobody itself). A track that follows a loop
+  stays with it when it is thrown to a sampler and the needle goes up, also when the next record
+  comes down. It is over when that sampler stops or is turned down to nothing: the track keeps its
+  tempo. If the record is brought back instead, it is the record's again.
+  In the model a track is within 10 ms of such a loop 3 to 5 s after SYNC, and from then on within
+  1.5 ms. If the DJ moves the loop over by half a beat (`[SamplerN],wax_beats_half`), the track does
+  not go after it;
+- **two tracks with SYNC on, and such a loop:** the clock is steered for the one that plays, or for the
+  first of the two. The other goes by the clock, as Mixxx has it: it can be stopped, loaded or put on
+  thru, and nothing of that is heard in the one that plays. When the first one leaves, the other stays
+  where the DJ has it, even if that is beside the beat (then its lamp stays dim). A track that is
+  started goes to the nearest quarter of a beat, as ever;
 - a tap on the bpm box starts Mixxx's count again as well.
 
 A record on PHONO does not pass through Mixxx, and goes by `djm-panel` as before.

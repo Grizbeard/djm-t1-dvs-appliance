@@ -3,7 +3,8 @@
 On thru, press the loop button and the record goes on as a loop of 1 to 16 beats, snapped to the
 beat. Its waveform flows by above the other deck's, with the loop lit up in it. The loop stays glued to the
 record, also to one with a human drummer, and a lamp says when it can be let go. Other tracks SYNC to
-the loop. Let go of it and it blends back into the record.
+the loop. Let go of it and it blends back into the record. Or a sampler goes on with it, the deck is free for the next
+record, and an hour later one press brings the loop back in time.
 
 The owner's idea of 23 December 2026, built on the 24th and 25th. **Tested on a Mac only**, with recordings and
 with the whole Mixxx on a virtual screen. It has not been on the box yet:
@@ -22,7 +23,7 @@ With thru on and a record playing:
 | SHIFT + push | loop the beats that just played, at once. While it loops: back on the next beat |
 | hot cue 1 to 4 | "this beat is the 1" (or 2, 3, 4). Their lights count along |
 | SHIFT + hot cue 1, 2, 3 | puts the beat *detector* right: it is half a beat over (once more: back again); it counts twice as fast as the record is; half as fast |
-| SHIFT + AUTO LOOP, turn | the beat 2 ms earlier or later a step |
+| SHIFT + AUTO LOOP, turn | the beat 2 ms earlier or later a step (while the pads are sampler pads: [how loud those are](#throwing-it-to-a-sampler)) |
 | SHIFT + CH CUE (TAP) | listen for the tempo again |
 
 The panel has the same on the deck: the count where the hot cues are, then **loop**, **last**, and
@@ -49,9 +50,9 @@ In the colour schemes of one hue both rings look alike. A dot is a dot in all of
   174 comes out as 87, a slow record at 70 as 140. Put it right with SHIFT + hot cue 3 or 2, before or after counting: the beat you
   tapped last keeps its number. That changes how the beats are counted, and so how long the *next* loop of 4 is, but nothing that you
   hear. To make a loop longer or shorter, turn the knob.
-- **If the lights change between the beats,** the detector is half a beat over. In 8 of 81 songs it was, from start to finish.
-  Press hot cue 1 on the one all the same: pressed between two of its beats, it takes yours at once. That put 6 of the 8 right.
-  About a quarter of a beat over (2 of 81) it has to be told twice, because one press could be a slip.
+- **If the lights change between the beats,** the detector is half a beat over. In 2 or 3 of 81 songs it was, from start to finish.
+  Press hot cue 1 on the one all the same: pressed between two of its beats, it takes yours at once. About a quarter of a beat over
+  it has to be told twice, because one press could be a slip.
 - **The loop takes the record's place in the channel.** Trim, EQ, fader and crossfader work on it as they do on the record, and so
   do the effects. Nothing is added to the delay, with a loop or without.
 - **The loop is glued to the record** ([switch](#switching-it-off)). It goes as fast as the record does, up to 2 % faster or slower,
@@ -84,6 +85,55 @@ In the colour schemes of one hue both rings look alike. A dot is a dot in all of
   track plays on at its own tempo; to follow the new one, switch SYNC off and on again.
 - **The track that is loaded on the deck is never touched**: no cue, loop or grid of it changes.
 
+## Throwing it to a sampler
+
+**Once, before the first time:** options > controller > **select: hot cues and**, on *sampler*. SELECT on the mixer then makes the
+four pads sampler pads, and hot cues again. The lamps HOT CUE and SAMPLER say which they are.
+
+| With the pads as samplers | |
+|---|---|
+| a pad whose slot is empty | takes the loop that is playing on the deck of that side: the left four, A1 to A4, that of deck 1, the right four, B1 to B4, that of deck 2. It blinks until the sampler has the loop, well under a second. Then the sampler goes on with it from the next beat, and **the record is quiet**. The loop button says where the loop is: *in A1* |
+| a pad with a loop in it | stops it, and starts it again. If it was turned all the way down, one press starts it again as loud as it was |
+| SHIFT + a pad whose loop plays | moves the loop over by [half a beat](#if-it-comes-back-between-the-beats), against everything else. Once more: back |
+| SHIFT + a pad that is stopped | empties the slot. It is then as it was before the loop |
+| SHIFT + AUTO LOOP, turn | how loud the four samplers of that side are: the **SAMPLE LEVEL** that is printed beside the knob |
+| AUTO LOOP, push | brings the record back at the end of the bar (SHIFT + push: on the next beat). The sampler plays on |
+
+![The loop plays in sampler A1; the needle is up; the next record is on](live-loop/thrown.png)
+
+- **Changing the record:** throw the loop, lift the needle, and a quarter of a second later the deck is free. The sampler plays on.
+  The next record does not stop it: you hear both, until you press the pad or turn it down. That record can be looped too, and
+  thrown to another pad. If you have changed the record *before* you throw, the new one stays quiet until you push AUTO LOOP, or lift the
+  needle once more.
+- **Where it comes out:** on USB 5/6, which the mixer adds after the faders, the crossfader and the EQ. So none of these does anything
+  to the loop now, and the channel is free: with its fader down and CUE on, the next record is in the headphones while the loop plays to
+  the floor. The sampler itself cannot be heard there first. For that, or for a fader and an EQ, load its file on a deck: it is in the
+  library, by *Live loops*.
+- **How loud it begins:** as loud as it was, if **CH 1** and **CH 2** in the mixer's MIDI section are lit. Then the mixer tells
+  the computer where trim and fader are, each from the first time that it is moved. What it has not told is taken to be all the way up,
+  and so is the crossfader, for now. If you switch CH 1 or CH 2 off again, the computer goes on believing what it heard last. The EQ and
+  the effects stay behind: a bass that was cut comes back.
+- **How loud it is from then on:** SHIFT + AUTO LOOP. All the way down is as good as stopped: other loops and SYNC do not go by it any
+  more, and turned up again it comes in on the beat. The knob is the samplers' level also when there is no loop in them, and in the old
+  Mixxx.
+- **Bringing it back:** press its pad. The loop starts on the beat of whatever has been playing for the longest, a track or a record
+  whose count runs, at that tempo, or at half or twice of it if that is nearer. It stays with it. A hand on that platter does not
+  drag the loop along: then it goes on by itself. If the pitch would be heard to change, key lock is on. With nothing else
+  playing the loop starts on its one, at its own tempo, and a track can SYNC to it.
+- **Say where the one is before you throw it** (hot cue 1): the slot keeps that.
+- <a id="if-it-comes-back-between-the-beats"></a>**If it comes back between the beats of the other,** press **SHIFT + its pad**: it
+  jumps over by half a beat, and stays there, also when you stop it and play it again. One of the two has its beats in the wrong place.
+  Mostly that is the track: Mixxx looks for a track's beats by itself, and in 5 of 81 songs it had put its lines half way between the
+  kicks. SYNC between two tracks goes wrong with those as well. In 2 more it was a quarter of a beat, and for that there is no button
+  here. The loop's own beats are over in 2 or 3 of 81. With the next track it may have to be moved back.
+- **If you stop the sampler while the record is quiet,** the record is back at once. If a loop is let go before the sampler has it, or
+  thrown while it is on its way out, it is only kept: press the pad when you want it. If it cannot be stored, or something else has
+  got into the slot meanwhile, the pad goes dark again and the loop plays on where it is.
+- **SYNC** follows a loop in a sampler as it does a record, unless a record or a track plays on the other deck. A track
+  that went by the loop on the deck stays with it when it is thrown and the needle goes up. Once that sampler is stopped, the track
+  keeps its tempo. If SYNC is on for both decks, what you do to the one that stands is not heard in the one that plays.
+- **The files** are in `Music/Mixxx/Loops`, named after the time, 0.6 MB for 4 beats. Nothing deletes them.
+
 ## Switching it off
 
 Each part has a switch on the options page, and all of them take effect at once:
@@ -99,6 +149,7 @@ Each part has a switch on the options page, and all of them take effect at once:
 | record waveform > **waveform** | the lane is empty, as before |
 | record waveform > **beats ahead** | no dashed lines to the right of "now" |
 | records > **loop exit** | how it goes back: *echo* (the loop rings out), *fade* (over one beat), or *cut* |
+| records > **loop exit**, throw / no throw | *no throw*: an empty pad does what it did before, loads the track that is selected in the library; and loops in samplers are samples like any other |
 
 **All the way back** to the Mixxx that was on the box, from the Mac:
 
@@ -124,14 +175,18 @@ pc/deploy-extras.sh live-loop           # Mixxx, kiosk, skin, mapping, detector,
 ```
 
 The first two are needed only after a change to Mixxx: the package that goes with this branch is
-`mixxx-appliance-live_2.7.0~live202612252319+gbc8517f0_arm64.deb`.
+`mixxx-appliance-live_2.7.0~live202612260801+gc9bca3ce_arm64.deb`.
 
 The box needs internet for that, once. Then restart the Pi, because the kiosk itself has changed. After that `mixxx-kiosk use live` and `use stock`
 on the Pi switch between the two in about 15 seconds ([pi/kiosk](../pi/kiosk/README.md)).
 
 **The first time, in this order:** a record on thru, with nothing pressed. Does it sound as ever, and does
 the panel run as smoothly as before? Then the count, then a loop of 4 with the volume low, then letting go,
-then 8 and 16, then SHIFT. SYNC last; **track later** on the options page may have to be set by ear.
+then 8 and 16, then SHIFT. Then a loop thrown to a sampler, the needle up, and the pad again over something else.
+SYNC last; **track later** on the options page may have to be set by ear.
+
+And something to measure on that day, with `aseqdump`: what the crossfader sends at both ends and in the middle. Only then can a thrown loop
+begin as loud as it was with the crossfader half way over.
 
 ## How well it works
 
@@ -170,15 +225,28 @@ then 8 and 16, then SHIFT. SYNC last; **track later** on the options page may ha
   ends. A loop that is glued to a drummer takes the track along: in a model of the panel link the two stay within
   1 ms, and within 3 ms (7 at worst) when the drummer is a wild one. After the pitch fader was moved the tempo has to be heard anew: after a quick 3 % the two were up to 114 ms apart, and
   within 5 ms again 13 s later. Measured in Mixxx's engine; the sound card, the mixer and the needle come on top.
+- **Thrown to a sampler,** in the whole program with the mixer's own button messages: the sampler had the loop 0.3 to 0.5 s after the
+  press, and each of its rounds was the same as those on the deck. The deck was free 0.25 s after the needle went up. At the moment of the change the loop
+  comes 1.4 ms early, once, because the EQ that Mixxx has on its decks holds them back by that much.
+- **Brought back** over a track at 128, a loop made at 122 was 0.5 to 2 ms from the track's hits. In a model of the panel link a track with
+  SYNC on is within 10 ms of a loop in a sampler 3 to 5 s after SYNC, or 9 to 12 s if it was playing already, and then stays within 1.5 ms.
 - **Another record.** The needle was moved 217 times between 24 of the owner's tracks, and a loop of 4 pushed 1 to 25 s after each.
   Not one had the wrong length: in the first 6 s all were refused, after 8 s 4 in 10, after 15 s 2 in 10, after 25 s none. Hot
   cue 1 pressed on a beat within about 4 s of the needle coming down counted from that beat in 204 of 204.
 - **What it costs:** about 0.01 ms of every 5.3 ms audio buffer for two decks (timed on the Mac and scaled to
-  the Pi), 1.1 % of a core for finding the beat, 0.2 % for comparing a loop with its record, and 17 MB a deck.
+  the Pi), 1.1 % of a core for finding the beat, 0.2 % for comparing a loop with its record, and 17 MB a deck. A loop that is
+  brought back at another tempo needs Mixxx's key lock, which costs as much for a sampler as it does for a deck.
 
 ## Not known yet
 
-- **How it sounds** on the box. The numbers above are not ears, and all that the owner has heard is a clip made on the Mac.
+- **How it sounds** on the box. The numbers above are not ears, and all that the owner has heard are clips made on the Mac.
+- **How loud a thrown loop begins.** The mixer says where its trim and faders are, not what they do there: in between their ends
+  it is a guess. The crossfader is left out, because nobody has measured yet which way it counts. Nor is it known how loud USB 5/6 is
+  beside the channels, or whether the faders go on mixing as ever with CH 1 and CH 2 lit. So the first time with the volume low, and
+  that has to be measured then.
+- **Whether the Pi keeps up with key lock.** Every loop that comes back at another tempo needs one of its own. On the Mac that takes 0.4 ms
+  of a 5.3 ms buffer, one time in a thousand 1.3 ms. The Pi is about half as fast, so four of them at once would take more than half of
+  its time, and eight more than it has. If it crackles: live loop, *free*. Then a loop comes back at its own tempo and needs no key lock.
 - Whether the Pi's graphics keep up with the extra lane. If the panel stutters: record waveform > waveform, off.
 - A whole evening of it, with scratching, needle drops and mixing in between.
 - A record changed by hand while a loop plays. In the tests it works: the loop goes on, and letting go leads into the new
@@ -204,6 +272,12 @@ then 8 and 16, then SHIFT. SYNC last; **track later** on the options page may ha
   is a few hundredths of a beat early or late and gets a percent or two faster, the other puts the beat somewhere else at once.
   The loop follows up to 0.15 of a beat and 2 %, and never jumps: it only gets a little faster or slower, and on a record as
   steady as a machine it is that record's own sound, unchanged.
+- **The sampler takes over on a beat,** because just before a hit is where the loop is quietest. The loop on the deck
+  then goes on unheard. So the picture, the lamp and SYNC go on as well, and the record can still be brought back in time. It
+  comes back as a clean cut on the one: the sampler plays on, and an echo of the same loop on top of it would be a mess.
+- **Brought back, a loop goes by whoever has played the longest,** because while a track is made ready on one deck, the other one
+  is what people hear. When that one has stopped for 8 s, the loop joins somebody else who is in time with it, or goes on alone. It
+  never lets itself be pulled by a hand, a jump or a new track.
 - **After the needle was up nothing is kept.** At first the old tempo stood until the detector had noticed the new one by itself.
   Then a loop pushed one second after a change of record was out of time in 214 of 217 tries, and after 15 s still in 68.
 - **No guess at the coming music** (the owner agreed). Copying what played a few bars ago into the empty half was measured
@@ -216,34 +290,18 @@ then 8 and 16, then SHIFT. SYNC last; **track later** on the options page may ha
 
 ## Next
 
-The owner's ideas of 25 December 2026. None of it is built. In this order, and with the mixer as it is:
+The owner's ideas of 25 December 2026. In this order, and with the mixer as it is. The first of them, throwing the loop to a sampler, is
+built. These are not:
 
-1. **Throw the loop to the sampler** (agreed). With the pads in SAMPLER mode, a pad whose slot is empty takes the loop that
-   is playing. The sampler goes on with it from the next one, in time, and the record's channel is quiet until the needle is
-   lifted or the loop knob is pushed. So the record can be changed while the loop plays. A new record does not stop the
-   sampler: both are heard, until its pad is pressed or it is turned down. The loop stays in the slot as a short file with a
-   beat grid of its own: a press brings it back later, and SYNC and key lock take it to the tempo of whatever is playing then.
-   An hour of tech house, and the disco loop again.
-   - *Where it comes out:* on USB 5/6, a stereo way in of its own (`SAMPLER_USB` in the block diagram on page 31 of Pioneer's
-     manual), which the mixer adds after both faders and the crossfader. So both channels are free: with its fader down and
-     CUE on, the next record is in the headphones while the loop plays on. The sampler itself cannot be heard there first. For
-     that, or for a fader and an EQ, the file can be loaded on a deck like any track.
-   - *How loud:* SHIFT + AUTO LOOP in SAMPLER mode, for the four slots of that side. The mixer has **SAMPLE LEVEL** printed
-     beside that knob, the manual says so (page 21), and the stock mapping does it. Here it is beat jump in both modes, and
-     would be that in HOT CUE mode only. SHIFT + push sets it back to normal; on thru it goes on looping what just played, so
-     that a loop can be taken and thrown without changing the mode.
-   - *How loud to begin with:* as loud as the loop was, so that from there it is mostly turned down. The channel's trim and
-     faders are in the mixer, which only tells where they are with the CH1 and CH2 buttons of its MIDI section lit. How loud
-     each of their places is has to be measured on the box. The channel's EQ stays behind: a bass that was cut comes back.
-   - *A human drummer:* while the record runs, the loop is kept in line with it. In the slot, its beats can stay as they were
-     played, or each be put on the grid, so that they do not double a drum machine's.
-2. **Slices.** While a loop plays, the four pads are its four parts: hold one and that part repeats, on the beat; let go
+1. **Slices.** While a loop plays, the four pads are its four parts: hold one and that part repeats, on the beat; let go
    and the loop is where it would have been. The same pads set the count on thru now: that would be for when there is no loop.
-3. **Rolls on the record.** Hold a pad and the last 1/2, 1/4 or 1/8 beat repeats, while the record runs on unheard; let go
+2. **Rolls on the record.** Hold a pad and the last 1/2, 1/4 or 1/8 beat repeats, while the record runs on unheard; let go
    and it is where it is. The SELECT pads have a roll mode for tracks, which does nothing on thru. A wash over it can come
    from the effects bar.
+3. **A drummer's beats on the grid,** or not. In the slot of a sampler a loop keeps its beats as they were played. Each could be put where a
+   drum machine would have it, so that the two do not double when it comes back over one.
 
-For 2 and 3, and for the drummer's beats, there is a page to try a few ways of doing each on loops of the owner's music. It
-is not in this repository. What they should do is for hands and ears to decide.
+For all three there is a page to try a few ways of doing each on loops of the owner's music. It is not in this repository. What they
+should do is for hands and ears to decide.
 
 Also: a way to loop without a tempo, once for in, once for out, and take the tempo from that.

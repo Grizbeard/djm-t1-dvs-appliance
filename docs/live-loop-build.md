@@ -5,7 +5,8 @@ What it does and how to switch it off: [live-loop.md](live-loop.md). This is for
 Mixxx's `EngineDeck` copies the input to its output while a deck is on thru. A `WaxDeck` sits on that line: it keeps
 the last 43 s in memory, a thread finds the beat in it with `djmt1-bpm`'s own code, a grid holds the beat and the count, and a
 loop plays from the memory instead of the input. Everything is measured in frames of that one memory, so beat, loop
-and picture cannot drift apart the way messages from another program do.
+and picture cannot drift apart the way messages from another program do. A loop can be stored as a file and go on in a
+sampler; from then on it is a track like any other to Mixxx, and a `WaxSampler` beside that sampler sees to its time.
 
 ## Where it is
 
@@ -13,7 +14,8 @@ Three repositories, a branch `live-loop` in each. Mixxx's is on the owner's Mac 
 
 | | |
 |---|---|
-| Mixxx | `src/engine/wax/`: `WaxHistory` (the memory), `WaxTracker` (the thread), `WaxMatch` (compares the record with its loop, on that thread), `WaxGrid` (beat and count), `WaxLoop`, `WaxPeaks` and `WaxLane` (for the picture), `WaxDeck` (all of them, and the controls). `EngineDeck` calls it. `waveformrendererwax` draws the lane. Tests `src/test/wax*` |
+| Mixxx: the loop | `src/engine/wax/`: `WaxHistory` (the memory), `WaxTracker` (the thread), `WaxMatch` (compares the record with its loop, on that thread), `WaxGrid` (beat and count), `WaxLoop`, `WaxFade` (from one sound to another), `WaxPeaks` and `WaxLane` (for the picture), `WaxDeck` (all of them, and the controls). `EngineDeck` calls it. `waveformrendererwax` draws the lane. Tests `src/test/wax*` |
+| Mixxx: the throw | `WaxThrow` (the deck's side of it), `WaxCatcher` (the sampler as the deck sees it), `WaxRound` and `WaxShelf` (one round of the loop, as a file), `src/mixer/waxlooploader` (makes a track of the file and loads it, on the main thread), `WaxSampler` (the sampler's side), `WaxEncore`, `WaxPace`, `WaxCompany` and `WaxDeckBeat` (a loop played another time: when it starts, how it keeps up, with whom, and what a deck's beat is). In Mixxx's own code: `EngineBuffer::playExactlyFrom()`, `isCached()` and `keepCached()` |
 | djm-t1-linux | `bpm/`: the detector, also as a library (`djmt1_bpm.h`). Mixxx has a copy in `lib/djmt1-bpm`; **change it here and copy it over**. The mapping: `tools/mapping-studio/mapping_studio/banks.py`, `profiles/djm-t1-custom.json` |
 | this one | the skin (`deck.xml`, `options.xml`, `waveform.xml`), `pi/panel-link` (SYNC), `pi/kiosk` (which Mixxx), `pc/build/mac-mixxx.sh`, `pc/deploy-extras.sh` |
 
@@ -34,7 +36,10 @@ After a change there, the patch has to be made again: one commit from `appliance
   skin, the mapping and the panel link have to work in both. They ask for `[Wax],present`, which is 1 here and does not exist
   there. (Ask for no other control of ours: a skin makes any control it names, so it would be there, at 0.)
 - On the audio thread: no allocation, no lock, no log, no file. At most 0.1 ms a buffer on the Pi, both decks.
-- Never write to a track: no beat grid, cue, loop or setting of the track that is loaded behind thru.
+- Never write to a track: no beat grid, cue, loop or setting of the track that is loaded behind thru. Only the loops' own files
+  have what we give them, once, when they are made.
+- Of a sample that is not one of our loops, `WaxSampler` knows nothing and changes nothing. With `[Wax],throw` or `enabled` at 0
+  that goes for the loops too.
 - What the DJ says about the beat is about what is heard. Under a loop that is the loop, and the record too if it is in time with
   it (the same tempo, within 0.1 of a beat). If not, the record's own count is forgotten, and it goes on with the loop's
   when it takes over.
@@ -42,7 +47,7 @@ After a change there, the patch has to be made again: one commit from `appliance
 
 ## What must not go wrong
 
-Each has its test in `waxdeck_test.cpp`, `waxloop_test.cpp`, `waxmatch_test.cpp`, `waxgrid_test.cpp` or `waxpeaks_test.cpp`.
+Each has its test in `src/test/wax*_test.cpp`.
 
 1. The needle is lifted or the record changed under a loop: the loop plays on; letting go ends in silence or the new
    record, without a bang. It does not grow past where the needle was lifted, and neither the lift nor the silence after it
@@ -63,6 +68,16 @@ Each has its test in `waxdeck_test.cpp`, `waxloop_test.cpp`, `waxmatch_test.cpp`
    own sound, sample by sample.
 8. The lamp is green only if letting go at any moment would bring the record back in time.
 9. Any buffer size from 128 to 2048 frames. A press is about what was heard then, one or two buffers ago.
+10. A loop that is thrown is never heard twice, and there is never a hole: the deck plays it until the sampler is ready, and is quiet
+    from the very frame on which the sampler goes on with it, with the needle down or up. If there is no file, no sampler, no
+    answer for 10 s, or something else in the slot by now, the loop just stays where it is.
+11. The floor is never left in silence by mistake: if the sampler is stopped while the record is quiet, the record is back within the buffer.
+    Nor is it surprised: a record that was changed or held under the loop before the throw stays quiet as well, until the
+    needle is lifted or the knob is pushed.
+12. A loop that comes back is in time from its first hit, and nobody goes along with somebody who goes along: two that did
+    would wander off together. Nor does anybody go by one that nobody hears. `[SamplerN],wax_leads` says which can be gone by, and
+    the panel link asks that too.
+13. A sampler is as it was before once a loop has left it: its speed, key lock, repeat, SYNC and volume.
 
 It is made for 48 kHz, which is what the box runs at. At 44.1 kHz it works, but the detector hears tempos from 69 to 138 only
 (not 75 to 150), and a change of the rate has the picture's filters worked out on the audio thread.
@@ -82,13 +97,22 @@ only of the record under it and of the next one.
 | `[ChannelN],wax_loop_size`, `wax_loop_halve`, `wax_loop_double` | 1, 2, 4, 8 or 16 beats; kept |
 | `[ChannelN],wax_loop_from_here` | plain push: start; when looping: let go at the end of the bar |
 | `[ChannelN],wax_loop_last` | SHIFT + push: the last beats at once; when looping: back on the next beat |
-| `[ChannelN],wax_loop_state` | 0 off, 1 waiting or filling, 2 looping, 3 leaving, 4 refused (half a second) |
+| `[ChannelN],wax_loop_state` | 0 off, 1 waiting or filling, 2 looping, 3 leaving, 4 refused (half a second), 5 thrown: it plays in a sampler, and the deck is quiet |
 | `[ChannelN],wax_count`, `wax_bar` | 1 to 4 and the bar, of what is heard; 0 without a beat |
 | `[ChannelN],wax_count_set`, `wax_count_set_1` to `_4` | the nearest beat is that one |
 | `[ChannelN],wax_beats_half`, `_double`, `_halve`, `_nudge`, `_reset` | half a beat over; twice or half the tempo; ms; listen again |
 | `[ChannelN],wax_bpm`, `wax_beat_distance` | tempo and place in the beat of what is heard (the loop's while looping, as fast as it is going) |
 | `[ChannelN],wax_apart` | ms the loop is ahead of the record; 0 while the record's beat is not known |
 | `[ChannelN],wax_in_line` | the lamp: 0 no loop is playing, 1 the record has no beat (it stands, or the needle is up), 2 it would not come back in time, 3 it would |
+| `[Wax],throw` | the switch for all that follows; kept; 1 to begin with |
+| `[ChannelN],wax_can_throw` | 1 while there is a loop that can be thrown, also one that is still filling |
+| `[ChannelN],wax_throw` | write the number of a sampler: throw it there |
+| `[ChannelN],wax_throw_level` | written just before that: how loud, 1 being as it leaves the deck. It goes with this loop, and is back at 1 at once |
+| `[ChannelN],wax_throwing` | the sampler it is on its way to, or 0. The pad blinks |
+| `[ChannelN],wax_thrown` | the sampler that plays it in place of the deck, or 0 |
+| `[SamplerN],wax_loop` | how many beats the loop in there has; 0 if it is something else, or nothing |
+| `[SamplerN],wax_leads` | 1 while others can go by it: it plays, is not turned down to nothing, no deck leads it, and it goes along with nobody. 0 with `throw` or `enabled` off |
+| `[SamplerN],wax_beats_half` | 1: its beats are half way between its lines. When that changes, a loop that plays jumps by half a beat. 0 again as soon as something else is loaded |
 
 ## What the grid believes
 
@@ -137,18 +161,23 @@ needle and the odd places were looked at, and now:
 | needle up for 1.8 s, down 0.31 to 0.75 of a beat over | 94 to 100 % | 7 to 8 %, and no beat for 8 to 9 % |
 | the same, but down in time (nothing to notice) | 4.0 % | 5.8 %, and no beat for 8.6 % |
 
-"Off the beat" here means away from where the detector has the beat for most of that song. Against Mixxx's own beat grids that
-is the wrong place in 13 of the 81: half a beat over in 8, a quarter in 2, 0.12 to 0.16 of a beat in 3. The grid cannot know;
-the DJ hears it. With hot cue 1 pressed on the beat, 30 ms loose, this many were right:
+"Off the beat" here means away from where the detector has the beat for most of that song. Mixxx's own analysis of the same files has it
+somewhere else in 13 of the 81: half a beat over in 8, a quarter in 2, 0.12 to 0.16 of a beat in 3. **Who is right shows in where the
+kicks and the claps are.** Of the 8 the detector is, in 5 ("Steam", "The Answer", "Walk in Space", "Mwaki", "Dancing Queen"): there Mixxx has
+its lines between the kicks. Mixxx is right in 2 ("Nasty Dancer", "Disco Down"), and "Dark Lady" can be counted either way. In both that are a
+quarter apart ("Higher State Of Consciousness", "Limit to Your Love") it is the detector. Where the two agree, both are on the kicks.
+So the detector is over in 2 or 3 of 81, and the lines of a track in 7.
 
-| the detector is over by | songs | after one press, before / now | after four |
+The grid cannot know when it is over; the DJ hears it. With hot cue 1 pressed where Mixxx has the beat, 30 ms loose, this many went there:
+
+| from the detector's beat | songs | after one press, before / now | after four |
 |---|---|---|---|
 | half a beat | 8 | 0 / 6 | 0 / 5 |
 | a quarter | 2 | 0 / 0 | 0 / 2 |
 | nothing | 68 | 66 / 67 | 68 / 68 |
 
-The two that one press does not put right are "Dark Lady", where the detector wanders between three places, and "Dancing Queen",
-0.36 over and played by hand. The third after four presses is "Mwaki": two of them in a row came 65 and 45 ms late.
+The two that one press does not move are "Dark Lady", where the detector wanders between three places, and "Dancing Queen",
+0.36 apart and played by hand. The third after four presses is "Mwaki": two of them in a row came 65 and 45 ms late.
 
 `pi/panel-link` keeps a synced track's place through all of these: it goes by how far the track was from the beat before,
 not by the beat numbers.
@@ -208,6 +237,92 @@ Tried and left out:
   In 2 s: drummers get away more often.
 - Putting the lamp out when nobody has been sure for 1, 1.5, 2 or 3 s, always or only with a drummer who wanders: that costs two to four
   times as much green that is right as it saves green that is wrong.
+
+## How a loop gets into a sampler
+
+Three threads have to do with it, and none of them waits for another.
+
+1. **Audio.** `wax_throw` is written. As soon as the loop is whole, `WaxThrow` says what there is to store (`Parcel`: which frames of the
+   memory). Until it is told that they have been read, no other loop is begun that would need the same place.
+2. **The tracker's thread** makes a `WaxRound` of it: one round with its join faded in already, and the last 8192 frames of it once more
+   before its start, because that is what Mixxx fades from when a loop goes round. `WaxShelf` stores that as a WAV of 24 bits in `../Loops`,
+   seen from the folder for recordings.
+3. **The main thread** (`WaxLoopLoader`) makes a track of the file: artist *Live loops*, a beat grid of one tempo, locked, a loop
+   from start to end, the main cue on the one, and a ReplayGain that adds up to nothing. If the sampler is still empty it loads the
+   track. Once that is there it sets `pregain`, takes key lock, `repeat` and SYNC off, and tells the deck.
+4. **Audio** again: the sampler gets ready to play from the next beat (`WaxCatcher::prepare()`, asked in every buffer until the
+   file has been read there). In the buffer before that beat the deck's loop fades out and the sampler, going from the very next
+   frame of the loop, fades in, both in a straight line. The two are the same sound, so the sum is that sound.
+
+From then on the deck's loop goes on without being heard, so the picture, the lamp, the glue and SYNC go on, and the
+sampler is told how fast it is going, no more than every 1024 frames. In 40,000 buffers at changing speeds the two were never
+more than 4 frames apart, and there was no drift.
+
+It ends when the needle is up (the deck is free, the sampler goes on as fast as it was), when the record is brought back (it
+begins anew on the bar, as a cut, whatever `[Wax],exit` says), or when the sampler is stopped or gets something else (the record is back
+at once).
+
+**What a loop changes about a sampler is put back when it leaves it:** a song is loaded over it, it is emptied, or Mixxx ends (which
+remembers key lock). That is done before Mixxx resets what it is told to for a new track. The volume knob goes back by as much as it was
+turned for the loop, so what the DJ has done with it since stays. Which file is a loop of ours shows in its folder and its name,
+and where the loop is in it follows from its length. Not from the loop that the track has: there Mixxx keeps what a deck has made
+of it the last time.
+
+**A deck is 65 frames behind a sampler** (1.35 ms) with the box's settings: the EQ that Mixxx has on its decks (full kill, corners at 250 Hz
+and up) holds everything back by that much, and a sampler has none. So at the change the loop comes 1.35 ms early once, and for some
+milliseconds the two do not add up: at most 3.7 dB too soft for 5 to 10 ms with 1024 frames a buffer, 2 to 3 ms with the box's 256. A loop in a sampler
+is as much ahead of a track that it goes along with. Nobody hears either, so nothing is done about it. The mixer has the EQ on this
+box; with Mixxx's own switched off, the 1.35 ms would be gone from everything that the decks play.
+
+## How a loop comes back
+
+`WaxSampler` looks before every buffer whether its sampler has started, or was moved: then `WaxEncore` asks `WaxCompany` who of
+all decks, records and free loops has played the longest, and shifts the start to the nearest place that is in time with that,
+at most half a beat either way. It does not matter who started it: a pad, the ▶ on the panel, or the mouse. `playExactlyFrom()`
+is there because `quantize`, which is on for the samplers, would move the start once more.
+
+Mixxx puts the main cue on a line of the beat grid, and that can be a little before the first frame of the loop. A jump from a loop to a
+place outside makes Mixxx end the loop: it would play one more round and stop. So every start is brought into the loop, where its end
+comes before its start. The slot keeps a whole beat around the cue in memory, to be able to start anywhere there at once, and what
+comes before the loop: a player remembers 13.7 s, and a longer loop would have lost that when it goes round.
+
+A loop that is turned down to nothing (the knob's last 64th, −40 dB) is to everybody else like one that is stopped. Turned up again it
+starts anew, in time with whoever it is by then. Only if a deck leads it does that go on, because its record waits for it.
+
+After that `WaxPace` keeps it in time as `WaxLoop::follow()` does a loop on a deck: only by its speed, at most 2 % beside the other's
+tempo, closer than 3 ms being close enough. It is given up at 0.15 of a beat, and then the loop goes on as fast as it was two seconds
+ago, because a hand slows a platter down before it is noticed. It is taken up again when both the place and the tempo are right. After 8 s
+without, another one is looked for that is in time already, and if there is none it goes on alone, for good.
+
+**Half a beat over.** All of this goes by lines: the loop's own, which come from the live detector, and those of a track, which come from
+Mixxx's analysis. If one of the two is half a beat over, the loop comes back between the kicks, neatly. With `wax_beats_half` the
+loop's beats are half way between its lines, for itself, for whoever goes along with it, and for the panel link; and what is playing jumps
+by half a beat, the way that leaves its one closer to where it was pressed. So to everybody else nothing has moved but the sound. On the
+bench, over a track with its lines on the hats: kicks 248 ms apart before the press, 0 ms after it and after the next start.
+
+Mixxx's own SYNC is not used, for two reasons. It knows nothing of records. And a sampler that is synced counts as a playing deck in it: two
+decks and a sampler are then a different thing from two decks.
+
+**Key lock** is switched on when the tempo differs by more than 0.6 % (a tenth of a semitone), and is not switched off while the loop
+plays, because that would be heard. With the box's setting (Rubber Band, faster) hits stay where they belong to within 1.2 ms nine
+times out of ten. It costs time, though, for a buffer of 5.33 ms on the M5:
+
+| | half of the buffers | nine in ten | 99 % | 99.9 % |
+|---|---|---|---|---|
+| without | 0.02 ms | 0.04 | 0.06 | 0.14 |
+| with key lock | 0.39 ms | 0.47 | 0.64 | 1.25 |
+
+Every loop that comes back at another tempo has its own. At 1.9 times that, four at once would take the Pi 3 ms of those 5.33, and eight
+more than there is. It has not been timed there. `[Wax],follow` at 0 is the way out: then none needs any.
+
+The volume knob (SHIFT + AUTO LOOP) turns `pregain`, the knob that the panel shows for each sampler. In the mapping
+(`banks.py`), a loop that was turned down to nothing is as loud as it was made the next time that it is started: on a pad there
+is no telling why nothing is heard.
+
+`pi/panel-link` lets a track SYNC to a sampler that says `wax_leads`. Its README has the numbers.
+
+Not looked after: a loop that is played backwards. It would start anew in every buffer. Nothing on this box plays a sampler
+backwards.
 
 ## Building and trying it on a Mac
 

@@ -239,11 +239,18 @@ T1Panel.checkLink = function () {
 //
 // It finds the beat, not the one: starting on the phrase is up to the DJ.
 //
+// A loop of a record can be thrown to a sampler (docs/live-loop.md), where it goes on without
+// the record, and can be played again later. If no record or track plays on the other deck,
+// SYNC follows that: Mixxx has its tempo and its beat to the frame. It also knows whether others
+// can go by it ([SamplerN],wax_leads): not if nobody hears it, nor while the loop itself goes by
+// somebody, which may be this very track.
+//
 // All of it is behind options > records > vinyl sync, [TerminalWide],wax_sync_on:
 // off, nothing below writes anything, and SYNC is Mixxx's own.
 
 T1Panel.CLOCK = "[InternalClock]";
 T1Panel.EXPLICIT = 2;       // [InternalClock],sync_leader: it leads because we said so
+T1Panel.THROWN = 5;         // wax_loop_state: the loop plays in a sampler, and the deck is quiet
 
 T1Panel.SYNC_TICK_MS = 100;
 T1Panel.SYNC_FIT = 0.15;    // follow a tempo this close to the track's own, or its half or
@@ -273,8 +280,10 @@ T1Panel.SYNC_STEP_MS = 3;
 T1Panel.SYNC_TRIM_MAX = 60;
 
 T1Panel.wax = [null, {bpm: 0, gone: true, silent: false, heard: 0}, {bpm: 0, gone: true, silent: false, heard: 0}];
+T1Panel.loop = {bpm: 0, gone: true, silent: false, heard: 0};       // the one in a sampler
 T1Panel.sync = null;        // the deck that follows, and how it is doing
 T1Panel.armed = [0, 0, 0];  // per deck: when SYNC was last switched on
+T1Panel.syncOn = [false, false, false];     // per deck: whether it is
 T1Panel.lampSync = [0, 0, 0];
 
 T1Panel.onWax = function (deck) {
@@ -304,6 +313,10 @@ T1Panel.fit = function (record, track) {
 // for the tempo once, so give it all of it rather than the start of a glide.
 T1Panel.syncPressed = function (value, group) {
     var n = group === "[Channel2]" ? 2 : 1;
+    if (value > 0 && T1Panel.syncOn[n]) {
+        return;     // Mixxx says it again each time that somebody else takes the lead
+    }
+    T1Panel.syncOn[n] = value > 0;
     var s = T1Panel.sync;
     var once = !(value > 0) && Date.now() - T1Panel.armed[n] < T1Panel.SYNC_ONCE_MS;
     T1Panel.armed[n] = value > 0 ? Date.now() : 0;
@@ -315,13 +328,14 @@ T1Panel.syncPressed = function (value, group) {
 
 // Mixxx sets the clock from the deck as it starts: what was measured is void.
 T1Panel.syncPlay = function (_value, group) {
+    T1Panel.syncDeck();
     var s = T1Panel.sync;
     if (s !== null && group === s.deck) {
         s.off = [];
         s.moved = s.nudge = s.settled = 0;
         s.guess = false;
-        s.whole = s.held = false;   // the DJ has just said where the beat is
-        s.part = 0;
+        s.whole = s.held = s.stay = false;  // the DJ has just said where the beat is
+        s.part = s.place = 0;
     }
 };
 
@@ -352,9 +366,79 @@ T1Panel.clockShare = function (s) {
     }
 };
 
-T1Panel.syncBegin = function (n) {
+// Whether deck N can be made to follow: it has SYNC on, and plays a track.
+T1Panel.canFollow = function (n) {
     var deck = "[Channel" + n + "]";
-    var record = T1Panel.wax[3 - n].bpm;
+    return engine.getValue(deck, "sync_enabled") > 0 && !T1Panel.onWax(deck);
+};
+
+// Whether others can go by a loop in that sampler. What there is to know of it is in T1Panel.loop.
+T1Panel.askLoop = function (sampler) {
+    var group = "[Sampler" + sampler + "]";
+    var loop = T1Panel.loop;
+    loop.gone = !(engine.getValue(group, "wax_leads") > 0);
+    loop.bpm = loop.gone ? 0 : engine.getValue(group, "bpm");
+    loop.heard = Date.now();
+    return !loop.gone;
+};
+
+// The first sampler with such a loop, or 0.
+T1Panel.findLoop = function () {
+    if (T1Panel.hasWax && engine.getValue("[Wax]", "throw") > 0) {
+        for (var i = 1; i <= engine.getValue("[App]", "num_samplers"); i++) {
+            if (T1Panel.askLoop(i)) {
+                return i;
+            }
+        }
+    }
+    return 0;
+};
+
+// What a deck follows: the record on the other one, or a loop.
+T1Panel.leaderOf = function (s) {
+    return s.sampler > 0 ? T1Panel.loop : T1Panel.wax[3 - s.n];
+};
+
+// The sampler that a deck's loop has gone to. With the needle up already the deck is free at once,
+// and this over long before the next tick.
+T1Panel.thrown = function (value) {
+    var s = T1Panel.sync;
+    if (value > 0 && s !== null) {
+        s.thrown = value;
+        s.back = 0;
+    }
+};
+
+// A loop that was thrown has left the deck. If the needle was lifted, or thru switched off, it goes
+// on in the sampler, and the deck with it: SYNC as well. Or the record is back. It takes a moment
+// to show which, and for so long all stays as it is.
+T1Panel.syncWaits = function (s) {
+    var n = 3 - s.n;
+    if (!(s.thrown > 0) || s.sampler > 0 || engine.getValue("[Channel" + n + "]", "wax_thrown") > 0) {
+        return false;
+    }
+    if (!(T1Panel.wax[n].bpm > 0) && T1Panel.askLoop(s.thrown)) {
+        s.sampler = s.thrown;
+        return false;
+    }
+    if (++s.back > 5) {
+        s.thrown = 0;
+    }
+    return s.thrown > 0;
+};
+
+// Whether what a deck follows is still there.
+T1Panel.leaderPlays = function (s) {
+    if (s.sampler > 0) {
+        return T1Panel.askLoop(s.sampler);
+    }
+    return !T1Panel.wax[3 - s.n].gone && T1Panel.onWax("[Channel" + (3 - s.n) + "]");
+};
+
+// Deck N is to follow the record, or the loop in that sampler.
+T1Panel.syncBegin = function (n, sampler) {
+    var deck = "[Channel" + n + "]";
+    var record = T1Panel.leaderOf({n: n, sampler: sampler}).bpm;
     var m = T1Panel.fit(record, engine.getValue(deck, "file_bpm"));
     if (!m) {
         return;
@@ -367,6 +451,9 @@ T1Panel.syncBegin = function (n) {
     var s = T1Panel.sync = {
         n: n,
         deck: deck,
+        sampler: sampler,   // the loop in that one is what it follows, or 0: the record
+        thrown: 0,          // the sampler that has the record's loop, or had it until just now
+        back: 0,            // for so many ticks it has left the deck
         m: m,               // the track's beats to one of the record's
         share: 0,           // the clock's
         tempo: record,
@@ -379,6 +466,8 @@ T1Panel.syncBegin = function (n) {
         settled: 0,         // no beat is to be believed until then
         whole: false,       // look for the beat itself, not the nearest quarter,
         part: 0,            //   or for the place this far after it, ms
+        place: 0,           // the track is this far after that quarter, and stays there,
+        stay: false,        //   and how far that is, the next look will tell
         raw: 0,             // how far behind the beat the clock was, whole beats and all, ms
         held: false,        // it has been on the beat
         nudge: 0,           // running fast or slow by this much
@@ -402,6 +491,26 @@ T1Panel.syncEnd = function () {
     T1Panel.sync = null;
     for (var i = 0; i < 2 && engine.getValue(T1Panel.CLOCK, "sync_leader") > 0; i++) {
         engine.setValue(T1Panel.CLOCK, "sync_leader", 0);
+    }
+};
+
+// By a loop in a sampler two tracks can go, both with SYNC on. The clock is steered for the one
+// that plays, or that has SYNC on still. The other goes by the clock, as Mixxx has it, and can be
+// stopped, loaded or put on thru without being heard in this one.
+T1Panel.syncDeck = function () {
+    var s = T1Panel.sync;
+    if (s === null || s.sampler === 0) {
+        return;
+    }
+    var n = 3 - s.n;
+    if (T1Panel.canFollow(n) && (!T1Panel.canFollow(s.n) || (T1Panel.playing(n) && !T1Panel.playing(s.n)))) {
+        T1Panel.syncEnd();                  // Mixxx takes tempo and beat from that deck,
+        T1Panel.syncBegin(n, s.sampler);    // and the clock starts from there
+        if (T1Panel.sync !== null && T1Panel.playing(n) && Date.now() - T1Panel.armed[n] >= T1Panel.SYNC_TICK_MS) {
+            // SYNC has not just been pressed: it is in the mix, and stays where the DJ has it.
+            T1Panel.sync.whole = false;
+            T1Panel.sync.stay = true;
+        }
     }
 };
 
@@ -466,7 +575,7 @@ T1Panel.waxBeat = function (n, value) {
         return;             // our own message about a track's beat, come back
     }
     T1Panel.wax[n].heard = now;
-    if (value !== 1 || s === null || n !== 3 - s.n || s.doubt || !(T1Panel.wax[n].bpm > 0) ||
+    if (value !== 1 || s === null || s.sampler > 0 || n !== 3 - s.n || s.doubt || !(T1Panel.wax[n].bpm > 0) ||
             now < s.settled || !T1Panel.playing(s.n) || Math.abs(s.tempo / s.target - 1) > 0.003) {
         return;
     }
@@ -479,8 +588,8 @@ T1Panel.waxBeat = function (n, value) {
 // audio buffer it has just made.
 T1Panel.readBeat = function (s) {
     var deck = "[Channel" + (3 - s.n) + "]";
-    var looped = engine.getValue(deck, "wax_loop_state");
-    looped = looped === 2 || looped === 3;
+    var state = s.sampler > 0 ? T1Panel.THROWN : engine.getValue(deck, "wax_loop_state");
+    var looped = state === 2 || state === 3 || state === T1Panel.THROWN;
     if (s.looped && !looped) {
         T1Panel.keepPlace(s);   // back to the record, which may be elsewhere by now
         s.off = [];
@@ -488,8 +597,12 @@ T1Panel.readBeat = function (s) {
     s.looped = looped;
     if (!s.doubt && T1Panel.playing(s.n) && Math.abs(s.tempo / s.target - 1) <= 0.003) {
         var beat = 60000 / engine.getValue(T1Panel.CLOCK, "bpm");
-        T1Panel.compare(s, beat, T1Panel.SYNC_LINE_MS +
-            engine.getValue(deck, "wax_beat_distance") * s.share * beat);
+        // In a sampler the loop is a track, with lines as Mixxx draws them. Its beats are half way
+        // between those if the DJ says so, and has made it jump there.
+        var loop = "[Sampler" + s.sampler + "]";
+        T1Panel.compare(s, beat, s.sampler > 0
+            ? (engine.getValue(loop, "beat_distance") + engine.getValue(loop, "wax_beats_half") / 2) * s.share * beat
+            : T1Panel.SYNC_LINE_MS + engine.getValue(deck, "wax_beat_distance") * s.share * beat);
     }
 };
 
@@ -498,7 +611,7 @@ T1Panel.readBeat = function (s) {
 T1Panel.keepPlace = function (s) {
     if (!s.whole) {
         var quarter = 15000 / engine.getValue(T1Panel.CLOCK, "bpm") * s.share;
-        s.part = Math.round(s.raw / quarter) * quarter;
+        s.part = Math.round((s.raw - s.place) / quarter) * quarter + s.place;
         s.whole = true;
     }
     s.held = false;
@@ -509,7 +622,11 @@ T1Panel.compare = function (s, beat, record) {
     s.raw = record - engine.getValue("[TerminalWide]", "wax_sync_ms")
         - engine.getValue(T1Panel.CLOCK, "beat_distance") * beat;
     var apart = s.whole ? beat * Math.min(1, s.share) : beat * s.share / 4;
-    var behind = s.raw - (s.whole ? s.part : 0) + s.moved;
+    if (s.stay) {
+        s.stay = false;
+        s.place = s.raw - Math.round(s.raw / apart) * apart;
+    }
+    var behind = s.raw - (s.whole ? s.part : s.place) + s.moved;
     var near = s.off.length ? s.off[s.off.length - 1] : s.moved;
     behind += Math.round((near - behind) / apart) * apart;
     if (s.guess) {
@@ -524,7 +641,7 @@ T1Panel.compare = function (s, beat, record) {
 
 T1Panel.syncTick = function () {
     var now = Date.now();
-    var s = T1Panel.sync;
+    var s;
     var n;
     T1Panel.askMixxx(1);
     T1Panel.askMixxx(2);
@@ -535,14 +652,18 @@ T1Panel.syncTick = function () {
         T1Panel.showSync(2, 0);
         return;
     }
+    T1Panel.syncDeck();
+    s = T1Panel.sync;
     if (s !== null) {
-        var record = T1Panel.wax[3 - s.n];
-        if (!(engine.getValue(s.deck, "sync_enabled") > 0)) {
-            T1Panel.sync = null;            // Mixxx has stood the clock down itself
-        } else if (engine.getValue(T1Panel.CLOCK, "sync_leader") !== T1Panel.EXPLICIT) {
+        if (engine.getValue(s.deck, "sync_enabled") > 0 && engine.getValue(T1Panel.CLOCK, "sync_leader") !== T1Panel.EXPLICIT) {
             T1Panel.sync = null;            // SHIFT + SYNC: the deck was made to lead
             T1Panel.armed[s.n] = 0;
-        } else if (record.gone || !T1Panel.onWax("[Channel" + (3 - s.n) + "]") || T1Panel.onWax(s.deck)) {
+        } else if (!T1Panel.canFollow(s.n)) {
+            T1Panel.syncEnd();              // it is a record's now, or SYNC is off
+            T1Panel.armed[s.n] = 0;
+        } else if (T1Panel.syncWaits(s)) {
+            return;
+        } else if (!T1Panel.leaderPlays(s)) {
             T1Panel.syncEnd();              // the needle is up, or it is a track now
             T1Panel.armed[s.n] = 0;
         }
@@ -551,11 +672,16 @@ T1Panel.syncTick = function () {
         for (n = 1; n <= 2 && T1Panel.sync === null; n++) {
             // While it plays only a fresh press will do: a record put on later is
             // the DJ's to mix in, not something to chase.
-            if (engine.getValue("[Channel" + n + "]", "sync_enabled") > 0 &&
-                    T1Panel.wax[3 - n].bpm > 0 &&
-                    T1Panel.onWax("[Channel" + (3 - n) + "]") && !T1Panel.onWax("[Channel" + n + "]") &&
+            if (T1Panel.canFollow(n) &&
                     (!T1Panel.playing(n) || now - T1Panel.armed[n] < T1Panel.SYNC_ARMED_MS)) {
-                T1Panel.syncBegin(n);
+                if (T1Panel.wax[3 - n].bpm > 0 && T1Panel.onWax("[Channel" + (3 - n) + "]")) {
+                    T1Panel.syncBegin(n, 0);
+                } else if (!T1Panel.playing(3 - n)) {
+                    var sampler = T1Panel.findLoop();
+                    if (sampler > 0) {
+                        T1Panel.syncBegin(n, sampler);
+                    }
+                }
             }
         }
     }
@@ -572,7 +698,8 @@ T1Panel.syncTick = function () {
     var dt = Math.min(1000, now - s.at);
     s.at = now;
     s.moved += s.nudge * dt;
-    T1Panel.syncTempo(s, T1Panel.wax[3 - s.n].bpm);
+    var leader = T1Panel.leaderOf(s);
+    T1Panel.syncTempo(s, leader.bpm);
     if (s.doubt && !T1Panel.playing(s.n)) {
         // Another track went on, and the record's tempo is nowhere near its own.
         T1Panel.syncEnd();
@@ -581,13 +708,14 @@ T1Panel.syncTick = function () {
         return;
     }
     T1Panel.clockShare(s);
-    if (s.exact !== T1Panel.exact[3 - s.n]) {
-        s.exact = T1Panel.exact[3 - s.n];
+    var exact = s.sampler > 0 || T1Panel.exact[3 - s.n];
+    if (s.exact !== exact) {
+        s.exact = exact;
         s.off = [];
         s.guess = false;
         s.settled = 0;
     }
-    if (s.exact && T1Panel.wax[3 - s.n].bpm > 0) {
+    if (s.exact && leader.bpm > 0) {
         T1Panel.readBeat(s);
     } else {
         s.looped = false;                   // if there was one, it did not end on a known beat
@@ -596,7 +724,7 @@ T1Panel.syncTick = function () {
     s.tempo += Math.max(-step, Math.min(step, s.target - s.tempo));
 
     // Without fresh beats, or with ones that cannot be trusted: hold the tempo.
-    var fresh = now - T1Panel.wax[3 - s.n].heard < 2500 && T1Panel.wax[3 - s.n].bpm > 0;
+    var fresh = now - leader.heard < 2500 && leader.bpm > 0;
     if (!fresh || s.doubt) {
         s.off = [];
         s.guess = false;
@@ -609,8 +737,9 @@ T1Panel.syncTick = function () {
         if (!stray) {
             s.nudge = Math.max(-T1Panel.SYNC_CAP, Math.min(T1Panel.SYNC_CAP, behind / T1Panel.SYNC_EASE_MS));
         }
-        close = s.off.length >= 3 && Math.abs(behind) < T1Panel.SYNC_CLOSE_MS;
-        if (close && s.off.length === T1Panel.SYNC_BEATS) {
+        var there = s.off.length >= 3 && Math.abs(behind) < T1Panel.SYNC_CLOSE_MS;
+        close = there && Math.abs(behind + s.place) < T1Panel.SYNC_CLOSE_MS;
+        if (there && s.off.length === T1Panel.SYNC_BEATS) {
             s.held = true;
             s.whole = false;
             s.part = 0;
@@ -641,6 +770,7 @@ T1Panel.connect = function () {
         engine.makeConnection("[Channel" + n + "]", "beat_active", T1Panel.trackBeat);
         if (T1Panel.hasWax) {
             engine.makeConnection("[Channel" + n + "]", "wax_count", T1Panel.countedBeat);
+            engine.makeConnection("[Channel" + n + "]", "wax_thrown", T1Panel.thrown);
         }
         engine.makeConnection("[TerminalWide]", "wax_tap_" + n, T1Panel.waxTapped);
         engine.makeConnection("[Channel" + n + "]", "sync_enabled", T1Panel.syncPressed);

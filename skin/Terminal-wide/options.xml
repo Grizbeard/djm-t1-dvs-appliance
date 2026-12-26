@@ -676,13 +676,29 @@
 
                   <PushButton>
                     <ObjectName>OptWaxExit</ObjectName>
-                    <Size>200f,54f</Size>
+                    <Tooltip>How the record comes back: the loop rings out (echo), over one beat (fade), or at once (cut).</Tooltip>
+                    <Size>76f,54f</Size>
                     <NumberStates>3</NumberStates>
                     <State><Number>0</Number><Text>echo</Text></State>
                     <State><Number>1</Number><Text>fade</Text></State>
                     <State><Number>2</Number><Text>cut</Text></State>
                     <Connection>
                       <ConfigKey>[Wax],exit</ConfigKey>
+                      <ButtonState>LeftButton</ButtonState>
+                    </Connection>
+                  </PushButton>
+
+                  <!-- The other way out: into an empty sampler, which goes on with it, and plays
+                       it again later in time with what is playing then. -->
+                  <PushButton>
+                    <ObjectName>OptWaxThrow</ObjectName>
+                    <Tooltip>throw: an empty sampler's button takes the loop. no throw: it does not, and a loop in a sampler is a sample like any other.</Tooltip>
+                    <Size>124f,54f</Size>
+                    <NumberStates>2</NumberStates>
+                    <State><Number>0</Number><Text>no throw</Text></State>
+                    <State><Number>1</Number><Text>throw</Text></State>
+                    <Connection>
+                      <ConfigKey>[Wax],throw</ConfigKey>
                       <ButtonState>LeftButton</ButtonState>
                     </Connection>
                   </PushButton>

@@ -555,9 +555,11 @@ WTrackProperty,
 /* The loop toggle is the one control on this row with a state, and that state
    is "a loop is running" - worth the loop hue at full strength. The two jump
    arrows are momentary and stay blocks. */
-/* The record's loop on thru: on its way, there, on its way out, and no. */
+/* The record's loop on thru: on its way, there, on its way out, and no. In a sampler
+   it is not the deck that plays it. */
 #Mixxx #WaxLoopRow WPushButton#WaxLoop[displayValue="1"],
-#Mixxx #WaxLoopRow WPushButton#WaxLoop[displayValue="3"] {
+#Mixxx #WaxLoopRow WPushButton#WaxLoop[displayValue="3"],
+#Mixxx #WaxLoopRow WPushButton#WaxThrown {
   background-color: {{block}};
   color: {{loop}};
   border: 2px solid {{loop}};
