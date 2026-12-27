@@ -9,7 +9,7 @@ options page powers it off.
 **New here? Read [HANDOVER.md](HANDOVER.md) first.** The button-by-button
 manual is in [docs/manual/](docs/manual/). What December 2026 added (tempo, beat and key of
 ordinary records, SYNC to them, a phone radio, house lights, and the end of the DVS dropout):
-[docs/day-one.md](docs/day-one.md). And after that a loop of a record that is playing, and a sampler
+[docs/day-one.md](docs/day-one.md). And after that a loop of a record that is playing, four pads that slice it, and a sampler
 that goes on with it, not yet on the box: [docs/live-loop.md](docs/live-loop.md).
 
 ## How it works

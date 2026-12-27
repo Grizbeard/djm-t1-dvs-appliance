@@ -706,7 +706,8 @@
                 </Children>
               </WidgetGroup>
 
-              <!-- On thru the hot cue buttons and their lights count the record's beats. -->
+              <!-- What the four hot cue buttons are on thru: they and their lights count the record's
+                   beats, and while a loop plays they play its beats out of turn. -->
               <WidgetGroup>
                 <ObjectName>OptionRow</ObjectName>
                 <Layout>horizontal</Layout>
@@ -716,17 +717,33 @@
                   <Label>
                     <ObjectName>OptionCaption</ObjectName>
                     <Size>0me,54f</Size>
-                    <Text>beat count</Text>
+                    <Text>hot cue pads</Text>
                   </Label>
 
                   <PushButton>
                     <ObjectName>OptWaxPads</ObjectName>
-                    <Size>200f,54f</Size>
+                    <Tooltip>Without a loop. count: they count the beats, and pressing one says which beat this is. off: nothing.</Tooltip>
+                    <Size>100f,54f</Size>
                     <NumberStates>2</NumberStates>
                     <State><Number>0</Number><Text>off</Text></State>
-                    <State><Number>1</Number><Text>on</Text></State>
+                    <State><Number>1</Number><Text>count</Text></State>
                     <Connection>
                       <ConfigKey>[Wax],pads</ConfigKey>
+                      <ButtonState>LeftButton</ButtonState>
+                    </Connection>
+                  </PushButton>
+
+                  <PushButton>
+                    <ObjectName>OptWaxSlices</ObjectName>
+                    <Tooltip>While a loop plays. repeat: held, a pad's beat plays again and again. jump: the loop goes on from its beat. chop: like repeat, shorter and shorter. off: they go on counting.</Tooltip>
+                    <Size>100f,54f</Size>
+                    <NumberStates>4</NumberStates>
+                    <State><Number>0</Number><Text>off</Text></State>
+                    <State><Number>1</Number><Text>repeat</Text></State>
+                    <State><Number>2</Number><Text>jump</Text></State>
+                    <State><Number>3</Number><Text>chop</Text></State>
+                    <Connection>
+                      <ConfigKey>[Wax],slices</ConfigKey>
                       <ButtonState>LeftButton</ButtonState>
                     </Connection>
                   </PushButton>

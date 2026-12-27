@@ -2,11 +2,11 @@
 
 On thru, press the loop button and the record goes on as a loop of 1 to 16 beats, snapped to the
 beat. Its waveform flows by above the other deck's, with the loop lit up in it. The loop stays glued to the
-record, also to one with a human drummer, and a lamp says when it can be let go. Other tracks SYNC to
-the loop. Let go of it and it blends back into the record. Or a sampler goes on with it, the deck is free for the next
-record, and an hour later one press brings the loop back in time.
+record, also to one with a human drummer, and a lamp says when it can be let go. Four pads play its beats out of turn.
+Other tracks SYNC to the loop. Let go of it and it blends back into the record. Or a sampler goes on with it, the deck is
+free for the next record, and an hour later one press brings the loop back in time.
 
-The owner's idea of 23 December 2026, built on the 24th and 25th. **Tested on a Mac only**, with recordings and
+The owner's idea of 23 December 2026, built from the 24th to the 26th. **Tested on a Mac only**, with recordings and
 with the whole Mixxx on a virtual screen. It has not been on the box yet:
 see [Not known yet](#not-known-yet). How it is made: [live-loop-build.md](live-loop-build.md).
 
@@ -22,6 +22,7 @@ With thru on and a record playing:
 | AUTO LOOP, push | loop from here: starts at the nearest beat, is heard while it fills, then repeats. **Push again: back to the record** at the end of the bar |
 | SHIFT + push | loop the beats that just played, at once. While it loops: back on the next beat |
 | hot cue 1 to 4 | "this beat is the 1" (or 2, 3, 4). Their lights count along |
+| hot cue 1 to 4 while a loop plays | hold one: that beat of the bar plays again and again, in time. Let go, and the loop is where it would have been. [Two other ways](#slicing-it) can be chosen |
 | SHIFT + hot cue 1, 2, 3 | puts the beat *detector* right: it is half a beat over (once more: back again); it counts twice as fast as the record is; half as fast |
 | SHIFT + AUTO LOOP, turn | the beat 2 ms earlier or later a step (while the pads are sampler pads: [how loud those are](#throwing-it-to-a-sampler)) |
 | SHIFT + CH CUE (TAP) | listen for the tempo again |
@@ -61,9 +62,10 @@ In the colour schemes of one hue both rings look alike. A dot is a dot in all of
   the loop plays on as fast as it was, and the lamp goes out. There is nothing to press for that.
 - **Stop the record, then let go:** the lamp has been a pink ring by then. The loop rings out with an echo at the end of its bar, and
   what is left is what the needle hears: nothing, until the record runs again.
-- **While a loop plays,** the hot cues and SHIFT + AUTO LOOP are about what you hear, the loop. They count for the record too if
-  the two are in time. If they are not, because you have changed the record, say its one once it is back. Half and double
-  tempo change the record's beats; the loop keeps its own length and lights until it is over.
+- **While a loop plays,** the count on the panel, SHIFT + hot cue and SHIFT + AUTO LOOP are about what you hear, the loop. They count
+  for the record too if the two are in time. If they are not, because you have changed the record, say its one once it is back. Half and
+  double tempo change the record's beats; the loop keeps its own length and lights until it is over. The four hot cue pads
+  themselves have something else to do then: see below.
 - **After the needle was up it is another record,** wherever it comes down: the count goes dark and starts anew once the tempo is
   known. Half of the songs take 7 s for that, nine out of ten at most 18 s. Until then the loop button says *no beat*. A record
   that a hand has held still for a quarter of a second or more is the same to it: all it hears is that nothing comes.
@@ -84,6 +86,36 @@ In the colour schemes of one hue both rings look alike. A dot is a dot in all of
   and the loop while there is one. When the loop is let go, the track stays with the record. When you change the record, the
   track plays on at its own tempo; to follow the new one, switch SYNC off and on again.
 - **The track that is loaded on the deck is never touched**: no cue, loop or grid of it changes.
+
+## Slicing it
+
+While a loop plays, the four hot cue pads are the four beats of its bar: pad 3 is always the third. What they do with them is a
+choice, options > records > **hot cue pads**, the right one of the two buttons:
+
+| | |
+|---|---|
+| **repeat** | hold a pad and its beat plays again and again |
+| **jump** | tap a pad and the loop goes on from its beat. At the end of the bar it is back in line |
+| **chop** | hold a pad and its beat gets shorter: once whole, once in halves, once in quarters, then in eighths until you let go |
+| **off** | they go on counting, as without a loop |
+
+![Pad 3 held: its beat is lit up, and the lights stay on 3](live-loop/slices.png)
+
+- **It stays in time by itself.** The loop goes on underneath, where you cannot hear it. Let go, and you are back in it, on the
+  beat, just where it would have been without you. SYNC, the lamp, the glue and the bar numbers go by that one, and do not notice.
+- **When it starts:** at once, or if a beat is less than 0.08 s away, on that beat. So press a little early rather than a little
+  late. Late is in time too, because it comes in at the same place *within* the beat, but the very start of that beat was still the
+  other one's. Pressed that little before the loop closes, a pad is for the loop's first beat.
+- **When the loop is over,** the pads do nothing for half a second. Else a last tap that comes too late would say where the one is.
+- **Two pads:** the last one pressed is heard. Let go of it, and the other one goes on if you still hold it.
+- **In a loop of 8 or 16** the pads are the beats of the bar that is playing. In one of **2 or 1** they are its four quarters: half
+  beats, or quarter beats.
+- **The lights** show which of the four you hear, also when no pad is pressed. On the panel the part that repeats is lit up.
+- **AUTO LOOP is as ever**, with a pad held or not: turn it and the loop gets longer or shorter, push it and the record comes back at
+  the end of the bar. A pad that you hold keeps its beat, as long as that is still in the loop.
+- **To say where the one is** while a loop plays, use the buttons on the panel. Those always count.
+- **Thrown to a sampler** with a pad held, the sampler gets the whole loop, not the slice. In the sampler it is not sliced: the
+  hot cue pads are the record's again.
 
 ## Throwing it to a sampler
 
@@ -120,7 +152,7 @@ four pads sampler pads, and hot cues again. The lamps HOT CUE and SAMPLER say wh
   whose count runs, at that tempo, or at half or twice of it if that is nearer. It stays with it. A hand on that platter does not
   drag the loop along: then it goes on by itself. If the pitch would be heard to change, key lock is on. With nothing else
   playing the loop starts on its one, at its own tempo, and a track can SYNC to it.
-- **Say where the one is before you throw it** (hot cue 1): the slot keeps that.
+- **Say where the one is before you throw it** (hot cue 1 before you loop, or the panel's 1): the slot keeps that.
 - <a id="if-it-comes-back-between-the-beats"></a>**If it comes back between the beats of the other,** press **SHIFT + its pad**: it
   jumps over by half a beat, and stays there, also when you stop it and play it again. One of the two has its beats in the wrong place.
   Mostly that is the track: Mixxx looks for a track's beats by itself, and in 5 of 81 songs it had put its lines half way between the
@@ -145,7 +177,8 @@ Each part has a switch on the options page, and all of them take effect at once:
 | records > **record tools** | none of it: thru is what it was before, to the sample. A loop that is playing gives way to the record at once |
 | records > **live loop**, on / off | the loop knob and buttons do nothing on thru, as before |
 | records > **live loop**, glue / free | *free*: the loop goes on just as it was made, whatever the record does |
-| records > **beat count** | the same for the hot cue pads, and no count on the deck |
+| records > **hot cue pads**, count / off | *off*: without a loop they do nothing on thru, as before, and there is no count on the deck |
+| records > **hot cue pads**, repeat / jump / chop / off | [slicing](#slicing-it); *off*: they go on counting while a loop plays |
 | record waveform > **waveform** | the lane is empty, as before |
 | record waveform > **beats ahead** | no dashed lines to the right of "now" |
 | records > **loop exit** | how it goes back: *echo* (the loop rings out), *fade* (over one beat), or *cut* |
@@ -216,6 +249,13 @@ begin as loud as it was with the crossfader half way over.
   | click of more than 6 dB in the treble | 5 % (real record 35 %) | 0 % |
   | length off, 4 / 8 / 16 beats, median | 0.3 / 0.5 / 1.0 ms | the same |
 
+- **A drummer who comes early.** The record's next hit after the loop may begin before the loop has gone round, and then one hears
+  the start of that and right after it the loop's own. On 127 of the owner's tracks that was so in 314 of 11,120 joins, with the drummers
+  above in one of 13. Now the loop goes round before that hit: in 10,759 joins it was not heard once. Only the very first time, when the
+  record becomes the loop, nobody can know yet.
+- **The pads.** On the same songs, with the pads pressed at random, 26,764 cuts were made at a beat. In 9 of them the start of a hit was
+  missing, 1 in 3,000. Not counted are 985 where a pad was touched just as a hit had begun, up to 0.04 s into it: then the first bit of that
+  hit is still from the beat before. No press made a tick, and let go of, the loop was always back to the frame.
 - **In the whole program** a breakbeat at 128.00 looped every 89,995 frames, which is 128.007 bpm; every round was
   the same as the first, and before and after the loop the record came through unchanged.
 - **The tempo** is right for about nine tenths of the time and has no reading for most of the rest; breakbeats
@@ -260,8 +300,13 @@ begin as loud as it was with the crossfader half way over.
 - **A plain push starts from here**, SHIFT + push takes what just played (the owner's choice).
 - **It starts at the quietest moment 2 to 12 ms before the hit** that belongs to the beat, is whole beats long at the
   tempo heard, and its last 8 ms fade into what came before its start. So the join is the record's own way
-  into that hit. Without a hit to protect (a pad, a voice) the fade is 40 ms. Matching the sound to find the length was
-  tried and dropped: no better than the tempo, and once 14 ms wrong.
+  into that hit. Without a hit to protect (a pad, a voice) the fade is 40 ms. If the record's next hit is an early one, the loop goes
+  round before that. Matching the sound to find the length was tried and dropped: no better than the tempo, and once 14 ms wrong.
+- **A slice is not cut on the beat numbers either,** but in the quiet before a hit: the one it goes to, or the one that would have come next,
+  whichever is earlier. Cut evenly, one in seven of the owner's beats would lose the start of its hit or let in the next one's; with
+  drummers one in five.
+- **While you slice, the loop itself goes on in silence.** Everything else goes by that one, so there is nothing to put right afterwards,
+  and nothing for a track that is synced to notice.
 - **Going back** happens on a bar line. The loop is bent by at most 2 % to meet the record's beat there. If they are too
   far apart for that, the loop rings out as an echo and the record comes in on one of its own beats.
 - **The beat is held** while a loop runs, or once a hot cue was pressed. The detector changes its mind about every two
@@ -290,18 +335,17 @@ begin as loud as it was with the crossfader half way over.
 
 ## Next
 
-The owner's ideas of 25 December 2026. In this order, and with the mixer as it is. The first of them, throwing the loop to a sampler, is
-built. These are not:
+The owner's ideas of 25 December 2026. In this order, and with the mixer as it is. The first two, throwing the loop to a sampler and
+slicing it, are built. These are not:
 
-1. **Slices.** While a loop plays, the four pads are its four parts: hold one and that part repeats, on the beat; let go
-   and the loop is where it would have been. The same pads set the count on thru now: that would be for when there is no loop.
-2. **Rolls on the record.** Hold a pad and the last 1/2, 1/4 or 1/8 beat repeats, while the record runs on unheard; let go
+1. **Rolls on the record.** Hold a pad and the last 1/2, 1/4 or 1/8 beat repeats, while the record runs on unheard; let go
    and it is where it is. The SELECT pads have a roll mode for tracks, which does nothing on thru. A wash over it can come
    from the effects bar.
-3. **A drummer's beats on the grid,** or not. In the slot of a sampler a loop keeps its beats as they were played. Each could be put where a
+2. **A drummer's beats on the grid,** or not. In the slot of a sampler a loop keeps its beats as they were played. Each could be put where a
    drum machine would have it, so that the two do not double when it comes back over one.
 
-For all three there is a page to try a few ways of doing each on loops of the owner's music. It is not in this repository. What they
-should do is for hands and ears to decide.
+For both there is a page to try a few ways of doing each on loops of the owner's music. It is not in this repository. What they
+should do is for hands and ears to decide. So is which of the three ways of slicing stays: they are all there to be tried on the mixer.
+And whether a pad should be a beat of the bar, as now, or a quarter of the whole loop, also when that is 8 or 16 beats long.
 
 Also: a way to loop without a tempo, once for in, once for out, and take the tempo from that.

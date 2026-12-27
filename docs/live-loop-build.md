@@ -14,7 +14,7 @@ Three repositories, a branch `live-loop` in each. Mixxx's is on the owner's Mac 
 
 | | |
 |---|---|
-| Mixxx: the loop | `src/engine/wax/`: `WaxHistory` (the memory), `WaxTracker` (the thread), `WaxMatch` (compares the record with its loop, on that thread), `WaxGrid` (beat and count), `WaxLoop`, `WaxFade` (from one sound to another), `WaxPeaks` and `WaxLane` (for the picture), `WaxDeck` (all of them, and the controls). `EngineDeck` calls it. `waveformrendererwax` draws the lane. Tests `src/test/wax*` |
+| Mixxx: the loop | `src/engine/wax/`: `WaxHistory` (the memory), `WaxTracker` (the thread), `WaxMatch` (compares the record with its loop, on that thread), `WaxGrid` (beat and count), `WaxLoop`, `WaxSlicer` (which of its beats the four pads play), `WaxFade` (from one sound to another), `WaxPeaks` and `WaxLane` (for the picture), `WaxDeck` (all of them, and the controls). `EngineDeck` calls it. `waveformrendererwax` draws the lane. Tests `src/test/wax*` |
 | Mixxx: the throw | `WaxThrow` (the deck's side of it), `WaxCatcher` (the sampler as the deck sees it), `WaxRound` and `WaxShelf` (one round of the loop, as a file), `src/mixer/waxlooploader` (makes a track of the file and loads it, on the main thread), `WaxSampler` (the sampler's side), `WaxEncore`, `WaxPace`, `WaxCompany` and `WaxDeckBeat` (a loop played another time: when it starts, how it keeps up, with whom, and what a deck's beat is). In Mixxx's own code: `EngineBuffer::playExactlyFrom()`, `isCached()` and `keepCached()` |
 | djm-t1-linux | `bpm/`: the detector, also as a library (`djmt1_bpm.h`). Mixxx has a copy in `lib/djmt1-bpm`; **change it here and copy it over**. The mapping: `tools/mapping-studio/mapping_studio/banks.py`, `profiles/djm-t1-custom.json` |
 | this one | the skin (`deck.xml`, `options.xml`, `waveform.xml`), `pi/panel-link` (SYNC), `pi/kiosk` (which Mixxx), `pc/build/mac-mixxx.sh`, `pc/deploy-extras.sh` |
@@ -56,7 +56,8 @@ Each has its test in `src/test/wax*_test.cpp`.
    sound untouched. The tempo of the record before is not a tempo.
 3. Thru switched off, or the input lost, while looping: the loop ends and the deck is an ordinary deck again.
 4. The pitch slider moved while looping: more than 2 % of bending would be heard, so then the loop echoes out instead.
-5. Nothing ticks or swells: every way in, round and out is faded, the echo's too, and a fade is as loud as its two sides.
+5. Nothing ticks, stutters or swells: every way in, round and out is faded, the echo's too, and never in the middle of a hit. A fade is
+   as loud as its two sides.
    For that it goes by how much the two have been alike in the last 25 ms: two bars are, in the kick, and are not in the
    quiet before it. (On 24 of the owner's tracks, 259 fades over one beat: with one look before the fade, 40 were for a
    moment more than 2 dB louder than both sides; like this, none.) Pressing again in the middle of any of it does what it
@@ -78,6 +79,8 @@ Each has its test in `src/test/wax*_test.cpp`.
     would wander off together. Nor does anybody go by one that nobody hears. `[SamplerN],wax_leads` says which can be gone by, and
     the panel link asks that too.
 13. A sampler is as it was before once a loop has left it: its speed, key lock, repeat, SYNC and volume.
+14. Whatever is done with the four pads, to everybody else it is the same loop: its place, length and speed, the lamp, the count, where the
+    record comes back, what a sampler gets. And once they are let go of it sounds the same again, sample by sample.
 
 It is made for 48 kHz, which is what the box runs at. At 44.1 kHz it works, but the detector hears tempos from 69 to 138 only
 (not 75 to 150), and a change of the rate has the picture's filters worked out on the audio thread.
@@ -90,6 +93,7 @@ only of the record under it and of the next one.
 | Control | |
 |---|---|
 | `[Wax]` `enabled`, `loop`, `lane`, `expected_beats`, `pads` | the switches; kept by Mixxx; 1 to begin with |
+| `[Wax],slices` | what the four pads do while a loop plays: 0 nothing, 1 repeat, 2 jump, 3 chop; kept; 1 to begin with |
 | `[Wax],exit` | leaving a loop: 0 echo, 1 fade, 2 cut; kept |
 | `[Wax],follow` | 1: the loop stays glued to the record; 0: it goes on as it was made; kept; 1 to begin with |
 | `[Wax],present` | always 1 |
@@ -100,6 +104,9 @@ only of the record under it and of the next one.
 | `[ChannelN],wax_loop_state` | 0 off, 1 waiting or filling, 2 looping, 3 leaving, 4 refused (half a second), 5 thrown: it plays in a sampler, and the deck is quiet |
 | `[ChannelN],wax_count`, `wax_bar` | 1 to 4 and the bar, of what is heard; 0 without a beat |
 | `[ChannelN],wax_count_set`, `wax_count_set_1` to `_4` | the nearest beat is that one |
+| `[ChannelN],wax_can_slice` | 1 while the pads are the loop's, and do not count: it is whole, the deck plays it and not a sampler, and `slices` is not 0. Also from 80 ms before that, and until half a second after it |
+| `[ChannelN],wax_slice_1` to `_4` | 1 when the pad is pressed, 0 when it is let go of |
+| `[ChannelN],wax_slice` | which of the four is heard, pressed or not; 0 while the pads are not the loop's |
 | `[ChannelN],wax_beats_half`, `_double`, `_halve`, `_nudge`, `_reset` | half a beat over; twice or half the tempo; ms; listen again |
 | `[ChannelN],wax_bpm`, `wax_beat_distance` | tempo and place in the beat of what is heard (the loop's while looping, as fast as it is going) |
 | `[ChannelN],wax_apart` | ms the loop is ahead of the record; 0 while the record's beat is not known |
@@ -237,6 +244,61 @@ Tried and left out:
   In 2 s: drummers get away more often.
 - Putting the lamp out when nobody has been sure for 1, 1.5, 2 or 3 s, always or only with a drummer who wanders: that costs two to four
   times as much green that is right as it saves green that is wrong.
+
+## How a loop is sliced
+
+`WaxSlicer` says which beat is to be heard, and knows nothing of sound. It counts in beats of the loop's own, from where it first began and
+on through every round. So whatever it says is on the beat, and without a pad it is the beat that would have been.
+
+`WaxLoop` plays that. `m_voice` stays the loop's own place, which goes on in silence, and which everybody else goes by: the grid, the glue,
+the lamp, the picture's bar numbers, the throw. `m_over` is by how much more what is heard is ahead of it, in whole frames, and 0 without a pad.
+When its own place goes round, or the loop gets another length, `m_over` takes that up and nobody hears it.
+
+**Where a beat is cut.** Not on its line: hits are early and late, and the quiet before one is 10 ms long. As soon as the loop has closed,
+`measure()` looks for the hit at each of its beats and for the quietest moment before it, one beat in each buffer, the way `settle()` does it for
+the start of the loop. A change is made in that quiet before the hit it goes to, or before the one that came after what was heard, whichever is
+earlier; so every hit is heard from its start, and stays where it is in time. That may be up to 20 ms after the beat's line, and until then all is
+as it was before that line (`ahead()`). The fade is 8 ms, or 40 where there is no hit.
+
+What comes next is a question of the place, not of the beat's number (`quietAfter()`). At the loop's end it is the record's own next hit, as long as the
+sound has not gone round; from there on it is the loop's first. A repeat of the last beat never gets to hear that one, and a loop that has just
+started over does, with the same number.
+
+The loop's own join is the same thing. The first look is at the record's next hit after it: if that begins before the join would be over, the
+loop goes round so much sooner (`m_early`), from the second round on. A sampler gets the same join, which is why a loop can be thrown only
+50 ms after it has closed.
+
+On 100 s from each of 127 songs, 13 of them with drummers, with loops of 2, 4 and 16, all three ways and the pads pressed at random, 28,042 cuts
+were made at a beat, the loop's own joins among them. In 1,278 a pad was pressed or let go of less than 8 ms before the hit, or after it had begun.
+Then there is no time, and in 985 of those the start of a hit is missing or a bit of the next one is heard; the touch came 13 ms after the hit had
+begun as a rule, and 42 ms at most. Of the other 26,764, 9 took the start off a hit and none let the next one begin: 1 in 3,000, and 1 in 2,732 with
+the drummers. Cut evenly, on the beats' numbers, it would be 1 in 7 (13.5 to 16.2 %), and up to 1 in 5 with a drummer. The loop's own join let the
+next hit in 314 times in 11,120 when it was always made at the end (in 51 of the songs), and 0 times in 10,759 as it is now.
+
+**When.** Pressed no more than 80 ms before a beat, a pad waits for it. Else it is heard at once: as far into its beat as the loop is into the
+present one, over 15 ms, or over as little as 5 if a hit is about to come there, or in the place it leaves. If that would not be over before the
+next change is due, it goes straight to where that one goes. And if it is so little before its beat that the fade there cannot be whole, that is
+shorter, and over when it would have been. All of it is worked out anew in every buffer (`nextTurn()`), from what the slicer says and from where
+the sound is, so the glue in the middle of a repeat needs nothing of its own.
+
+Two things do. The same beat of the loop has another number in every round, and when the loop gets longer that is no longer so: what is held
+gets the number that it has in this round (`WaxSlicer::renumber()`). And when the DJ moves the beats, a nudge moves only the lines, so what is held goes
+on; but after half a beat the pads are other beats, and all of them are let go of.
+
+A pad is pressed and let go of on the main thread or a controller's, and a buffer may have several of these, in an order that matters. So they go
+through one number: four bits each, sixteen of them (`m_padEvents`). What the pads are for is the deck's own business, `wax_can_slice`, so that the
+mapping needs no rules about loops. It remembers only which pads it has pressed, because the mixer says of a button that is let go of what it
+is then, with SHIFT or after SELECT, not what it was.
+
+A pad that is pressed a moment too soon or too late must not count: then the one would be somewhere else, and everything that goes by the bar with it.
+So for the last 80 ms before the loop closes the presses stay in `m_padEvents`, for its first beat, and for half a second after it is over they do
+nothing.
+
+**How it was tested,** besides `waxslicer_test` and `waxloopslice_test`: two loops of the same record with the same buttons, one of them with
+pads pressed at random as well. To the other parts of Mixxx the two must be the same loop at any moment, and to the ear soon after the pads are
+let go of. In 12,000 sessions of a minute and a half, with 1,788,000 presses in all, they were, to within one frame, and nothing ticked. Only when
+the size was changed twice within 15 ms could one of the two leave out the size in between. (It takes that many: an earlier fault, one tick when a
+loop grows just where it starts over, came up once in 6,000.)
 
 ## How a loop gets into a sampler
 
