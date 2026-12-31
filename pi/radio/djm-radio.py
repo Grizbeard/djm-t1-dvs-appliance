@@ -43,7 +43,12 @@ MAX_LISTENERS = 12
 
 
 def log(msg):
-    print(msg, file=sys.stderr, flush=True)
+    print(msg + "\n", file=sys.stderr, end="", flush=True)     # in one piece: more than one thread logs
+
+
+def one_line(text, most):
+    """TEXT from outside, fit for the log."""
+    return " ".join("".join(c if c.isprintable() else " " for c in text).split())[:most]
 
 
 class Station:
@@ -127,12 +132,32 @@ STATIONS = {name: Station(name) for name in SOURCES}
 class Handler(http.server.BaseHTTPRequestHandler):
     server_version = "djm-radio"
 
+    def is_near(self):
+        near = ipaddress.ip_address(self.client_address[0].split("%")[0].removeprefix("::ffff:")).is_private
+        if not near:
+            self.send_error(403)
+        return near
+
     def do_HEAD(self):
         self.do_GET()
 
+    def do_POST(self):
+        """The page says how its player is doing: "I hear nothing" can have many reasons, and the
+        phone is the only one that knows whether it plays."""
+        if not self.is_near():
+            return
+        if self.path != "/say":
+            self.send_error(404)
+            return
+        length = self.headers.get("Content-Length", "")
+        said = self.rfile.read(min(int(length), 1000)) if length.isdecimal() else b""
+        log(f"{self.client_address[0]} says: {one_line(said.decode(errors='replace'), 300)}")
+        self.close_connection = True        # what is left of it is not read
+        self.send_response(204)
+        self.end_headers()
+
     def do_GET(self):
-        if not ipaddress.ip_address(self.client_address[0].split("%")[0].removeprefix("::ffff:")).is_private:
-            self.send_error(403)
+        if not self.is_near():
             return
         path = self.path.split("?")[0]
         if path == "/":
@@ -168,7 +193,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self.connection.settimeout(10)
         q = station.join()
-        log(f"{station.name}: {self.client_address[0]} listening")
+        log(f"{station.name}: {self.client_address[0]} listening, "
+            + one_line(self.headers.get("User-Agent", "no name"), 200))
         try:
             self.reply("audio/mpeg")
             while (chunk := q.get()) is not None:

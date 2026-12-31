@@ -50,9 +50,12 @@ class Radio(unittest.TestCase):
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             cls.port = s.getsockname()[1]
-        cls.proc = subprocess.Popen([sys.executable, os.path.join(HERE, "djm-radio.py")], stderr=subprocess.PIPE,
-                                    env=dict(os.environ, DJM_RADIO_PORT=str(cls.port), DJM_RADIO_RECORD=card,
-                                             DJM_RADIO_ENCODE=cls.enc))
+        cls.log = os.path.join(cls.dir, "log")
+        with open(cls.log, "w") as f:
+            cls.proc = subprocess.Popen(
+                [sys.executable, os.path.join(HERE, "djm-radio.py")], stderr=f,
+                env=dict(os.environ, DJM_RADIO_PORT=str(cls.port), DJM_RADIO_RECORD=card,
+                         DJM_RADIO_ENCODE=cls.enc))
         cls.url = f"http://127.0.0.1:{cls.port}"
         for _ in range(50):
             try:
@@ -65,7 +68,6 @@ class Radio(unittest.TestCase):
     def tearDownClass(cls):
         cls.proc.send_signal(signal.SIGTERM)
         cls.proc.wait(timeout=8)
-        cls.proc.stderr.close()
         shutil.rmtree(cls.dir)
 
     def listen(self, name, seconds):
@@ -110,6 +112,33 @@ class Radio(unittest.TestCase):
                 urllib.request.urlopen(self.url + bad)
             self.assertEqual(e.exception.code, 404)
             e.exception.close()
+
+    def logged(self, what):
+        """The lines of the log with WHAT in them, as soon as there is one."""
+        for _ in range(30):
+            with open(self.log) as f:
+                lines = [x for x in f.read().splitlines() if what in x]
+            if lines:
+                break
+            time.sleep(0.1)
+        return lines
+
+    def test_a_player_says_how_it_is_doing_and_the_log_has_it(self):
+        def say(text):
+            with urllib.request.urlopen(self.url + "/say", data=text, timeout=5) as r:
+                return r.status
+        self.assertEqual(say(b"playing at 3.1 s, 4.0 s ahead, volume 1"), 204)
+        self.assertEqual(self.logged("3.1 s"), ["127.0.0.1 says: playing at 3.1 s, 4.0 s ahead, volume 1"])
+        self.assertEqual(say(b"one\ntwo\x1b[2J" + b"z" * 5000), 204)          # it is only one line, and not a long one
+        (line,) = self.logged("two")
+        self.assertTrue(line.startswith("127.0.0.1 says: one two [2Jzzz"), line[:60])
+        self.assertLess(len(line), 330)
+
+    def test_the_log_has_what_listens(self):
+        ask = urllib.request.Request(self.url + "/deck1.mp3", headers={"User-Agent": "Pocket/1.0"})
+        with urllib.request.urlopen(ask, timeout=5) as r:
+            r.read(1024)
+        self.assertEqual(self.logged("Pocket"), ["deck1: 127.0.0.1 listening, Pocket/1.0"])
 
     def encode(self, pcm, first="1"):
         return subprocess.run([self.enc, first], input=pcm, capture_output=True, check=True).stdout
