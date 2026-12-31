@@ -208,7 +208,7 @@ pc/deploy-extras.sh live-loop           # Mixxx, kiosk, skin, mapping, detector,
 ```
 
 The first two are needed only after a change to Mixxx: the package that goes with this branch is
-`mixxx-appliance-live_2.7.0~live202612260801+gc9bca3ce_arm64.deb`.
+`mixxx-appliance-live_2.7.0~live202612311432+g9be286d9_arm64.deb`.
 
 The box needs internet for that, once. Then restart the Pi, because the kiosk itself has changed. After that `mixxx-kiosk use live` and `use stock`
 on the Pi switch between the two in about 15 seconds ([pi/kiosk](../pi/kiosk/README.md)).

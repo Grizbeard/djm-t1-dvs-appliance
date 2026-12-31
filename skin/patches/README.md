@@ -54,8 +54,9 @@ do not want and the rest still apply.
 | 0022 `<WifiSettings>` and a full keyboard | the options page's *wi-fi → networks* opens an empty page, so a panel with no keyboard has no way to join a new Wi-Fi network |
 | 0023 sample rate published before vinyl decoders start | on a 48 kHz interface such as the DJM-T1, control records play tracks 8% slow (not a skin feature) |
 | 0024 a record on passthrough gets a beat, a loop and a waveform | there is no [live loop](../../docs/live-loop.md): on *thru* the deck shows no beat count and no waveform of the record, the loop knob and the hot cue pads do nothing to it, no loop can be sliced or thrown to a sampler, and the switches for it do not appear on the options page. SYNC to a record goes by the [panel link](../../pi/panel-link/) alone |
+| 0025 the Filter effect is silent at both ends | with the filter knob all the way to the left a kick is still heard, about 20 dB quieter |
 
-0007, 0013 to 0024 cost features. The rest are cosmetic, and the skin is built to
+0007, 0013 to 0025 cost features. The rest are cosmetic, and the skin is built to
 degrade quietly without them.
 
 There is no 0012 here. It was wet-only effect units, for post-fader effects

@@ -1,0 +1,227 @@
+From 9be286d9ab99f0931c5921b6d336d62dd574db90 Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Thu, 31 Dec 2026 08:32:47 -0600
+Subject: [PATCH] Filter effect: silence at both ends of its way
+
+With the low pass at 13 Hz a kick still came through 20 dB quieter, and with
+the high pass at 22 kHz a trace of the hats. A filter knob turned all the way
+is expected to cut, as on a mixer. In the last hundredth of either way the
+output now fades to nothing within one buffer, and back.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ CMakeLists.txt                                |   1 +
+ src/effects/backends/builtin/filtereffect.cpp |  14 +-
+ src/effects/backends/builtin/filtereffect.h   |   1 +
+ src/test/filtereffect_test.cpp                | 133 ++++++++++++++++++
+ 4 files changed, 148 insertions(+), 1 deletion(-)
+ create mode 100644 src/test/filtereffect_test.cpp
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index c105e63..80cde69 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2992,6 +2992,7 @@ if(BUILD_TESTING)
+     src/test/rangelist_test.cpp
+     src/test/readaheadmanager_test.cpp
+     src/test/remixcrossoverlink_test.cpp
++    src/test/filtereffect_test.cpp
+     src/test/filtersendeffect_test.cpp
+     src/test/remixeffect_test.cpp
+     src/test/removabledevicewatcher_test.cpp
+diff --git a/src/effects/backends/builtin/filtereffect.cpp b/src/effects/backends/builtin/filtereffect.cpp
+index ab9f85d..61315d3 100644
+--- a/src/effects/backends/builtin/filtereffect.cpp
++++ b/src/effects/backends/builtin/filtereffect.cpp
+@@ -8,6 +8,9 @@
+ namespace {
+ constexpr double kMinCorner = 13;    // Hz
+ constexpr double kMaxCorner = 22050; // Hz
++// This close to where it closes, a filter is closed. A controller's last step
++// but one is further away: it moves the corner by an eighth.
++constexpr double kClosed = 1.01;
+ } // anonymous namespace
+ 
+ // static
+@@ -70,7 +73,8 @@ FilterGroupState::FilterGroupState(const mixxx::EngineParameters& engineParamete
+         : EffectState(engineParameters),
+           m_loFreq(kMaxCorner),
+           m_q(0.707106781),
+-          m_hiFreq(kMinCorner) {
++          m_hiFreq(kMinCorner),
++          m_gain(CSAMPLE_GAIN_ONE) {
+     m_buffer = mixxx::SampleBuffer(engineParameters.samplesPerBuffer());
+     m_pLowFilter = new EngineFilterBiquad1Low(engineParameters.sampleRate(), m_loFreq, m_q, true);
+     m_pHighFilter = new EngineFilterBiquad1High(engineParameters.sampleRate(), m_hiFreq, m_q, true);
+@@ -169,7 +173,15 @@ void FilterEffect::processChannel(
+         }
+     }
+ 
++    // With the corner all the way down a kick still gets through, 20 dB quieter.
++    // At either end of the way there is to be nothing left.
++    const bool closed = lpf < kMinCorner * kClosed || hpf > kMaxCorner / kClosed;
++    const CSAMPLE_GAIN gain = closed ? CSAMPLE_GAIN_ZERO : CSAMPLE_GAIN_ONE;
++    SampleUtil::applyRampingGain(
++            pOutput, pState->m_gain, gain, engineParameters.samplesPerBuffer());
++
+     pState->m_loFreq = lpf;
+     pState->m_q = q;
+     pState->m_hiFreq = hpf;
++    pState->m_gain = gain;
+ }
+diff --git a/src/effects/backends/builtin/filtereffect.h b/src/effects/backends/builtin/filtereffect.h
+index e912e07..8f73d50 100644
+--- a/src/effects/backends/builtin/filtereffect.h
++++ b/src/effects/backends/builtin/filtereffect.h
+@@ -21,6 +21,7 @@ struct FilterGroupState : public EffectState {
+     double m_loFreq;
+     double m_q;
+     double m_hiFreq;
++    CSAMPLE_GAIN m_gain;
+ };
+ 
+ class FilterEffect : public EffectProcessorImpl<FilterGroupState> {
+diff --git a/src/test/filtereffect_test.cpp b/src/test/filtereffect_test.cpp
+new file mode 100644
+index 0000000..97a199f
+--- /dev/null
++++ b/src/test/filtereffect_test.cpp
+@@ -0,0 +1,133 @@
++#include "effects/backends/builtin/filtereffect.h"
++
++#include <gtest/gtest.h>
++
++#include <QMap>
++#include <algorithm>
++#include <cmath>
++#include <vector>
++
++#include "effects/backends/effectmanifest.h"
++#include "engine/effects/engineeffectparameter.h"
++#include "engine/effects/groupfeaturestate.h"
++#include "util/samplebuffer.h"
++
++namespace {
++
++constexpr mixxx::audio::SampleRate kSampleRate(48000);
++constexpr SINT kFrames = 256;
++constexpr SINT kSamples = kFrames * 2;
++constexpr double kOff[2] = {22050, 13}; // low pass, high pass
++
++/// A kick's deepest note and a hat's hiss, through the filter, buffer by buffer.
++class FilterEffectTest : public testing::Test {
++  protected:
++    FilterEffectTest()
++            : m_engineParameters(kSampleRate, kFrames),
++              m_state(m_engineParameters),
++              m_input(kSamples),
++              m_output(kSamples) {
++        const auto pManifest = FilterEffect::getManifest();
++        for (const auto& pParameter : pManifest->parameters()) {
++            m_parameters.insert(pParameter->id(),
++                    EngineEffectParameterPointer(new EngineEffectParameter(pParameter)));
++        }
++        m_effect.loadEngineEffectParameters(m_parameters);
++    }
++
++    /// The left channel of so many buffers.
++    std::vector<CSAMPLE> run(double lpf,
++            double hpf,
++            int buffers,
++            EffectEnableState enableState = EffectEnableState::Enabled) {
++        m_parameters.value("lpf")->setValue(lpf);
++        m_parameters.value("hpf")->setValue(hpf);
++        std::vector<CSAMPLE> out;
++        for (int buffer = 0; buffer < buffers; ++buffer) {
++            for (SINT frame = 0; frame < kFrames; ++frame) {
++                const double t = static_cast<double>(m_frame++) / kSampleRate.value();
++                const auto sample = static_cast<CSAMPLE>(0.6 * std::sin(2 * M_PI * 50 * t) +
++                        0.1 * std::sin(2 * M_PI * 12000 * t));
++                m_input[2 * frame] = sample;
++                m_input[2 * frame + 1] = -sample;
++            }
++            m_effect.processChannel(&m_state,
++                    m_input.data(),
++                    m_output.data(),
++                    m_engineParameters,
++                    enableState,
++                    m_features);
++            for (SINT frame = 0; frame < kFrames; ++frame) {
++                out.push_back(m_output[2 * frame]);
++                EXPECT_NEAR(m_output[2 * frame], -m_output[2 * frame + 1], 1e-5);
++            }
++        }
++        return out;
++    }
++
++    static double peak(const std::vector<CSAMPLE>& samples) {
++        double peak = 0;
++        for (const CSAMPLE sample : samples) {
++            peak = std::max(peak, static_cast<double>(std::fabs(sample)));
++        }
++        return peak;
++    }
++
++    /// The largest step from one sample to the next, of all of these in a row.
++    double step(const std::vector<CSAMPLE>& samples) {
++        double step = 0;
++        for (const CSAMPLE sample : samples) {
++            step = std::max(step, static_cast<double>(std::fabs(sample - m_last)));
++            m_last = sample;
++        }
++        return step;
++    }
++
++    const mixxx::EngineParameters m_engineParameters;
++    const GroupFeatureState m_features;
++    QMap<QString, EngineEffectParameterPointer> m_parameters;
++    FilterEffect m_effect;
++    FilterGroupState m_state;
++    mixxx::SampleBuffer m_input;
++    mixxx::SampleBuffer m_output;
++    qint64 m_frame{};
++    CSAMPLE m_last{};
++};
++
++TEST_F(FilterEffectTest, bothEndsOfTheKnobAreSilent) {
++    EXPECT_NEAR(0.7, peak(run(kOff[0], kOff[1], 40)), 0.01);
++    run(13, kOff[1], 2);
++    EXPECT_EQ(0, peak(run(13, kOff[1], 40)));
++    run(kOff[0], kOff[1], 2);
++    EXPECT_NEAR(0.7, peak(run(kOff[0], kOff[1], 40)), 0.01);
++    run(kOff[0], 22050, 2);
++    EXPECT_EQ(0, peak(run(kOff[0], 22050, 40)));
++}
++
++TEST_F(FilterEffectTest, oneStepBeforeTheEndItIsStillHeard) {
++    // Of a controller's 127 steps, 62 are the low pass and 61 the high pass.
++    const double range = 22050.0 / 13;
++    run(13 * std::pow(range, 1.0 / 62), kOff[1], 40);
++    EXPECT_GT(peak(run(13 * std::pow(range, 1.0 / 62), kOff[1], 40)), 0.03);
++    run(kOff[0], 13 * std::pow(range, 60.0 / 61), 40);
++    EXPECT_GT(peak(run(kOff[0], 13 * std::pow(range, 60.0 / 61), 40)), 0.005);
++}
++
++TEST_F(FilterEffectTest, noClickAtTheEnds) {
++    const double usual = step(run(kOff[0], kOff[1], 40));
++    // From the middle to the left end in one go, back, to the right end, back.
++    for (const auto& [lpf, hpf] : std::vector<std::pair<double, double>>{
++                 {13, 13}, {22050, 13}, {22050, 22050}, {22050, 13}, {13, 13}, {22050, 22050}}) {
++        SCOPED_TRACE(testing::Message() << lpf << " " << hpf);
++        EXPECT_LE(step(run(lpf, hpf, 40)), 1.1 * usual);
++    }
++}
++
++TEST_F(FilterEffectTest, switchedOffAtTheEndTheMusicIsBack) {
++    run(13, kOff[1], 40);
++    run(13, kOff[1], 1, EffectEnableState::Disabling);
++    // What Mixxx plays next is the music itself; the last buffer led up to it.
++    EXPECT_NEAR(m_input[kSamples - 2], m_output[kSamples - 2], 0.05);
++}
++
++} // namespace
+-- 
+2.50.0
+

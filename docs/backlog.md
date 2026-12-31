@@ -123,6 +123,36 @@ the list from the handover.
 - **Looping a live record** (the owner's idea, 2026-12-23): built on the branch
   `live-loop` ([live-loop.md](live-loop.md)), tested on a Mac. Still to do: put it
   on the box, listen to it, and see whether the Pi draws the extra lane smoothly.
+- **Loops of the record waiting in the sampler pads** (the owner's idea,
+  2026-12-31; a proposal, not agreed yet). An empty pad takes the next 4, 8 or
+  16 beats (the loop knob's size) from the nearest 1, silently, for later. A
+  loaded pad starts on the next 1 and stops at the end of a bar; SHIFT + pad
+  empties it. CUE, which does nothing on thru, says "this is the 1" for the
+  count, the loop and the samplers. The eight slots are drawn in the strip along
+  the bottom. Today a loop comes back on the nearest *beat* (`WaxEncore::begin`):
+  the bar has to be handed along with it.
+- **Stems of a sampled loop** (the owner's idea, 2026-12-31): possible on the Pi
+  itself. htdemucs as ONNX, 16 beats at 128 BPM (7.5 s) cut on the 1 from the
+  record on thru: 12.1 s on three cores at the lowest priority (13.1 s on two,
+  21.0 s on one), 1.1 GB of memory, no dropout while Mixxx played, 53 C. Fed in
+  round, so the join has no tick; what the four parts miss (-54 dB) goes to
+  "other", so all four together are the loop. About 6 MB a loop. Mixxx (2.6, and
+  this one) plays stem files but does not make them, and its samplers are stereo.
+- **Split cue** (the owner's wish, 2026-12-31). The mixer has none: the
+  headphones get the CUE channels (after trim and EQ, before the fader) and the
+  master, the same in both ears (Pioneer's manual, p. 18, block diagram p. 31).
+  But every sound goes through the computer first, and nobody but the DJ hears a
+  channel whose fader is down. So while it is, that channel could carry the deck
+  that is being cued on the left and what the other deck and the samplers play on
+  the right, and its own stereo again as soon as the fader moves. Only once the
+  fader has been seen all the way down: the mixer does not say where it stands
+  until it is moved.
+- **Where every knob stands at start:** the mixer sends a knob's position only
+  when it moves. Its HID reports may carry them all (djm-t1-linux
+  `docs/hid-analysis.md`); `djm_midi` would have to ask and pass them on.
+- **Deck 2's right channel is louder** with an ordinary record (2026-12-31): 2 dB
+  on one side, 3 to 4.5 dB on the other. The stylus may be damaged, says the
+  owner; look again with a new one.
 - **Thru off glitch:** switching thru off replays a short slice of the last
   audio (a stale buffer). Seen 2026-12-21 on deck 2.
 - **Kiosk start can race the PHONO register write;** the bridge ignores the
