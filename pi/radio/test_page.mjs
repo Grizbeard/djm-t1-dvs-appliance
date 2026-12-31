@@ -22,7 +22,7 @@ let radio, browser, line, page;
 // The line between the phone and the radio, which can be cut.
 function theLine(to) {
 	const ends = new Set();
-	const line = {asleep: false, streams: 0, cut() { this.asleep = true; for (const s of ends) s.resetAndDestroy(); }};
+	const line = {asleep: false, streams: 0, asked: "", cut() { this.asleep = true; for (const s of ends) s.resetAndDestroy(); }};
 	line.server = createServer(phone => {
 		if (line.asleep) return phone.resetAndDestroy();
 		const box = connect(to, "127.0.0.1");
@@ -30,7 +30,7 @@ function theLine(to) {
 			ends.add(s);
 			s.on("error", () => {}).on("close", () => { ends.delete(s); other.destroy(); });
 		}
-		phone.on("data", d => { if (/^GET \/\w+\.mp3/.test(d)) line.streams++; });
+		phone.on("data", d => { const m = /^GET (\/\w+\.mp3\S*)/.exec(d); if (m) { line.streams++; line.asked = m[1]; } });
 		phone.pipe(box); box.pipe(phone);
 	});
 	return new Promise(r => line.server.listen(0, "127.0.0.1", () => { line.port = line.server.address().port; r(line); }));
@@ -140,6 +140,45 @@ test("after a pause that another app made it is live again, not where it was", {
 	assert.equal(await button(), "stop");
 	await sleep(3);
 	assert.equal(line.streams, 1);
+});
+
+test("a quiet record can be made louder, and it stays so until the page is opened again", {skip}, async () => {
+	const tap = what => page.run(`document.querySelector('input[name=g][value="${what}"]').click()`, true);
+	const link = () => page.run(`document.getElementById("bare").getAttribute("href")`);
+	await play();
+	assert.match(line.asked, /^\/mix\.mp3\?gain=0&/);         // it begins as the record is
+	assert.equal(await text(), "Live, a few seconds behind the needle.");
+	await tap(12);
+	await untilItSounds(5);
+	assert.equal(line.streams, 1);
+	assert.match(line.asked, /^\/mix\.mp3\?gain=12&/);
+	assert.equal(await text(), "Live, a few seconds behind the needle, 12 dB louder.");
+	assert.equal(await link(), "/mix.mp3?gain=12");
+	await page.run(`document.querySelector("input[value=deck2]").click()`, true);
+	await untilItSounds(5);
+	assert.match(line.asked, /^\/deck2\.mp3\?gain=12&/);
+	line.cut();                             // and when it comes back by itself
+	await sleep(1);
+	line.asleep = false;
+	await untilItSounds(6);
+	assert.match(line.asked, /^\/deck2\.mp3\?gain=12&/);
+	await tap(0);
+	await untilItSounds(5);
+	assert.match(line.asked, /^\/deck2\.mp3\?gain=0&/);
+	assert.equal(await text(), "Live, a few seconds behind the needle.");
+	await tap(18);
+	await play();
+	assert.match(line.asked, /^\/mix\.mp3\?gain=0&/);
+	// While it is stopped it only remembers.
+	await page.run(`document.getElementById("play").click()`, true);
+	line.streams = 0;
+	await tap(6);
+	await sleep(1);
+	assert.equal(line.streams, 0);
+	assert.equal(await link(), "/mix.mp3?gain=6");
+	await page.run(`document.getElementById("play").click()`, true);
+	await untilItSounds(5);
+	assert.match(line.asked, /^\/mix\.mp3\?gain=6&/);
 });
 
 test("what the DJ has stopped stays stopped", {skip}, async () => {

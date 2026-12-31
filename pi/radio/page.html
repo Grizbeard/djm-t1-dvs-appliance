@@ -13,6 +13,7 @@ h1{margin:0;font-size:20px;font-weight:600;color:var(--dim)}
 #play:focus-visible,label:focus-within{outline:3px solid var(--fg);outline-offset:3px}
 fieldset{border:0;margin:0;padding:0;display:flex;width:100%;max-width:420px;gap:4px}
 legend{position:absolute;clip-path:inset(50%)}
+#boost legend{position:static;clip-path:none;width:100%;padding:0 0 8px;color:var(--dim);font-size:15px;text-align:center}
 label{flex:1;text-align:center;padding:14px 4px;background:var(--block);color:var(--dim);cursor:pointer}
 label:has(:checked){background:var(--cyan);color:#000;font-weight:700}
 input{position:absolute;opacity:0;pointer-events:none}
@@ -30,6 +31,12 @@ input{position:absolute;opacity:0;pointer-events:none}
 <label><input type="radio" name="s" value="deck1">deck 1</label>
 <label><input type="radio" name="s" value="deck2">deck 2</label>
 </fieldset>
+<fieldset id="boost"><legend>Too quiet? Boost it (dB)</legend>
+<label><input type="radio" name="g" value="0" autocomplete="off" checked>off</label>
+<label><input type="radio" name="g" value="6" autocomplete="off">+6</label>
+<label><input type="radio" name="g" value="12" autocomplete="off">+12</label>
+<label><input type="radio" name="g" value="18" autocomplete="off">+18</label>
+</fieldset>
 <button id="live">jump to live</button>
 <p id="state" role="status">Press play.</p>
 <p id="other">It plays, but you hear nothing? <a id="way" href="/?2">another way</a> <a id="bare" href="/mix.mp3">just the stream</a></p>
@@ -44,16 +51,18 @@ if(way2){$("way").textContent="the first way";$("way").href="/"}
 // soon puts the browser to sleep. (There is a proper way to ask, but only for pages from https.)
 const dark=document.createElement("canvas");dark.getContext("2d").fillRect(0,0,300,150);
 black.srcObject=dark.captureStream();
-const src=()=>document.querySelector("input[name=s]:checked").value;
+const picked=n=>document.querySelector(`input[name=${n}]:checked`).value,src=()=>picked("s");
+// The box makes it louder, not the phone: a phone's player only goes down from what it gets.
+const url=()=>`/${src()}.mp3?gain=${picked("g")}`;
 function say(t){$("state").textContent=t}
 // How the player is doing, for the log on the box. Only the phone knows whether it plays.
 function tell(what){const b=a.buffered,t=a.currentTime;
  navigator.sendBeacon("/say",`${way2?`way 2 (${mixer?mixer.state:"none"}, ${mixer?mixer.sampleRate:0} Hz): `:""}${what} at ${t.toFixed(1)} s, ${b.length?(b.end(b.length-1)-t).toFixed(1):0} s ahead, ${a.paused?"paused":"running"}, volume ${a.muted?"muted":a.volume}, page ${document.visibilityState}`)}
 function show(plays){$("play").textContent=plays?"stop":"play";$("play").classList.toggle("on",plays);$("play").setAttribute("aria-pressed",plays);
  if(plays)black.play().catch(()=>{});else black.pause()}
-function start(){clearTimeout(again);on=true;$("bare").href="/"+src()+".mp3";
+function start(){clearTimeout(again);on=true;
  if(way2){if(!mixer){mixer=new AudioContext({latencyHint:"playback"});mixer.createMediaElementSource(a).connect(mixer.destination)}mixer.resume()}
-a.src="/"+src()+".mp3?"+Date.now();say("Connecting…");
+a.src=url()+"&"+Date.now();say("Connecting…");
  a.play().catch(e=>{if(e.name==="NotAllowedError"){stop();say("Tap play once more.")}});
  show(true);
  if("mediaSession" in navigator){navigator.mediaSession.metadata=new MediaMetadata({title:src()==="mix"?"The mix":"Deck "+src().slice(-1),artist:"DJM-T1 radio"});
@@ -63,8 +72,8 @@ function stop(){on=false;clearTimeout(again);a.pause();a.removeAttribute("src");
 function retry(){if(on){say("Lost it, trying again…");clearTimeout(again);again=setTimeout(start,1500)}}
 $("play").onclick=()=>on?stop():start();
 $("live").onclick=start;
-document.querySelectorAll("input[name=s]").forEach(i=>i.onchange=()=>{if(on)start()});
-a.onplaying=()=>{say("Live, a few seconds behind the needle.")};
+document.querySelectorAll("input").forEach(i=>i.onchange=()=>{$("bare").href=url();if(on)start()});
+a.onplaying=()=>{const g=picked("g");say("Live, a few seconds behind the needle"+(g>0?`, ${g} dB louder.`:"."))};
 // Not the button: a call, another app that plays, earphones that were pulled out.
 a.onpause=()=>{if(on&&!a.ended){on=false;clearTimeout(again);show(false);say("Your phone has paused it. Press play if it does not go on.")}};
 // It goes on by itself when they are done, but where it was: from now on, please.

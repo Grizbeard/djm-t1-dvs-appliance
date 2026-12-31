@@ -15,6 +15,11 @@ evened out, by up to 36 dB. The owner chooses records by ear with this.) Other p
 `/mix.mp3`, `/deck1.mp3` and `/deck2.mp3` directly (256 kb/s MP3). It runs two to three seconds
 behind the needle in a browser, so it is for listening, not for mixing.
 
+**Too quiet, and the trim is in another room?** *Boost it* on the page makes everything 6, 12 or
+18 dB louder, for this listener only and by the same amount all the time. It is off when the page
+is opened. In other players: `/mix.mp3?gain=12`. A loud record has no room for that: its peaks
+are held down then, so it is not the record as it is any more.
+
 There is no password: anyone on the network can listen while it is on. Addresses that are
 not private are refused.
 

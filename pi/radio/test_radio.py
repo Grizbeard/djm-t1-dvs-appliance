@@ -72,7 +72,7 @@ class Radio(unittest.TestCase):
 
     def listen(self, name, seconds):
         got, end = b"", time.monotonic() + seconds
-        with urllib.request.urlopen(f"{self.url}/{name}.mp3", timeout=5) as r:
+        with urllib.request.urlopen(f"{self.url}/{name if '.' in name else name + '.mp3'}", timeout=5) as r:
             self.assertEqual(r.headers["Content-Type"], "audio/mpeg")
             while time.monotonic() < end:
                 got += r.read(1024)
@@ -93,6 +93,24 @@ class Radio(unittest.TestCase):
             self.assertAlmostEqual(pitch, hz, delta=3, msg=name)
             self.assertAlmostEqual(level, is_, delta=1, msg=name)
 
+    def test_a_listener_can_have_it_louder_and_nobody_else_does(self):
+        with urllib.request.urlopen(self.url + "/deck1.mp3", timeout=5) as other:
+            for gain, is_ in (("6", -37), ("12", -31), ("18", -25), ("0", -43)):
+                pitch, level = self.heard(self.listen(f"deck1.mp3?gain={gain}&173", 2), 0.5)
+                self.assertAlmostEqual(pitch, 440, delta=3, msg=gain)
+                self.assertAlmostEqual(level, is_, delta=1, msg=gain)
+            self.assertAlmostEqual(self.heard(other.read(100000), 0.5)[1], -43, delta=1)
+        # On top of what the mix gets anyway.
+        self.assertAlmostEqual(self.heard(self.listen("mix.mp3?gain=12", 2), 0.5)[1], -51 + 10 + 12, delta=1)
+
+    def test_louder_comes_in_a_few_steps_only(self):
+        """Each one is encoded by itself: nobody is to start a hundred of them."""
+        for bad in ("7", "24", "-6", "6.0", "x", "", "6&gain=12"):
+            with self.assertRaises(urllib.error.HTTPError, msg=bad) as e:
+                urllib.request.urlopen(f"{self.url}/mix.mp3?gain={bad}", timeout=5)
+            self.assertEqual(e.exception.code, 404, bad)
+            e.exception.close()
+
     def test_it_starts_quickly_and_keeps_to_real_time(self):
         self.listen("deck1", 1)
         t = time.monotonic()
@@ -108,6 +126,9 @@ class Radio(unittest.TestCase):
     def test_page_and_unknown_addresses(self):
         page = urllib.request.urlopen(self.url + "/").read().decode()
         self.assertTrue(set(re.findall(r'value="(\w+)"', page)) >= {"mix", "deck1", "deck2"})
+        for gain in re.findall(r'name="g" value="(\w*)"', page) or self.fail("the page has no boost"):
+            with urllib.request.urlopen(f"{self.url}/mix.mp3?gain={gain}", timeout=5) as r:
+                self.assertEqual(r.status, 200, gain)               # what it offers is there
         for bad in ("/deck3.mp3", "/../djm-radio.py", "/x"):
             with self.assertRaises(urllib.error.HTTPError) as e:
                 urllib.request.urlopen(self.url + bad)

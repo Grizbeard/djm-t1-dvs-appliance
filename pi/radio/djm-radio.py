@@ -4,6 +4,7 @@
     http://djm-t1.local:8000/            a page with a play button
     http://djm-t1.local:8000/mix.mp3     the mixer's master (REC OUT)
     .../deck1.mp3, .../deck2.mp3         a turntable by itself, before the faders
+    .../mix.mp3?gain=6                   louder for this listener: 6, 12 or 18 dB
 
 Any browser, VLC or internet radio app will play the streams. Each one is encoded
 only while somebody listens. The audio is the driver's monitor stream, shared with
@@ -24,6 +25,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 from collections import deque
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -31,8 +33,10 @@ SHARE = os.environ.get("DJM_RADIO_SHARE", HERE)
 PORT = int(os.environ.get("DJM_RADIO_PORT", "8000"))
 KBPS = int(os.environ.get("DJM_RADIO_KBPS", "256"))
 # Its first USB channel, and how many dB louder it is made. A deck comes in with its peaks near
-# full scale; the mixer sends out the mix some 10 dB softer. Nothing else is done to the sound.
-SOURCES = {"mix": ("5", "10"), "deck1": ("1", "0"), "deck2": ("3", "0")}
+# full scale; the mixer sends out the mix some 10 dB softer. Nothing else is done to the sound,
+# unless a listener wants a quiet record louder by one of the steps (dB).
+SOURCES = {"mix": ("5", 10), "deck1": ("1", 0), "deck2": ("3", 0)}
+GAINS = ("0", "6", "12", "18")
 RECORD = os.environ.get("DJM_RADIO_RECORD", "arecord -q -D djm_tap -c 6 -f S24_3LE "
                         "-r 48000 -t raw --period-size=240 --buffer-size=9600").split()
 ENCODE = os.environ.get("DJM_RADIO_ENCODE", os.path.join(HERE, "djm-mp3"))
@@ -53,11 +57,19 @@ def one_line(text, most):
     return " ".join("".join(c if c.isprintable() else " " for c in text).split())[:most]
 
 
-class Station:
-    """One source: recorded and encoded once, however many listen."""
+def gain_in(query):
+    """The step that ?gain= asks for, or None if that is not one."""
+    said = urllib.parse.parse_qs(query, keep_blank_values=True).get("gain", GAINS[:1])
+    return said[0] if len(said) == 1 and said[0] in GAINS else None
 
-    def __init__(self, name):
-        self.name = name
+
+class Station:
+    """One source, as loud as it is or louder: recorded and encoded once, however many listen."""
+
+    def __init__(self, source, gain):
+        self.name = source if gain == "0" else f"{source} +{gain} dB"
+        self.channel, louder = SOURCES[source]
+        self.louder = str(louder + int(gain))
         self.lock = threading.Lock()
         self.listeners = set()
         self.recent = deque()           # the last second, for whoever comes next
@@ -98,8 +110,7 @@ class Station:
         while True:
             env = dict(os.environ, ALSA_CONFIG_PATH=TAP_CONF)
             rec = subprocess.Popen(RECORD, stdout=subprocess.PIPE, env=env)
-            channel, louder = SOURCES[self.name]
-            enc = subprocess.Popen([ENCODE, channel, str(KBPS), louder],
+            enc = subprocess.Popen([ENCODE, self.channel, str(KBPS), self.louder],
                                    stdin=rec.stdout, stdout=subprocess.PIPE)
             rec.stdout.close()
             fd = enc.stdout.fileno()
@@ -129,7 +140,7 @@ class Station:
             time.sleep(1)
 
 
-STATIONS = {name: Station(name) for name in SOURCES}
+STATIONS = {(source, gain): Station(source, gain) for source in SOURCES for gain in GAINS}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -162,15 +173,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.is_near():
             return
-        path = self.path.split("?")[0]
+        path, _, query = self.path.partition("?")
         if path == "/":
             with open(os.path.join(SHARE, "page.html"), "rb") as f:
                 body = f.read()
             self.reply("text/html; charset=utf-8", len(body))
             if self.command == "GET":
                 self.wfile.write(body)
-        elif path.endswith(".mp3") and path[1:-4] in STATIONS:
-            self.stream(STATIONS[path[1:-4]])
+        elif path.endswith(".mp3") and (station := STATIONS.get((path[1:-4], gain_in(query)))):
+            self.stream(station)
         else:
             self.send_error(404)
 
