@@ -12,6 +12,8 @@ has tried on the box yet is [below](#not-known-yet). How it is made: [live-loop-
 
 ![A record on thru above a track: filling, looping twice, leaving, and back](live-loop/states.png)
 
+(The pictures on this page are from before the bottom row had buttons of its own on thru.)
+
 ## Playing it
 
 With thru on and a record playing:
