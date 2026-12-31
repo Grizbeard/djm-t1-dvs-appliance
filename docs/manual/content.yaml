@@ -63,6 +63,7 @@ pages:
         name: CUE (ABS.) button
         entries:
           - [Press, "Cue, as set in Mixxx's preferences."]
+          - ["On thru: press", "This beat is the 1 of the bar. The light is on at every 1."]
           - ["[SHIFT] + press", "Vinyl control: absolute mode. The needle's place on the record is the place in the track."]
       - n: 5
         name: FX UNIT buttons — UNIT 1 / UNIT 2 (BEND)

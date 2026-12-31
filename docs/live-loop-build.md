@@ -10,7 +10,7 @@ sampler; from then on it is a track like any other to Mixxx, and a `WaxSampler` 
 
 ## Where it is
 
-Three repositories, a branch `live-loop` in each. Mixxx's is on the owner's Mac only, and all of it is in patch 0024 (below).
+Three repositories, a branch `live-loop` in each. Mixxx's is on the owner's Mac only, and all of it is in the patches 0024 to 0027 (below).
 
 | | |
 |---|---|
@@ -19,14 +19,14 @@ Three repositories, a branch `live-loop` in each. Mixxx's is on the owner's Mac 
 | djm-t1-linux | `bpm/`: the detector, also as a library (`djmt1_bpm.h`). Mixxx has a copy in `lib/djmt1-bpm`; **change it here and copy it over**. The mapping: `tools/mapping-studio/mapping_studio/banks.py`, `profiles/djm-t1-custom.json` |
 | this one | the skin (`deck.xml`, `options.xml`, `waveform.xml`), `pi/panel-link` (SYNC), `pi/kiosk` (which Mixxx), `pc/build/mac-mixxx.sh`, `pc/deploy-extras.sh` |
 
-Mixxx's branch, from the appliance's own and [the patch](../skin/patches/README.md):
+Mixxx's branch, from the appliance's own and [the patches](../skin/patches/README.md):
 
 ```sh
 git -C ../mixxx switch -c live-loop origin/appliance/integration-skin
-git -C ../mixxx am "$PWD"/skin/patches/0024-*.patch
+git -C ../mixxx am "$PWD"/skin/patches/002[4-7]-*.patch
 ```
 
-After a change there, the patch has to be made again: one commit from `appliance/integration-skin` to the end of `live-loop`.
+0024 is the whole branch in one commit as it was on 31 December 2026. A change after that is a patch of its own.
 
 ## Rules
 
@@ -132,7 +132,7 @@ of the detector's own):
   that a hand has moved the record, and is taken. Another tempo is not believed for 20 s.
 - **Open:** for the first 20 s of a beat it is believed as if nobody had said anything, also under a loop. Whatever the DJ says
   ends that.
-- **The needle is up** after a quarter of a second below −60 dBFS. Then everything is forgotten, tempo, place and count, and the
+- **The needle is up** ([how it knows](#when-the-needle-is-up)). Then everything is forgotten, tempo, place and count, and the
   detector rests; from the frame where the needle is down again a new one listens. What was before that is not looped any more.
   To let the old detector find out by itself was tried first, and is why it is like this: it stands by a tempo through 3 s of
   silence and up to 30 s of music that does not fit it. (`djmt1_beats_hint` with the old tempo would save 2 s of the 7 when the
@@ -188,6 +188,31 @@ The two that one press does not move are "Dark Lady", where the detector wanders
 
 `pi/panel-link` keeps a synced track's place through all of these: it goes by how far the track was from the beat before,
 not by the beat numbers.
+
+## When the needle is up
+
+At first that was a quarter of a second below −60 dBFS. It was wrong both ways (31 December 2026, on the box): the owner had the
+needle in the hand for six seconds, and that rumbled and clicked as loud as quiet music; and a stop in the music can be quieter.
+
+**A groove hisses, all the time.** Also in a stop, between two tracks and in the run-out. A needle in the air does not, whatever
+the hand does. So Mixxx and the detector listen above 4 kHz, 10 ms at a time (`djmt1_needle.h`, one file for both): no hiss, less
+than −95 dBFS, in 24 of the last 34 blocks, and the needle is up.
+
+| | |
+|---|---|
+| the owner lifts the needle or holds the record, 11 times | noticed every time, after 0.22 to 0.36 s |
+| 537 tracks of 93 genres with the hiss of a groove under them, 40 hours, each with a stop of 6 s in it | never up by mistake |
+| the needle up at the end of each | noticed every time, after 0.27 s in the median, 0.32 s at the most |
+
+**A stop in the music is something else.** The same track may go on, or the next one on that side. A second is a stop when there
+is nothing but the groove in it: 33 dB below the music's peaks, above 300 Hz. On the owner's records the music is at −28 to −37 dBFS
+there, and the groove between two tracks at −72 to −81. The detector then holds the tempo and the count goes on. When music comes,
+the old tempo is tried first, but on the new music alone; if it does not fit, or another fits a third better, the other is taken as
+soon as on a new record.
+
+Before that it stood by the old tempo, and took what fitted within 8 % of it. The next track's tempo is often near a part of the
+old one: a drum and bass track at 87.4 after a house track at 122.7 was read as 116.5, which is four thirds of 87.4, for as long
+as it was watched, and the loops were a third too short. The figures for all of this are in djm-t1-linux, `bpm/README.md`.
 
 ## How the loop stays with the record
 

@@ -98,18 +98,15 @@ the list from the handover.
 - **Deck 2's timecode ring is a teardrop, not a circle** (2026-12-21): second
   harmonic -16 to -18 dB in the raw capture, so it is the needle, cartridge,
   tracking force or record, not software. Swap needles and records to find
-  which.
+  which. Since 2026-12-31 the deck has another headshell with another cartridge:
+  measure again before looking further.
 - **Vinyl BPM: on the panel since 2026-12-21** (`bpm/` in djm-t1-linux,
   `pi/panel-link`; the driver's `monitor=1`). First real record: 119.0, then
   120.0, steady, beats 0.50 s apart. The deck's box says wax on thru or with
   no track; the lamp blinks on the beat; a tap or SHIFT + CH CUE starts again.
-  Still open: broken beats (2/3 and 4/5 readings), 174 reading 87, and a
-  noisy gap holding the old number for up to 30 s. **Run-out grooves:** the
-  panel read 133.2 at 21:46 on 2026-12-21, within 0.1 % of 4 x 33 1/3, and the
-  needle was in a run-out groove by 22:20, so that was probably not music. Two
-  minutes of the same groove (raw, -44 dBFS, music is -21 to -31) gave no
-  tempo, so it is rare. A fix to try: let go when the level stays well under the
-  record's own.
+  Broken beats, gaps between tracks and run-out grooves have been looked at
+  since (djm-t1-linux `bpm/README.md`). Still open: 174 reading 87, by design
+  (SHIFT + hot cue 3 doubles it).
 - **On the Pi since 2026-12-21, never yet used with a real record:** SYNC to a
   record (options > records > vinyl sync, off by default; the timing is
   to be set by ear with "track later") and the key hint (~8A). The buttons were
@@ -121,10 +118,11 @@ the list from the handover.
   the pitch bends still act; a keyboard or a second controller is not covered. A
   Mixxx patch would cover everything.
 - **Looping a live record** (the owner's idea, 2026-12-23): built on the branch
-  `live-loop` ([live-loop.md](live-loop.md)), tested on a Mac. Still to do: put it
-  on the box, listen to it, and see whether the Pi draws the extra lane smoothly.
+  `live-loop` ([live-loop.md](live-loop.md)), on the box since 2026-12-31 and
+  used by the owner. Still to do: slices and the throw to a sampler on the mixer,
+  and whether the Pi draws the extra lane smoothly.
 - **Loops of the record waiting in the sampler pads** (the owner's idea,
-  2026-12-31; a proposal, not agreed yet). An empty pad takes the next 4, 8 or
+  2026-12-31; agreed to in outline). An empty pad takes the next 4, 8 or
   16 beats (the loop knob's size) from the nearest 1, silently, for later. A
   loaded pad starts on the next 1 and stops at the end of a bar; SHIFT + pad
   empties it. CUE, which does nothing on thru, says "this is the 1" for the
@@ -150,9 +148,6 @@ the list from the handover.
 - **Where every knob stands at start:** the mixer sends a knob's position only
   when it moves. Its HID reports may carry them all (djm-t1-linux
   `docs/hid-analysis.md`); `djm_midi` would have to ask and pass them on.
-- **Deck 2's right channel is louder** with an ordinary record (2026-12-31): 2 dB
-  on one side, 3 to 4.5 dB on the other. The stylus may be damaged, says the
-  owner; look again with a new one.
 - **Thru off glitch:** switching thru off replays a short slice of the last
   audio (a stale buffer). Seen 2026-12-21 on deck 2.
 - **Kiosk start can race the PHONO register write;** the bridge ignores the

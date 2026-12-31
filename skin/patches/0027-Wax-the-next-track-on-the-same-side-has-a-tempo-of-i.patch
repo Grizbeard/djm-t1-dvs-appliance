@@ -1,0 +1,325 @@
+From df816b13c89039e59fa39150d9c175f760a0f54c Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Thu, 31 Dec 2026 10:48:18 -0600
+Subject: [PATCH 27/27] Wax: the next track on the same side has a tempo of its
+ own
+
+A newer copy of the tempo detector (djm-t1-linux, bpm/). It stood by the last
+track's tempo when the needle stayed down, and took what fitted near it. The
+next track's tempo is often four thirds or three quarters of something near
+the old one: a drum and bass track at 87.4 after a house track at 122.7 was
+read as 116.5 for as long as anybody watched, and its loops were too short.
+
+Now a second with nothing in it but the groove is a stop. The tempo is held
+through it, and is tried first when there is music again, but on the new music
+alone; if another one fits better, that one is taken as on a new record.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ lib/djmt1-bpm/djmt1_bpm.c | 131 ++++++++++++++++++++++++++++++++++----
+ 1 file changed, 120 insertions(+), 11 deletions(-)
+
+diff --git a/lib/djmt1-bpm/djmt1_bpm.c b/lib/djmt1-bpm/djmt1_bpm.c
+index 1bf24ef..3a478b8 100644
+--- a/lib/djmt1-bpm/djmt1_bpm.c
++++ b/lib/djmt1-bpm/djmt1_bpm.c
+@@ -82,6 +82,7 @@
+ #define ALT_SLOW 10             /* s another tempo fits best before it takes over */
+ #define RIVALS 6                /* the parts of a tempo it gets taken for */
+ #define LEDGER 40.0             /* s for which it counts that it fitted better than they did */
++#define LEDGER_LEFT 1.0         /* so much of that is left after a stop */
+ #define PROVEN 30               /* s a tempo has to have been heard to be this music's own */
+ #define AWAY 0.5                /* its beat is away when it fits this little of what is usual, */
+ #define BACK 0.8                /* and back at this much of it */
+@@ -90,6 +91,11 @@
+ #define HINT_SPAN 0.06          /* a hint: look within this fraction of it */
+ #define HINT_MIN (3 * FPS)      /* and lock on a stretch this short */
+ #define TRACK_SPAN 0.08         /* locked: follow within this fraction */
++#define GAP 5                   /* s without its beat, and it may be other music that comes: */
++#define SAME 0.02               /* then a tempo further away than this is another one */
++#define MID_BIN 13              /* 300 Hz: the rumble of a groove is below that */
++#define STOP_DB 33              /* a stop: this far below the music's peaks there is the groove alone */
++#define STOP_FLOOR 0.0002f      /* -74 dB: nothing that quiet was music */
+ #define TONE_BIN_LO 11          /* a control record's carrier: 250 Hz... */
+ #define TONE_BIN_HI 128         /* ...to 3 kHz (1 kHz at 33 rpm, 0% pitch) */
+ #define ODF_FLOOR 0.02          /* least onset-curve variance worth analysing */
+@@ -136,6 +142,7 @@ struct deck {
+ 	float feat[FLUX_LAG + 1][NBANDS];
+ 	int feat_pos;
+ 	float ref;              /* slow peak of the frame RMS: the level 0 dB means */
++	float mid;              /* the same of what is above the rumble */
+ 	/* the onset curve */
+ 	float odf[ODF_N];
+ 	float low[ODF_N];       /* the same from the lowest bands only */
+@@ -144,6 +151,7 @@ struct deck {
+ 	/* this second */
+ 	double sum_l2, sum_r2, sum_lr;
+ 	int frames, tonal;
++	int empty;              /* frames with nothing in them but the groove */
+ 	/* decisions */
+ 	struct djmt1_needle needle;
+ 	int up;                 /* frames of this second for which it was up */
+@@ -151,6 +159,7 @@ struct deck {
+ 	int locked;
+ 	double bpm, conf;
+ 	int hold;               /* seconds the lock has gone without support */
++	int stopped;            /* locked, but the music has stopped since, and may be other music now */
+ 	long anchor;            /* locked: analyse from this frame on */
+ 	double cand[3];         /* the last free estimates, newest first */
+ 	double cand_score[3];
+@@ -174,6 +183,7 @@ struct deck {
+ 	long last_hit;
+ };
+ 
++static double stop_share;       /* STOP_DB */
+ static float fir[FIR_TAPS];
+ static float hann[FFT_N];
+ static float tw_re[FFT_N / 2], tw_im[FFT_N / 2];
+@@ -189,6 +199,7 @@ static void tables_init(void)
+ 	double sum = 0;
+ 	int i, j, bits = 0;
+ 
++	stop_share = pow(10, -STOP_DB / 20.0);
+ 	for (i = 0; i < FIR_TAPS; i++) {
+ 		double t = i - (FIR_TAPS - 1) / 2.0;
+ 		double s = t == 0 ? 2 * fc : sin(2 * pi * fc * t) / (pi * t);
+@@ -279,7 +290,7 @@ static void deck_frame(struct deck *d, int number, const struct config *cfg)
+ 	SCRATCH float re[FFT_N], im[FFT_N];
+ 	float power[FFT_N / 2];
+ 	float *now, *then;
+-	double total = 0, peak = 0, near = 0, flux = 0, low = 0, rms;
++	double total = 0, peak = 0, near = 0, flux = 0, low = 0, rms, mid = 0;
+ 	int i, b, k, kpeak = 0;
+ 
+ 	for (i = 0; i < FFT_N; i++) {
+@@ -290,6 +301,8 @@ static void deck_frame(struct deck *d, int number, const struct config *cfg)
+ 	for (k = 1; k < FFT_N / 2; k++) {
+ 		power[k] = re[k] * re[k] + im[k] * im[k];
+ 		total += power[k];
++		if (k >= MID_BIN)
++			mid += power[k];
+ 		if (power[k] > peak) {
+ 			peak = power[k];
+ 			kpeak = k;
+@@ -298,6 +311,17 @@ static void deck_frame(struct deck *d, int number, const struct config *cfg)
+ 	/* Mean square of the frame, by Parseval (0.375 is the Hann window's). */
+ 	rms = sqrt(2 * total / ((double)FFT_N * FFT_N * 0.375));
+ 
++	/* Is there anything but the groove? What the music was like is remembered for longer then. */
++	mid = sqrt(2 * mid / ((double)FFT_N * FFT_N * 0.375));
++	if (d->mid > STOP_FLOOR && mid < d->mid * stop_share) {
++		d->empty++;
++		d->mid *= 0.999988f;    /* by half in 5 minutes; the run-out groove is not music */
++	} else {
++		d->mid *= 0.9995f;
++		if (mid > d->mid)
++			d->mid = (float)mid;
++	}
++
+ 	/* A lone tone has all its power in the window's main lobe. */
+ 	for (k = kpeak - 2; k <= kpeak + 2; k++)
+ 		if (k >= 1 && k < FFT_N / 2)
+@@ -490,7 +514,7 @@ static double comb(const float *r, int lmax, double bpm)
+ static struct estimate comb_search(const float *r, int lmax, double lo, double hi)
+ {
+ 	struct estimate e = { 0, -1 };
+-	double bpm, s, from, to, first;
++	double bpm, s, from, to, first, half, twice;
+ 
+ 	for (bpm = lo; bpm < hi; bpm += 0.2) {
+ 		s = comb(r, lmax, bpm);
+@@ -508,7 +532,16 @@ static struct estimate comb_search(const float *r, int lmax, double lo, double h
+ 			e.bpm = bpm;
+ 		}
+ 	}
+-	first = FIRST_GAIN * lag_value(r, lmax, 60.0 * FPS / e.bpm);
++	/*
++	 * In drum and bass next to nothing repeats after one beat, but then it does after a
++	 * half and after two. In a run-out groove nothing does but the turn, four or three beats.
++	 */
++	first = lag_value(r, lmax, 60.0 * FPS / e.bpm);
++	half = lag_value(r, lmax, 30.0 * FPS / e.bpm);
++	twice = lag_value(r, lmax, 120.0 * FPS / e.bpm);
++	if (half > twice)
++		half = twice;
++	first = FIRST_GAIN * (half > first ? half : first);
+ 	if (first < e.score)
+ 		e.score = first > 0 ? first : 0;
+ 	return e;
+@@ -584,6 +617,7 @@ static void deck_lose(struct deck *d)
+ 	d->odf_from = d->odf_count;
+ 	d->phased = 0;
+ 	d->jump_run = 0;
++	d->stopped = 0;
+ }
+ 
+ /* What comes next has nothing to do with what was. */
+@@ -593,6 +627,29 @@ static void deck_forget(struct deck *d)
+ 	d->home = 0;
+ }
+ 
++/*
++ * There is nothing but the groove, or the needle is up for a moment. It can be a stop in the
++ * music, a hand on the record, the gap before the next track or the needle's way to it. The
++ * tempo is held, and is the first to be tried when there is music again. But what it has proven
++ * it has proven for this track, and against another tempo that counts no more.
++ */
++static void deck_stop(struct deck *d)
++{
++	int i;
++
++	d->home = 0;
++	d->heard = d->away = 0;
++	if (!d->locked)
++		return;
++	d->stopped = 1;
++	d->odf_from = d->anchor = d->odf_count;
++	d->shift_run = d->alt_run = d->alt_clear = 0;
++	d->cand_score[0] = d->cand_score[1] = d->cand_score[2] = 0;
++	for (i = 0; i < RIVALS; i++)
++		if (d->ledger[i] > LEDGER_LEFT)
++			d->ledger[i] = LEDGER_LEFT;
++}
++
+ /*
+  * Where in the beat the hits fall: lay the last seconds over themselves one beat
+  * at a time, recent beats counting most, and take the place where the most lands.
+@@ -702,6 +759,16 @@ static int close_to(double a, double b, double tol)
+ }
+ 
+ /* A second of music has arrived: lock, follow, hold or give up. */
++/* Whether the tempo found over everything has been the same for long enough to be believed. */
++static int settled(const struct deck *d, int n)
++{
++	/* With a hint there is little left to get wrong: twice running will do. */
++	return d->cand_score[0] >= SCORE_LOCK && d->cand_score[1] >= SCORE_LOCK &&
++		close_to(d->cand[1], d->cand[0], 0.01) &&
++		(d->hint > 0 || (n >= WIN_MIN && d->cand_score[2] >= SCORE_LOCK &&
++				 close_to(d->cand[2], d->cand[0], 0.01)));
++}
++
+ static void deck_track(struct deck *d, const struct config *cfg)
+ {
+ 	SCRATCH float r[LAG_MAX + 1], rs[LAG_MAX + 1];
+@@ -712,9 +779,18 @@ static void deck_track(struct deck *d, const struct config *cfg)
+ 	long have = d->odf_count - d->odf_from;
+ 	int n, lmax;
+ 
++	if (d->stopped) {
++		d->conf *= 0.9;
++		if (++d->hold > cfg->hold_s) {
++			deck_forget(d);
++			d->conf = 0;
++			return;
++		}
++	}
+ 	n = have > WIN_LONG ? WIN_LONG : (int)have;
+ 	if (n < (d->hint > 0 ? HINT_MIN : WIN_SHORT)) {
+-		d->conf = 0;
++		if (!d->locked)
++			d->conf = 0;
+ 		return;
+ 	}
+ 	lmax = n / 2 > LAG_MAX ? LAG_MAX : n / 2;
+@@ -728,6 +804,26 @@ static void deck_track(struct deck *d, const struct config *cfg)
+ 	d->cand[1] = d->cand[0]; d->cand_score[1] = d->cand_score[0];
+ 	d->cand[0] = free_e.bpm; d->cand_score[0] = free_e.score;
+ 
++	/* After a stop. The same track goes on, or else this is as good as a new record. */
++	if (d->stopped) {
++		struct estimate own = { 0, 0 };
++
++		if (free_e.bpm > 0)
++			own = comb_search(r, lmax, d->bpm * (1 - SAME), d->bpm * (1 + SAME));
++		if (own.score < SCORE_LOCK || own.score < HOME_SHARE * free_e.score) {
++			if (!settled(d, n))
++				return;
++			own = free_e;
++			memset(d->ledger, 0, sizeof(d->ledger));
++			d->phased = 0;          /* its beats are somewhere else, too */
++		}
++		d->stopped = 0;
++		d->bpm = own.bpm;
++		d->conf = score_conf(own.score);
++		d->hold = 0;
++		return;
++	}
++
+ 	if (!d->locked) {
+ 		/* After a long breakdown: the music's own tempo again, not a part of it. */
+ 		d->away++;
+@@ -743,11 +839,7 @@ static void deck_track(struct deck *d, const struct config *cfg)
+ 			d->cand_score[0] = own.score;
+ 		}
+ 		d->conf = score_conf(free_e.score);
+-		/* With a hint there is little left to get wrong: twice running will do. */
+-		if (free_e.score >= SCORE_LOCK && d->cand_score[1] >= SCORE_LOCK &&
+-		    close_to(d->cand[1], free_e.bpm, 0.01) &&
+-		    (d->hint > 0 || (n >= WIN_MIN && d->cand_score[2] >= SCORE_LOCK &&
+-				     close_to(d->cand[2], free_e.bpm, 0.01)))) {
++		if (settled(d, n)) {
+ 			d->locked = 1;
+ 			d->bpm = free_e.bpm;
+ 			d->hold = 0;
+@@ -778,6 +870,15 @@ static void deck_track(struct deck *d, const struct config *cfg)
+ 			trk = comb_search(r, lmax, lo, hi);
+ 		else if (nt >= WIN_SHORT && odf_autocorr(d, nt, lt, rs))
+ 			trk = comb_search(rs, lt, lo, hi);
++		/*
++		 * One track can run into the next, whose tempo is its own, and a part of that
++		 * can be near this one. So far away only the best fit of all will do.
++		 */
++		if (d->hold >= GAP && !close_to(trk.bpm, d->bpm, SAME) &&
++		    !close_to(trk.bpm, free_e.bpm, 0.01)) {
++			trk.bpm = d->bpm;
++			trk.score = 0;
++		}
+ 
+ 		/* ...and over the last five seconds alone, to catch the pitch fader. */
+ 		sh.bpm = 0;
+@@ -870,6 +971,7 @@ static void deck_track(struct deck *d, const struct config *cfg)
+ 		    (d->alt_run >= ALT_SLOW && !close_to(2 * free_e.bpm, d->bpm, 0.04) &&
+ 		     !close_to(free_e.bpm, 2 * d->bpm, 0.04) && !ledger_holds(d, free_e.bpm))) {
+ 			d->bpm = free_e.bpm;
++			d->phased = 0;
+ 			d->heard = 0;
+ 			d->home = 0;
+ 			d->conf = score_conf(free_e.score);
+@@ -894,15 +996,19 @@ static void deck_second(struct deck *d, int number, const struct config *cfg)
+ 		fabs(10 * log10(d->sum_l2 / d->sum_r2)) : 99;
+ 	int quadrature = fabs(corr) < 0.3 && balance < 6;
+ 	int silent = d->up > RATE / 2;
++	int stop = d->up > 0 || (d->frames && d->empty > 0.9 * d->frames);
+ 	const char *state;
+ 
+ 	d->sum_l2 = d->sum_r2 = d->sum_lr = 0;
+-	d->frames = d->tonal = d->up = 0;
++	d->frames = d->tonal = d->empty = d->up = 0;
++	if (stop)
++		deck_stop(d);
+ 
+ 	if (silent) {
+ 		/* A record that is held for a second or two is the same one afterwards. */
+ 		if (++d->silent_run >= 3) {
+ 			deck_forget(d);
++			d->mid = 0;
+ 			d->tc_run = 0;
+ 			d->conf = 0;
+ 		}
+@@ -926,7 +1032,10 @@ static void deck_second(struct deck *d, int number, const struct config *cfg)
+ 			d->conf = 0;
+ 			state = "timecode";
+ 		} else {
+-			deck_track(d, cfg);
++			if (stop && !d->locked)
++				d->conf = 0;
++			else
++				deck_track(d, cfg);
+ 			state = d->locked ? "locked" : "listening";
+ 			/* In a breakdown the count goes on by itself. */
+ 			if (cfg->beats && d->locked && d->hold == 0)
+-- 
+2.50.0
+

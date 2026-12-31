@@ -6,9 +6,9 @@ record, also to one with a human drummer, and a lamp says when it can be let go.
 Other tracks SYNC to the loop. Let go of it and it blends back into the record. Or a sampler goes on with it, the deck is
 free for the next record, and an hour later one press brings the loop back in time.
 
-The owner's idea of 23 December 2026, built from the 24th to the 26th. **Tested on a Mac only**, with recordings and
-with the whole Mixxx on a virtual screen. It has not been on the box yet:
-see [Not known yet](#not-known-yet). How it is made: [live-loop-build.md](live-loop-build.md).
+The owner's idea of 23 December 2026, built from the 24th to the 26th, and on the box since the 31st. The owner has looped
+house and drum and bass with it since; each round was the same piece of the record, to within a few milliseconds. What nobody
+has tried on the box yet is [below](#not-known-yet). How it is made: [live-loop-build.md](live-loop-build.md).
 
 ![A record on thru above a track: filling, looping twice, leaving, and back](live-loop/states.png)
 
@@ -21,14 +21,16 @@ With thru on and a record playing:
 | AUTO LOOP, turn | how many beats: 1, 2, 4, 8 or 16. A running loop changes with it |
 | AUTO LOOP, push | loop from here: starts at the nearest beat, is heard while it fills, then repeats. **Push again: back to the record** at the end of the bar |
 | SHIFT + push | loop the beats that just played, at once. While it loops: back on the next beat |
-| hot cue 1 to 4 | "this beat is the 1" (or 2, 3, 4). Their lights count along |
+| **CUE** (next to PLAY) | "this beat is the 1". Its light is on at every 1, so you see where the box has it |
+| hot cue 1 to 4 | the same for any of the four beats. Their lights count along |
 | hot cue 1 to 4 while a loop plays | hold one: that beat of the bar plays again and again, in time. Let go, and the loop is where it would have been. [Two other ways](#slicing-it) can be chosen |
 | SHIFT + hot cue 1, 2, 3 | puts the beat *detector* right: it is half a beat over (once more: back again); it counts twice as fast as the record is; half as fast |
 | SHIFT + AUTO LOOP, turn | the beat 2 ms earlier or later a step (while the pads are sampler pads: [how loud those are](#throwing-it-to-a-sampler)) |
 | SHIFT + CH CUE (TAP) | listen for the tempo again |
 
 The panel has the same on the deck: the count where the hot cues are, then **loop**, **last**, and
-**− 4 +**. The loop button says what is going on: *filling*, *looping*, *leaving*, or *no beat* if it was
+**− 4 +**. At the bottom, where the buttons for a track are asleep on thru, it has **½ beat**, **bpm ÷2** and **bpm ×2** instead,
+the same as SHIFT + hot cue 1, 2 and 3. A tap on the bpm itself listens for the tempo again. The loop button says what is going on: *filling*, *looping*, *leaving*, or *no beat* if it was
 pressed before there was a sure tempo. Then nothing happens to the sound; wait until the count runs.
 
 While a loop plays there is a **lamp** between **last** and **−**. The record goes on turning under the loop, where you
@@ -44,15 +46,15 @@ cannot hear it, and the lamp says how it would come back if you let go now:
 In the colour schemes of one hue both rings look alike. A dot is a dot in all of them.
 
 - **The count starts on the wrong beat** three times out of four, because the detector hears beats, not bars. Press
-  hot cue 1 on the one, or tap 1, 2, 3, 4 along with it. It stays right from then on, also through a loop, until the needle is
-  lifted. Pressed before the count runs, it is remembered, and the count starts from it. If nothing was pressed, a loop's first
+  CUE on the one (or hot cue 1, or tap 1, 2, 3, 4 along with it). It stays right from then on, also through a loop, until the needle is
+  lifted. The CUE of the headphones, at the fader, has nothing to do with it. Pressed before the count runs, it is remembered, and the count starts from it. If nothing was pressed, a loop's first
   beat counts as the one.
 - **If the lights run at half or twice the speed,** the detector has mistaken the tempo. It hears 75 to 150 bpm and no other: drum and bass at
   174 comes out as 87, a slow record at 70 as 140. Put it right with SHIFT + hot cue 3 or 2, before or after counting: the beat you
   tapped last keeps its number. That changes how the beats are counted, and so how long the *next* loop of 4 is, but nothing that you
   hear. To make a loop longer or shorter, turn the knob.
 - **If the lights change between the beats,** the detector is half a beat over. In 2 or 3 of 81 songs it was, from start to finish.
-  Press hot cue 1 on the one all the same: pressed between two of its beats, it takes yours at once. About a quarter of a beat over
+  Press CUE on the one all the same: pressed between two of its beats, it takes yours at once. About a quarter of a beat over
   it has to be told twice, because one press could be a slip.
 - **The loop takes the record's place in the channel.** Trim, EQ, fader and crossfader work on it as they do on the record, and so
   do the effects. Nothing is added to the delay, with a loop or without.
@@ -66,6 +68,8 @@ In the colour schemes of one hue both rings look alike. A dot is a dot in all of
   for the record too if the two are in time. If they are not, because you have changed the record, say its one once it is back. Half and
   double tempo change the record's beats; the loop keeps its own length and lights until it is over. The four hot cue pads
   themselves have something else to do then: see below.
+- **The next track on the same side** has its own tempo: half of the songs take 6 s of it to be found, four out of five 16 s. Until
+  then the count goes on with the old one, because after a stop *in* a track that is right. The one has to be said again.
 - **After the needle was up it is another record,** wherever it comes down: the count goes dark and starts anew once the tempo is
   known. Half of the songs take 7 s for that, nine out of ten at most 18 s. Until then the loop button says *no beat*. A record
   that a hand has held still for a quarter of a second or more is the same to it: all it hears is that nothing comes.
@@ -152,7 +156,7 @@ four pads sampler pads, and hot cues again. The lamps HOT CUE and SAMPLER say wh
   whose count runs, at that tempo, or at half or twice of it if that is nearer. It stays with it. A hand on that platter does not
   drag the loop along: then it goes on by itself. If the pitch would be heard to change, key lock is on. With nothing else
   playing the loop starts on its one, at its own tempo, and a track can SYNC to it.
-- **Say where the one is before you throw it** (hot cue 1 before you loop, or the panel's 1): the slot keeps that.
+- **Say where the one is before you throw it** (CUE, or the panel's 1): the slot keeps that.
 - <a id="if-it-comes-back-between-the-beats"></a>**If it comes back between the beats of the other,** press **SHIFT + its pad**: it
   jumps over by half a beat, and stays there, also when you stop it and play it again. One of the two has its beats in the wrong place.
   Mostly that is the track: Mixxx looks for a track's beats by itself, and in 5 of 81 songs it had put its lines half way between the
@@ -208,7 +212,7 @@ pc/deploy-extras.sh live-loop           # Mixxx, kiosk, skin, mapping, detector,
 ```
 
 The first two are needed only after a change to Mixxx: the package that goes with this branch is
-`mixxx-appliance-live_2.7.0~live202612311432+g9be286d9_arm64.deb`.
+`mixxx-appliance-live_2.7.0~live202612311648+gdf816b13_arm64.deb`.
 
 The box needs internet for that, once. Then restart the Pi, because the kiosk itself has changed. After that `mixxx-kiosk use live` and `use stock`
 on the Pi switch between the two in about 15 seconds ([pi/kiosk](../pi/kiosk/README.md)).
@@ -273,13 +277,18 @@ begin as loud as it was with the crossfader half way over.
 - **Another record.** The needle was moved 217 times between 24 of the owner's tracks, and a loop of 4 pushed 1 to 25 s after each.
   Not one had the wrong length: in the first 6 s all were refused, after 8 s 4 in 10, after 15 s 2 in 10, after 25 s none. Hot
   cue 1 pressed on a beat within about 4 s of the needle coming down counted from that beat in 204 of 204.
+- **Other people's music.** 537 tracks of 93 genres, with the hiss of a groove under them, 40 hours, played through Mixxx's engine. Of the
+  139 with a steady beat a loop of 4 was whole beats in 365 of 371, 20 to 80 s into the track, and 10 s after a change of record in 243
+  of 243 (218 more were refused, because the tempo was not sure yet). Where a band speeds up and slows down for long stretches, nine
+  out of ten, and where it hardly ever keeps a tempo two out of three. The needle was never taken to be up when it was not.
 - **What it costs:** about 0.01 ms of every 5.3 ms audio buffer for two decks (timed on the Mac and scaled to
   the Pi), 1.1 % of a core for finding the beat, 0.2 % for comparing a loop with its record, and 17 MB a deck. A loop that is
   brought back at another tempo needs Mixxx's key lock, which costs as much for a sampler as it does for a deck.
 
 ## Not known yet
 
-- **How it sounds** on the box. The numbers above are not ears, and all that the owner has heard are clips made on the Mac.
+- **The pads, the throw and the filter on the box.** The owner has looped, made loops longer and shorter, and let them go. Slices and
+  loops in a sampler have only been heard from a Mac.
 - **How loud a thrown loop begins.** The mixer says where its trim and faders are, not what they do there: in between their ends
   it is a guess. The crossfader is left out, because nobody has measured yet which way it counts. Nor is it known how loud USB 5/6 is
   beside the channels, or whether the faders go on mixing as ever with CH 1 and CH 2 lit. So the first time with the volume low, and
@@ -287,13 +296,13 @@ begin as loud as it was with the crossfader half way over.
 - **Whether the Pi keeps up with key lock.** Every loop that comes back at another tempo needs one of its own. On the Mac that takes 0.4 ms
   of a 5.3 ms buffer, one time in a thousand 1.3 ms. The Pi is about half as fast, so four of them at once would take more than half of
   its time, and eight more than it has. If it crackles: live loop, *free*. Then a loop comes back at its own tempo and needs no key lock.
-- Whether the Pi's graphics keep up with the extra lane. If the panel stutters: record waveform > waveform, off.
+- How smoothly the panel draws the extra lane has not been measured. If it stutters: record waveform > waveform, off.
 - A whole evening of it, with scratching, needle drops and mixing in between.
 - A record changed by hand while a loop plays. In the tests it works: the loop goes on, and letting go leads into the new
   record, on its beat if the tempos are near, else with an echo. But there the needle is a file that stops and starts.
-- Whether the box notices that the needle is up: that is less than −60 dB for a quarter of a second. Its inputs measured
-  −83 dB with nothing playing. And whether it thinks so when it is not: a full stop in the music as quiet as that would start the
-  count anew. In the one recording there is of a real record, the quietest quarter of a second was −34 dB.
+- How quiet a very clean pressing is. The box takes the needle to be up when the groove's hiss is gone
+  ([how](live-loop-build.md#when-the-needle-is-up)): below −95 dB above 4 kHz. On the owner's records it is −80 to −92 in the quietest places, and with the needle in the air −95 to
+  −105. A record 5 dB cleaner would come too near.
 
 ## Why it is the way it is
 
