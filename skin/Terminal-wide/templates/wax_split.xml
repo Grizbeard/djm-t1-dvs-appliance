@@ -1,0 +1,67 @@
+<!DOCTYPE template>
+<!--
+  Description:
+    Split cue (docs/live-loop.md, only in a Mixxx with the record tools). While the mixer's fader of
+    this deck is all the way down, the deck's output carries the deck on the left and what the
+    room hears on the right. This is lit for as long as that is so. A tap gives the deck both
+    ears, another one brings the split back.
+
+    With the switch on (options > controller) and a mixer that has not said where its fader is,
+    it says "fader?": the channel's MIDI button is not lit, or the fader has not been moved
+    since the start.
+
+    It is a light first, and the only thing to tap in the header. That is why it may be lower
+    than the 38 px that everything else has for a finger.
+
+  Variables:
+    ChanNum: deck number, 1 or 2
+-->
+<Template>
+  <WidgetGroup>
+    <ObjectName>WaxSplitBox</ObjectName>
+    <Layout>horizontal</Layout>
+    <Connection>
+      <ConfigKey>[Channel<Variable name="ChanNum"/>],wax_can_split</ConfigKey>
+      <BindProperty>visible</BindProperty>
+    </Connection>
+    <Children>
+
+      <PushButton>
+        <ObjectName>WaxSplit</ObjectName>
+        <Tooltip>split: in the headphones this deck is on the left, and what the room hears on the right. stereo: this deck alone, in both ears. It ends by itself when the fader goes up.</Tooltip>
+        <Size>116f,34f</Size>
+        <NumberStates>2</NumberStates>
+        <State><Number>0</Number><Text>stereo</Text></State>
+        <State><Number>1</Number><Text>split</Text></State>
+        <Connection>
+          <ConfigKey>[Channel<Variable name="ChanNum"/>],wax_split</ConfigKey>
+          <ButtonState>LeftButton</ButtonState>
+        </Connection>
+        <Connection>
+          <ConfigKey>[Channel<Variable name="ChanNum"/>],wax_can_split</ConfigKey>
+          <Transform><IsEqual>1</IsEqual></Transform>
+          <BindProperty>visible</BindProperty>
+        </Connection>
+      </PushButton>
+
+      <WidgetGroup>
+        <Layout>horizontal</Layout>
+        <Size>116f,34f</Size>
+        <Connection>
+          <ConfigKey>[Channel<Variable name="ChanNum"/>],wax_can_split</ConfigKey>
+          <Transform><IsEqual>2</IsEqual></Transform>
+          <BindProperty>visible</BindProperty>
+        </Connection>
+        <Children>
+          <Label>
+            <ObjectName>WaxSplitFader</ObjectName>
+            <Tooltip>Split cue is on, but the mixer has not said where this fader is. Light the MIDI button of the channel and move the fader once.</Tooltip>
+            <Size>116f,34f</Size>
+            <Text>fader?</Text>
+          </Label>
+        </Children>
+      </WidgetGroup>
+
+    </Children>
+  </WidgetGroup>
+</Template>

@@ -704,6 +704,24 @@ WBeatSpinBox::up-button:hover, WBeatSpinBox::down-button:hover {
   color: {{bg}};
 }
 
+/* Split cue: lit while it is on, outlined while the deck is in stereo by choice, and in the
+   colour of a warning if the mixer has not said where its fader is. */
+#Mixxx WPushButton#WaxSplit[displayValue="0"] {
+  background-color: {{block}};
+  border: 1px solid {{border}};
+  color: {{fg_dim}};
+}
+
+#Mixxx WPushButton#WaxSplit[displayValue="1"] {
+  background-color: {{yellow}};
+  border: 1px solid {{yellow}};
+  color: {{bg}};
+}
+
+#WaxSplitFader {
+  color: {{yellow}};
+}
+
 /* --------------------------------------------------------------- library -- */
 WLibrary,
 WLibraryTableView,

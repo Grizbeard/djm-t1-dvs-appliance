@@ -125,6 +125,9 @@
             <Size>0me,34f</Size>
             <Text>deck <Variable name="ChanNum"/></Text>
           </Label>
+          <Template src="skin:templates/wax_split.xml">
+            <SetVariable name="ChanNum"><Variable name="ChanNum"/></SetVariable>
+          </Template>
           <Template src="skin:templates/dvs_status.xml">
             <SetVariable name="ChanNum"><Variable name="ChanNum"/></SetVariable>
           </Template>

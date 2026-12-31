@@ -218,28 +218,23 @@
             <Text>display</Text>
           </Label>
 
-          <Template src="skin:templates/option_row.xml">
-            <SetVariable name="ObjectName">OptDvsControls</SetVariable>
-            <SetVariable name="Caption">dvs controls</SetVariable>
-            <SetVariable name="ConfigKey">[VinylControl],show_vinylcontrol</SetVariable>
-            <SetVariable name="NumberStates">2</SetVariable>
-            <SetVariable name="Text0">hidden</SetVariable>
-            <SetVariable name="Text1">shown</SetVariable>
+          <Template src="skin:templates/option_pair.xml">
+            <SetVariable name="ObjectName">OptDvsHotcues</SetVariable>
+            <SetVariable name="Caption">dvs, hot cues</SetVariable>
+            <SetVariable name="Size1">108f,54f</SetVariable>
+            <SetVariable name="ConfigKey1">[VinylControl],show_vinylcontrol</SetVariable>
+            <SetVariable name="Off1">hidden</SetVariable>
+            <SetVariable name="On1">shown</SetVariable>
+            <SetVariable name="Size2">108f,54f</SetVariable>
+            <SetVariable name="ConfigKey2">[TerminalWide],hotcue_count</SetVariable>
+            <SetVariable name="Off2">hidden</SetVariable>
+            <SetVariable name="On2">shown</SetVariable>
           </Template>
 
           <Template src="skin:templates/option_row.xml">
             <SetVariable name="ObjectName">OptIntroOutro</SetVariable>
             <SetVariable name="Caption">intro &amp; outro markers</SetVariable>
             <SetVariable name="ConfigKey">[Skin],show_intro_outro_cues</SetVariable>
-            <SetVariable name="NumberStates">2</SetVariable>
-            <SetVariable name="Text0">hidden</SetVariable>
-            <SetVariable name="Text1">shown</SetVariable>
-          </Template>
-
-          <Template src="skin:templates/option_row.xml">
-            <SetVariable name="ObjectName">OptHotcues</SetVariable>
-            <SetVariable name="Caption">hot cues</SetVariable>
-            <SetVariable name="ConfigKey">[TerminalWide],hotcue_count</SetVariable>
             <SetVariable name="NumberStates">2</SetVariable>
             <SetVariable name="Text0">hidden</SetVariable>
             <SetVariable name="Text1">shown</SetVariable>
@@ -282,9 +277,10 @@
           <!-- What the sampler's buttons do with a record on thru (docs/live-loop.md).
                loops: an empty one takes a loop from it, and one that holds a loop starts and
                stops that with the bar. parts: such a loop is taken apart (pi/stems), and its
-               button, held, leads to its drums, bass, vocals and the rest. Only a Mixxx with the
-               record tools has them. Not the option_pair template: that would keep them for a
-               Mixxx without. -->
+               button, held, leads to its drums, bass, vocals and the rest. split cue: while the
+               fader of a channel is all the way down, its deck is on the left ear and the room on
+               the right one (templates/wax_split.xml). Only a Mixxx with the record tools has them.
+               Not the templates of the other rows: those would keep them for a Mixxx without. -->
           <WidgetGroup>
             <ObjectName>OptionsRecordTools</ObjectName>
             <Layout>vertical</Layout>
@@ -327,6 +323,34 @@
                     <State><Number>1</Number><Text>on</Text></State>
                     <Connection>
                       <ConfigKey>[Wax],parts</ConfigKey>
+                      <ButtonState>LeftButton</ButtonState>
+                    </Connection>
+                  </PushButton>
+
+                </Children>
+              </WidgetGroup>
+
+              <WidgetGroup>
+                <ObjectName>OptionRow</ObjectName>
+                <Layout>horizontal</Layout>
+                <Size>0me,56f</Size>
+                <Children>
+
+                  <Label>
+                    <ObjectName>OptionCaption</ObjectName>
+                    <Size>0me,54f</Size>
+                    <Text>split cue</Text>
+                  </Label>
+
+                  <PushButton>
+                    <ObjectName>OptWaxSplit</ObjectName>
+                    <Tooltip>on: while a channel's fader is all the way down, its cue is that deck on the left ear and the room on the right one. It needs the MIDI buttons of CH 1 and CH 2 lit, or the mixer does not say where its faders are.</Tooltip>
+                    <Size>220f,54f</Size>
+                    <NumberStates>2</NumberStates>
+                    <State><Number>0</Number><Text>off</Text></State>
+                    <State><Number>1</Number><Text>on</Text></State>
+                    <Connection>
+                      <ConfigKey>[Wax],split</ConfigKey>
                       <ButtonState>LeftButton</ButtonState>
                     </Connection>
                   </PushButton>
