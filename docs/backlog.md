@@ -155,9 +155,6 @@ the list from the handover.
   mappings for about 144; for others one can be written. One is chosen in
   Mixxx's settings, which the kiosk does not show. A pad controller could take
   over the sampler pads. Not tried: plugging one in while Mixxx runs.
-- **The phone radio turns quiet passages up** (noticed by the owner, 2026-12-31:
-  the hum in a light intro). That is its automatic level: up to 36 dB, 3 dB a
-  second. It could hold what the last loud minute needed and rise by 6 dB at most.
 - **Where every knob stands at start:** the mixer sends a knob's position only
   when it moves. Its HID reports may carry them all (djm-t1-linux
   `docs/hid-analysis.md`); `djm_midi` would have to ask and pass them on.
