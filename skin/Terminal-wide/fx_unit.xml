@@ -2,8 +2,9 @@
 <!--
   Description:
     One whole effect unit: which unit the page is showing, what it is routed
-    to, whether it is on, its dry/wet and super knobs and which of them a
-    controller's knob turns, and its three slots side by side, one column each.
+    to, whether it is on, its dry/wet and super knobs, the filter of the deck
+    it plays on, which of these three a controller's knob turns, and its three
+    slots side by side, one column each.
 
     Routing is a pair of buttons rather than a fixed wiring, so a unit can be
     put on the other deck or on both mid-set. Units 1 and 2 start on deck 1 and
@@ -16,6 +17,7 @@
 
   Variables:
     FxUnit: 1 to 4
+    FxDeck: the deck whose filter the unit's page shows, 1 or 2
 -->
 <Template>
   <SetVariable name="FxUnitGroup">[EffectRack1_EffectUnit<Variable name="FxUnit"/>]</SetVariable>
@@ -91,6 +93,7 @@
             <SetVariable name="TooltipId">EffectUnit_mix</SetVariable>
             <SetVariable name="Caption">dry/wet</SetVariable>
             <SetVariable name="ArcColor"><Variable name="ArcColorFxMix"/></SetVariable>
+            <SetVariable name="ArcUnipolar">true</SetVariable>
             <SetVariable name="ConfigKey"><Variable name="FxUnitGroup"/>,mix</SetVariable>
           </Template>
           <Template src="skin:templates/fx_knob.xml">
@@ -98,24 +101,37 @@
             <SetVariable name="TooltipId">EffectUnit_super1</SetVariable>
             <SetVariable name="Caption">super</SetVariable>
             <SetVariable name="ArcColor"><Variable name="ArcColorSuper"/></SetVariable>
+            <SetVariable name="ArcUnipolar">true</SetVariable>
             <SetVariable name="ConfigKey"><Variable name="FxUnitGroup"/>,super1</SetVariable>
           </Template>
+          <!-- Not the unit's: Mixxx's own filter for the deck (its quick
+               effect), which plays whatever the units do. Left of the middle
+               the highs go, right of it the lows. -->
+          <Template src="skin:templates/fx_knob.xml">
+            <SetVariable name="ObjectName">FxFilterKnob</SetVariable>
+            <SetVariable name="TooltipId">QuickEffectRack_super1</SetVariable>
+            <SetVariable name="Caption">filter</SetVariable>
+            <SetVariable name="ArcColor"><Variable name="ArcColorSuper"/></SetVariable>
+            <SetVariable name="ArcUnipolar">false</SetVariable>
+            <SetVariable name="ConfigKey">[QuickEffectRack1_[Channel<Variable name="FxDeck"/>]],super1</SetVariable>
+          </Template>
 
-          <!-- Which of the two knobs beside it a controller's single unit knob
-               turns: [TerminalWide],fx<unit>_knob_drywet, 0 for the super knob
-               (the default), 1 for dry/wet. The skin only keeps the setting,
-               per unit and across restarts; a mapping reads it (DJM-T1_Custom
-               does, for its FX DRY/WET knobs). With no mapping reading it,
-               the button changes nothing. -->
+          <!-- Which of the three knobs beside it a controller's single unit
+               knob turns: [TerminalWide],fx<unit>_knob, 0 for the super knob, 1
+               for dry/wet, 2 for the deck's filter (skin.xml has the defaults).
+               The skin only keeps the setting, per unit and across restarts; a
+               mapping reads it (DJM-T1_Custom does, for its FX DRY/WET knobs).
+               With no mapping reading it, the button changes nothing. -->
           <PushButton>
             <ObjectName>FxKnobTarget</ObjectName>
-            <Tooltip>Which knob the controller's effect knob turns for this unit: the super knob or dry/wet.</Tooltip>
-            <Size>176f,52f</Size>
-            <NumberStates>2</NumberStates>
+            <Tooltip>Which knob the controller's effect knob turns for this unit: the super knob, dry/wet or the deck's filter.</Tooltip>
+            <Size>200f,52f</Size>
+            <NumberStates>3</NumberStates>
             <State><Number>0</Number><Text>knob: super</Text></State>
             <State><Number>1</Number><Text>knob: d/w</Text></State>
+            <State><Number>2</Number><Text>knob: filter</Text></State>
             <Connection>
-              <ConfigKey persist="true">[TerminalWide],fx<Variable name="FxUnit"/>_knob_drywet</ConfigKey>
+              <ConfigKey persist="true">[TerminalWide],fx<Variable name="FxUnit"/>_knob</ConfigKey>
               <ButtonState>LeftButton</ButtonState>
             </Connection>
           </PushButton>

@@ -32,15 +32,19 @@
         <Children>
           <Template src="skin:fx_unit.xml" trigger="[TerminalWide],fx_unit1" on_hide_select="0">
             <SetVariable name="FxUnit">1</SetVariable>
+            <SetVariable name="FxDeck">1</SetVariable>
           </Template>
           <Template src="skin:fx_unit.xml" trigger="[TerminalWide],fx_unit2" on_hide_select="1">
             <SetVariable name="FxUnit">2</SetVariable>
+            <SetVariable name="FxDeck">1</SetVariable>
           </Template>
           <Template src="skin:fx_unit.xml" trigger="[TerminalWide],fx_unit3" on_hide_select="2">
             <SetVariable name="FxUnit">3</SetVariable>
+            <SetVariable name="FxDeck">2</SetVariable>
           </Template>
           <Template src="skin:fx_unit.xml" trigger="[TerminalWide],fx_unit4" on_hide_select="3">
             <SetVariable name="FxUnit">4</SetVariable>
+            <SetVariable name="FxDeck">2</SetVariable>
           </Template>
         </Children>
       </WidgetStack>

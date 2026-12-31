@@ -65,6 +65,15 @@
            stack, 0..3 for units 1..4. -->
       <attribute persist="true" config_key="[TerminalWide],fx_unit">0</attribute>
 
+      <!-- What a controller's knob for each effect unit turns (fx_unit.xml):
+           0 the unit's super knob, 1 its dry/wet, 2 the deck's own filter. The
+           first unit of each deck starts on the filter, so that it is there
+           without setting anything up. -->
+      <attribute persist="true" config_key="[TerminalWide],fx1_knob">2</attribute>
+      <attribute persist="true" config_key="[TerminalWide],fx2_knob">0</attribute>
+      <attribute persist="true" config_key="[TerminalWide],fx3_knob">2</attribute>
+      <attribute persist="true" config_key="[TerminalWide],fx4_knob">0</attribute>
+
       <!-- The deck's time is always time remaining: the number read mid-set,
            and the one the field is sized for ("elapsed and remaining"
            overflows it). Not persisted, so it is re-asserted at every skin

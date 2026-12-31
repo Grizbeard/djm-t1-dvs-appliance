@@ -12,6 +12,8 @@
     TooltipId:  Mixxx tooltip id
     Caption:    the word under the knob
     ArcColor:   the value arc's colour
+    ArcUnipolar: true for an arc that starts at the left end, false for one
+                that starts in the middle (a control that is off in the middle)
     ConfigKey:  the control
 -->
 <Template>
@@ -32,6 +34,7 @@
         <ArcBgColor><Variable name="ArcBgColor"/></ArcBgColor>
         <ArcColor><Variable name="ArcColor"/></ArcColor>
         <ArcRoundCaps><Variable name="ArcRoundCaps"/></ArcRoundCaps>
+        <ArcUnipolar><Variable name="ArcUnipolar"/></ArcUnipolar>
         <Connection>
           <ConfigKey><Variable name="ConfigKey"/></ConfigKey>
         </Connection>
