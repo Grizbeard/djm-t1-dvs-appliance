@@ -31,7 +31,7 @@ on one part, parts of one loop with parts of another as one pad.
 - **A program of its own does the work** (`pi/stems/djm-stems`, Python with onnxruntime), at the lowest priority, on two of the four cores, and gone from
   memory a minute after the last loop. The model is Demucs v4 (`htdemucs`), measured on the box this morning: 16 beats (7.5 s) in 13 s on two cores,
   1.1 GB of memory while it runs, no dropout, 53 °C.
-- **It and Mixxx talk through files**, in a folder `parts` inside the folder of the loops. `NAME` is the loop's file without `.wav`:
+- **It and Mixxx talk through files**, in a folder `.parts` inside the folder of the loops (hidden, or Mixxx would list the parts as tracks). `NAME` is the loop's file without `.wav`:
 
   | File | written by | |
   |---|---|---|

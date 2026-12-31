@@ -7,8 +7,9 @@ sees of it, is in [the design](../../docs/superpowers/specs/2026-12-31-loop-part
 
 ## The files it talks through
 
-They are in the folder `parts` inside the folder of the loops (`Loops`, beside Mixxx's folder for
-recordings). `NAME` is the loop's file without `.wav`.
+They are in the folder `.parts` inside the folder of the loops (`Loops`, beside Mixxx's folder for
+recordings). It is a hidden one, because Mixxx would list the parts as tracks if it found them when
+it scans the library. `NAME` is the loop's file without `.wav`.
 
 | File | from | |
 |---|---|---|
@@ -52,15 +53,15 @@ priorities count across the two as well. Tried with Debian 13 in a container, no
 
 ```sh
 cd ~/Music/Mixxx/Loops                          # or where install.sh said
-realpath "NAME.wav" > "parts/NAME.want"         # and it begins
+realpath "NAME.wav" > ".parts/NAME.want"         # and it begins
 sudo journalctl _SYSTEMD_USER_UNIT=djm-stems.service -f
-ffmpeg -i "parts/NAME.wav" -af "pan=stereo|c0=c4|c1=c5" vocals.wav      # c0 c1 drums, c2 c3 bass
+ffmpeg -i ".parts/NAME.wav" -af "pan=stereo|c0=c4|c1=c5" vocals.wav      # c0 c1 drums, c2 c3 bass
 ```
 
 On another computer, with the model from the address below:
 
 ```sh
-DJM_STEMS_MODEL=htdemucs.onnx uvx --with numpy --with onnxruntime python djm-stems.py Loops/parts
+DJM_STEMS_MODEL=htdemucs.onnx uvx --with numpy --with onnxruntime python djm-stems.py Loops/.parts
 ```
 
 ## Install

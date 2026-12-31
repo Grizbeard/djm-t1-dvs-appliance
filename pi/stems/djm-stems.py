@@ -4,7 +4,7 @@
     djm-stems.py [FOLDER]       do what is wanted there, and go when there has been nothing for a minute
     djm-stems.py --where        which folder that is if none is given
 
-Mixxx and this program talk through files in FOLDER, which is "parts" inside the folder of the loops:
+Mixxx and this program talk through files in FOLDER, which is ".parts" inside the folder of the loops:
 
     NAME.want       from Mixxx: the full path of the loop NAME.wav
     NAME.wav        the answer, frame for frame with the loop: drums, bass, vocals, left and right each
@@ -298,7 +298,7 @@ def work(folder, model, note, linger=LINGER_S, look=LOOK_S):
 
 
 def parts_folder():
-    """Loops/parts beside the folder for recordings, wherever Mixxx has that (its WaxLoopLoader does the same)."""
+    """Loops/.parts beside the folder for recordings, wherever Mixxx has that (its WaxLoopLoader does the same)."""
     recordings, group = "", ""
     try:
         with open(os.path.expanduser("~/.mixxx/mixxx.cfg"), encoding="utf-8", errors="surrogateescape") as f:
@@ -311,7 +311,7 @@ def parts_folder():
     except FileNotFoundError:
         pass
     recordings = recordings or os.path.expanduser("~/Music/Mixxx/Recordings")
-    return os.path.normpath(os.path.join(recordings, "../Loops/parts"))
+    return os.path.normpath(os.path.join(recordings, "../Loops/.parts"))
 
 
 def main(argv):

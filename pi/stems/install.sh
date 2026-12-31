@@ -31,7 +31,7 @@ case ${1:-} in
     rm -f "$UNITS/djm-stems.path" "$UNITS/djm-stems.service" "$HOME/.local/bin/djm-stems.py"
     rm -rf "$SHARE"
     systemctl --user daemon-reload
-    echo "removed. Parts that were ready are still there, in the folder \"parts\" of the loops"
+    echo "removed. Parts that were ready are still there, in the folder \".parts\" of the loops"
     exit ;;
 *)  sed -n '4,5p' "$0" | sed 's/^# *//' >&2; exit 2 ;;
 esac

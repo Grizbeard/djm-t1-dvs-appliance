@@ -422,7 +422,7 @@ class Files(unittest.TestCase):
 
 
 class Where(unittest.TestCase):
-    """The folder is Loops/parts beside the recordings, as Mixxx has it (WaxLoopLoader)."""
+    """The folder is Loops/.parts beside the recordings, as Mixxx has it (WaxLoopLoader)."""
 
     def where(self, settings):
         with tempfile.TemporaryDirectory() as home:
@@ -436,12 +436,12 @@ class Where(unittest.TestCase):
 
     def test_it_is_where_mixxx_looks(self):
         for settings, folder in (
-                (None, "~/Music/Mixxx/Loops/parts"),
-                ("[Library]\nDirectory /not/this\n\n[Recording]\nBitrate 320\n", "~/Music/Mixxx/Loops/parts"),
-                ("[Recording]\nDirectory \n", "~/Music/Mixxx/Loops/parts"),
+                (None, "~/Music/Mixxx/Loops/.parts"),
+                ("[Library]\nDirectory /not/this\n\n[Recording]\nBitrate 320\n", "~/Music/Mixxx/Loops/.parts"),
+                ("[Recording]\nDirectory \n", "~/Music/Mixxx/Loops/.parts"),
                 ("[Recording]\nBitrate 320\nDirectory /data/My Müsic/Recordings\n[Else]\nDirectory /no\n",
-                 "/data/My Müsic/Loops/parts"),
-                ("[Recording]\nDirectory /data/recordings/\n", "/data/Loops/parts")):
+                 "/data/My Müsic/Loops/.parts"),
+                ("[Recording]\nDirectory /data/recordings/\n", "/data/Loops/.parts")):
             with self.subTest(settings=settings):
                 self.assertEqual(self.where(settings), folder + "\n")
 
