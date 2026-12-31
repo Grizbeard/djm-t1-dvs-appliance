@@ -1,0 +1,10 @@
+# Starts djm-stems.service when Mixxx wants a loop taken apart (pi/stems): when there is a .want in
+# the folder. Until then nothing of it runs. install.sh fills in the folder.
+[Unit]
+Description=Sampled loops that want taking apart
+
+[Path]
+PathExistsGlob=@PARTS@/*.want
+
+[Install]
+WantedBy=paths.target

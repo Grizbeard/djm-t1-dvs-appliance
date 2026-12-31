@@ -1,0 +1,21 @@
+# Takes sampled loops apart into drums, bass and vocals (pi/stems). A user service that djm-stems.path
+# starts when there is something to do. It goes by itself a minute after the last loop.
+[Unit]
+Description=Drums, bass and vocals of sampled loops
+# If it cannot even start, it is not tried for ever. (A loop that takes it down is not tried again.)
+StartLimitIntervalSec=120
+StartLimitBurst=4
+
+[Service]
+ExecStart=%h/.local/share/djm-stems/venv/bin/python %h/.local/bin/djm-stems.py "@PARTS@"
+# Mixxx must not miss a beat. This is the least that a service can ask for; the README says what it is worth.
+Nice=19
+CPUSchedulingPolicy=idle
+CPUWeight=idle
+IOSchedulingClass=idle
+# It needs up to 1.5 GB of data. If it ever wants more than 2, that loop fails and says why. (MemoryMax=
+# needs a part of the kernel that is off on many a Raspberry Pi.) If memory runs out all the same,
+# this program is the one to go.
+LimitDATA=2G
+OOMScoreAdjust=1000
+TimeoutStopSec=5
