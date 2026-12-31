@@ -83,12 +83,13 @@ pages:
       - {n: 2, target: [15, 86], side: l, y: 86}
       - {n: 3, target: [56.5, 115], side: r, y: 115}
       - {n: 4, target: [15, 115], side: l, y: 115}
-    note: "FX DECK A works deck A's effect units 1 and 2; FX DECK B works deck B's units 3 and 4. Each controls the unit picked with that deck's FX UNIT buttons. The effects themselves are chosen on the screen's fx page. The knobs take over a unit's settings where they stand: after a switch a knob does nothing until it passes the unit's own value."
+    note: "FX DECK A works deck A's effect units 1 and 2; FX DECK B works deck B's units 3 and 4. Each controls the unit picked with that deck's FX UNIT buttons. The effects themselves are chosen on the screen's fx page. The knobs take over a unit's settings where they stand: after a switch a knob does nothing until it passes the unit's own value (the filter excepted)."
     items:
       - n: 1
         name: FX AMOUNT knob
         entries:
-          - [Turn, "The selected unit's super knob, which moves all three effects at once. Each unit's 'knob' button on the fx page switches it to the unit's dry/wet mix instead. The centre detent is exactly the middle."]
+          - [Turn, "With unit 1 (deck B: unit 3) picked: the deck's filter. Left takes the highs away, right the lows, either end cuts, the centre detent is off. It is where the knob is, at once."]
+          - ["", "With the deck's other unit picked: that unit's super knob, which moves all three effects at once. Each unit's 'knob' button on the fx page changes which it is: filter, super or dry/wet."]
       - n: 2
         name: ON (NEXT CHAIN) button
         entries:
