@@ -4,10 +4,11 @@
 #
 #   pc/deploy-extras.sh                      tempo, radio, lights, panel link
 #   pc/deploy-extras.sh driver               the audio driver, through DKMS; then reboot
-#   pc/deploy-extras.sh tempo|radio|lights|panel ...
+#   pc/deploy-extras.sh tempo|radio|lights|panel|stems ...
 #   WLED=name.local pc/deploy-extras.sh lights    which strip (default: search for it)
 #   pc/deploy-extras.sh live-loop            the Mixxx with the live loop (docs/live-loop.md),
-#                                            beside the box's own, and all that goes with it
+#                                            beside the box's own, and all that goes with it:
+#                                            stems too, which takes sampled loops apart
 #   pc/deploy-extras.sh stock                back to the box's own Mixxx
 #
 # The skin and the mixer's mapping are pc/deploy.sh. The panel link's mapping is read when
@@ -37,6 +38,7 @@ for part in "$@"; do
     radio)  put radio pi/radio; ssh "$PI" 'bash /tmp/extras/radio/install.sh' ;;
     lights) put wled-ddp pi/wled-ddp; ssh "$PI" "bash /tmp/extras/wled-ddp/install.sh ${WLED:-}" ;;
     panel)  put panel-link pi/panel-link; ssh "$PI" 'bash /tmp/extras/panel-link/install.sh' ;;
+    stems)  put stems pi/stems; ssh "$PI" 'bash /tmp/extras/stems/install.sh' ;;     # the first time, 345 MB
     live-loop)  # made by pc/build/mac-mixxx.sh deb
         debs=${DEBS:-$(cd "$(git rev-parse --path-format=absolute --git-common-dir)/../.." && pwd)/appliance-debs}
         deb=$(ls "$debs"/mixxx-appliance-live_*_arm64.deb 2>/dev/null | sort -V | tail -1)
@@ -51,7 +53,9 @@ for part in "$@"; do
                        if [ -e ~/.local/bin/$f ]; then install -m755 $f ~/.local/bin/; fi; done'
         PI=$PI bash pc/deploy-extras.sh tempo panel
         ssh "$PI" '~/.local/bin/mixxx-kiosk use live later'
-        PI=$PI bash pc/deploy.sh                # last: the skin and the mapping, which know both; restarts Mixxx
+        PI=$PI bash pc/deploy.sh                # the skin and the mapping, which know both; restarts Mixxx
+        PI=$PI bash pc/deploy-extras.sh stems ||
+            echo "   Loops will not be taken apart until this has worked: PI=$PI pc/deploy-extras.sh stems" >&2
         echo "   The first time, it starts when the Pi does: ssh $PI sudo reboot, or switch the box off and on." ;;
     *)      sed -n '5,12p' "$0" | sed 's/^# //' >&2; exit 2 ;;
     esac

@@ -134,6 +134,7 @@ the Pi.
 | The audio driver | `external/djm-t1-linux/kernel/` | `pc/deploy-extras.sh driver`, then reboot the Pi |
 | The MIDI bridge | `external/djm-t1-linux` (`djm_midi`) | `pc/build/build-djm.sh`, install the deb on the Pi, reboot |
 | Tempo and key, panel link, radio, lights | `external/djm-t1-linux/bpm/`, `pi/panel-link/`, `pi/radio/`, `pi/wled-ddp/` | `pc/deploy-extras.sh` |
+| What takes sampled loops apart | `pi/stems/` | `pc/deploy-extras.sh stems` |
 | The Pi's system | `pi/` | the install script in that folder, on the Pi |
 
 **The mapping** is generated, not written by hand. Its source is
