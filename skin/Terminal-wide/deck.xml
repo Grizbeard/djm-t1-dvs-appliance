@@ -1089,6 +1089,11 @@
           <Transform><Not/></Transform>
           <BindProperty>enabled</BindProperty>
         </Connection>
+        <Connection>
+          <ConfigKey><Variable name="Group"/>,wax_can_count</ConfigKey>
+          <Transform><Not/></Transform>
+          <BindProperty>visible</BindProperty>
+        </Connection>
         <Children>
           <Template src="skin:templates/deck_button.xml">
             <SetVariable name="ObjectName">PlayDeck</SetVariable>
@@ -1125,6 +1130,56 @@
             <SetVariable name="Text1">quant</SetVariable>
             <SetVariable name="ConfigKey"><Variable name="Group"/>,quantize</SetVariable>
           </Template>
+        </Children>
+      </WidgetGroup>
+
+      <!-- In their place while the record's beats are counted: what the DJ can put right about
+           its tempo, in the order of SHIFT and pads 1 to 3. The bpm box itself starts again. -->
+      <WidgetGroup>
+        <ObjectName>DeckWaxFixes</ObjectName>
+        <Layout>horizontal</Layout>
+        <Size>0me,52me</Size>
+        <Connection>
+          <ConfigKey><Variable name="Group"/>,wax_can_count</ConfigKey>
+          <BindProperty>visible</BindProperty>
+        </Connection>
+        <Children>
+          <PushButton>
+            <ObjectName>WaxHalfBeat</ObjectName>
+            <Tooltip>The beats are half a beat over. Once more: back again.</Tooltip>
+            <SizePolicy>me,me</SizePolicy>
+            <Size>0me,50me</Size>
+            <NumberStates>1</NumberStates>
+            <State><Number>0</Number><Text>&#189; beat</Text></State>
+            <Connection>
+              <ConfigKey><Variable name="Group"/>,wax_beats_half</ConfigKey>
+              <ButtonState>LeftButton</ButtonState>
+            </Connection>
+          </PushButton>
+          <PushButton>
+            <ObjectName>WaxHalveTempo</ObjectName>
+            <Tooltip>The record is half as fast as the number says.</Tooltip>
+            <SizePolicy>me,me</SizePolicy>
+            <Size>0me,50me</Size>
+            <NumberStates>1</NumberStates>
+            <State><Number>0</Number><Text>bpm &#247;2</Text></State>
+            <Connection>
+              <ConfigKey><Variable name="Group"/>,wax_beats_halve</ConfigKey>
+              <ButtonState>LeftButton</ButtonState>
+            </Connection>
+          </PushButton>
+          <PushButton>
+            <ObjectName>WaxDoubleTempo</ObjectName>
+            <Tooltip>The record is twice as fast as the number says.</Tooltip>
+            <SizePolicy>me,me</SizePolicy>
+            <Size>0me,50me</Size>
+            <NumberStates>1</NumberStates>
+            <State><Number>0</Number><Text>bpm &#215;2</Text></State>
+            <Connection>
+              <ConfigKey><Variable name="Group"/>,wax_beats_double</ConfigKey>
+              <ButtonState>LeftButton</ButtonState>
+            </Connection>
+          </PushButton>
         </Children>
       </WidgetGroup>
 
