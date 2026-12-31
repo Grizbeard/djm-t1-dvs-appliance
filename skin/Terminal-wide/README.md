@@ -284,11 +284,15 @@ one from the `search-osk` patch carried by the appliance.
 | deck column width | 360 … 600 px in 40s | 400 px |
 | track overview | under waveform / in each deck / full width | under waveform |
 | overview height | 24 / 36 / 52 / 72 px, either placement | 36 px |
-| hot cues | hidden / shown (the row of four) | shown |
-| loop | hidden / shown | shown |
-| beatjump | hidden / shown | hidden |
-| dvs controls | hidden / shown | shown |
+| dvs, hot cues | hidden / shown each (the vinyl controls; the row of four) | shown, shown |
 | intro & outro markers | hidden / shown | shown |
+| loop, beatjump | hidden / shown each | shown, hidden |
+| select: hot cues and | sampler / cue loop / loop roll (read by the mapping) | sampler |
+| pads: loops, parts; split cue; *record waveform*; *records* | the switches of what a record on *thru* can do, one by one: [live-loop.md](../../docs/live-loop.md) | on, but split cue |
+
+The four columns are full: on the panel each is 480px of 480. Two switches that
+belong together share a row (`templates/option_pair.xml`), which is how the next
+one has to get in.
 
 Under *troubleshooting*, **diagnostics → meters** swaps the options page for
 the diagnostics page (`diag.xml`) until its back button is tapped, the way the
@@ -442,6 +446,30 @@ defined in Mixxx's `src/vinylcontrol/defs_vinylcontrol.h`:
 
 Each state is a different *treatment*, not just a different colour, because on a
 monochrome scheme hue cannot carry it. On Btop they separate by hue as well.
+
+## A record on thru
+
+With *thru* lit and the live loop's Mixxx (patches 0024 to 0029) a deck shows
+the record that plays instead of the track that is loaded: what it counts, its
+beat and its waveform, its loop. What all of it means is in
+[docs/live-loop.md](../../docs/live-loop.md); the skin's part is small:
+
+- the row under the tempo changes to what a loop of the record offers (`deck.xml`,
+  the `[ChannelN],passthrough` connections);
+- `templates/wax_split.xml`, the **split** sign in the deck's header, there only
+  while a deck is split between the ears or could be. It is 34px high, the one
+  target under 38px in this skin: the header has no more, and a tap that misses
+  it does nothing;
+- `pads.xml`, a deck's four **sampler pads** along the bottom, one `<WaxPad>`
+  each: name, what it waits for, the loop's waveform with a line going through
+  it. A touch is a press on that pad. With the overview at *full width* the
+  pads share the overview's row, since a deck on thru has no use for it: four
+  fields across the deck's half on thru, and over a track only the pads that
+  hold something, as narrow as they can be.
+
+The widgets write and read `[SamplerN],wax_pad…` and `[ChannelN],wax_…`, which
+Mixxx makes, so nothing here has to be kept in step with the mapping. On a Mixxx
+without the patches the strip stays empty and the sign never shows.
 
 ## Colour schemes
 

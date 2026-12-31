@@ -86,7 +86,7 @@ djm-t1-linux `tools/mapping-studio/mapping_studio/banks.py` and its harness.
 ## Tasks
 
 Every task: the tests first, seen to fail (`$S/ctest.sh "FILTER"` runs them in the container), then the code, then the tests again, then a
-commit. The tests are named after what they show.
+commit. The tests are named after what they show. (Some got better names on the way than the ones written here.)
 
 ### Task 1: a beat knows its place in the bar
 
@@ -95,12 +95,12 @@ commit. The tests are named after what they show.
 `WaxEncore::Loop{start, length, beat, one, beats, sampleRate, id, isOver}`, `Loop::beatAt()` fills `count` and `bar`
 (`bar` = 4, or all of a loop that is shorter); controls `beat_count` and `beats_downbeat_here`.
 
-- [ ] `WaxEncoreTest.ItsBarsAreCountedFromItsOne`: 8 beats, the one is its third: at its start the count is 3; at the third beat 1.
-- [ ] `WaxEncoreTest.AShortLoopIsABarOfItsOwn`: 2 beats: bar 2, counts 1 and 2.
-- [ ] `WaxDeckTest.OthersHearItsCount`: record with the count set: `WaxDeckBeat::beat().count == wax_count`, also in the 5 ms before a beat, where
+- [x] `WaxEncoreTest.ItsBarsAreCountedFromItsOne`: 8 beats, the one is its third: at its start the count is 3; at the third beat 1.
+- [x] `WaxEncoreTest.AShortLoopIsABarOfItsOwn`: 2 beats: bar 2, counts 1 and 2.
+- [x] `WaxDeckTest.OthersHearItsCount`: record with the count set: `WaxDeckBeat::beat().count == wax_count`, also in the 5 ms before a beat, where
   Mixxx's line comes sooner.
-- [ ] `BpmControlTest.BeatsKnowTheirPlaceInTheBar`: grid of constant tempo, its first marker on the third line: counts before and after it.
-- [ ] `BpmControlTest.ThisIsTheOne`: pressed near a line: the first marker's bar goes through it, the lines stay; pressed 0.4 of a beat after a line: the
+- [x] `BpmControlTest.BeatsKnowTheirPlaceInTheBar`: grid of constant tempo, its first marker on the third line: counts before and after it.
+- [x] `BpmControlTest.ThisIsTheOne`: pressed near a line: the first marker's bar goes through it, the lines stay; pressed 0.4 of a beat after a line: the
   lines move by half a beat, and the nearest is the one; pressed twice at the same place: nothing changes the second time; a locked grid stays.
 
 ### Task 2: it starts on the 1 and stops at the end of the bar
@@ -111,14 +111,14 @@ commit. The tests are named after what they show.
 `int WaxEncore::beatsLeft() const`: what either of them is waiting for.
 The buffer in which a sampler fades in or out ends before the quiet in front of the hit.
 
-- [ ] `StartsOnTheOne...`: leader with a count at any place, buffers of 128, 256 and 2048 frames, loop at another tempo, at half and at double: the
+- [x] `StartsOnTheOne...`: leader with a count at any place, buffers of 128, 256 and 2048 frames, loop at another tempo, at half and at double: the
   loop's one and the leader's meet within 0.1 ms, and the first buffer ends at most a buffer before the cue and never after it.
-- [ ] `JustAfterTheOneItStartsAtOnce`: 0.2 beats late: at once and in phase. 0.3: with the next bar.
-- [ ] `WithNobodyThereItStartsAtOnce`, `IfTheLeaderStopsItDoesNotWait`.
-- [ ] `EndsWithTheBar`: the buffer it fades out over ends before the leader's 1, by its own hits; 0.2 beats after the 1: at once.
-- [ ] `LeadsAsSoonAsTheRecordIsGone`: the partner's tempo is 0: `isAlong()` is false in that buffer, and if the beat is back in time within 8 s it goes
+- [x] `JustAfterTheOneItStartsAtOnce`: 0.2 beats late: at once and in phase. 0.3: with the next bar.
+- [x] `WithNobodyThereItStartsAtOnce`, `IfTheLeaderStopsItDoesNotWait`.
+- [x] `EndsWithTheBar`: the buffer it fades out over ends before the leader's 1, by its own hits; 0.2 beats after the 1: at once.
+- [x] `LeadsAsSoonAsTheRecordIsGone`: the partner's tempo is 0: `isAlong()` is false in that buffer, and if the beat is back in time within 8 s it goes
   along again.
-- [ ] In `WaxSamplerTest` with Mixxx's own player: hits of a loop that starts on the 1 over a song are where the song's are, nothing before the cue is
+- [x] In `WaxSamplerTest` with Mixxx's own player: hits of a loop that starts on the 1 over a song are where the song's are, nothing before the cue is
   louder than its own lead-in, and after the end of the bar nothing is heard.
 
 ### Task 3: a copy, and a throw that is not decided yet
@@ -127,7 +127,7 @@ The buffer in which a sampler fades in or out ends before the quiet in front of 
 `bool handOver(int sampler, int number, WaxCatcher*)`; numbers are unique in the process; `WaxStoredLoop` gets `source` (0 the deck's loop, 1 to 4 a pad's);
 `WaxDeck::loopArrived(const WaxStoredLoop&, WaxCatcher*)`; `bool WaxDeck::isWanted(const WaxStoredLoop&) const`.
 
-- [ ] `ACopyLeavesTheLoopOnTheDeck`, `ATapIsAThrowFromTheFirstMoment` (the parcel is sent before anybody decides), `HeldItIsACopy`,
+- [x] `ACopyLeavesTheLoopOnTheDeck`, `ATapIsAThrowFromTheFirstMoment` (the parcel is sent before anybody decides), `HeldItIsACopy`,
   `TheVeryLoopIsHandedOver`, `AfterAnotherLoopItIsNot`.
 
 ### Task 4: a pad takes
@@ -136,34 +136,34 @@ The buffer in which a sampler fades in or out ends before the quiet in front of 
 `void drop()`, `void again(const WaxGrid&)`, `void recordEnds(std::int64_t at)`, `void process(const WaxGrid&, const CSAMPLE*, int frames)`,
 `State state() const` (`None, Filling, Storing`), `double fill() const`, `int beats() const`, `Why why()` (and forgets it).
 
-- [ ] `TakesTheBarNearestToThePress`: 1.9 beats after a 1: from that; 2.1: from the next. The sound is the same as `WaxLoop::fromHere()` gives, bit for bit.
-- [ ] `WithoutAOneThePressSaysIt`, and the second pad goes by that; `OneOrTwoBeatsFromTheNearestBeat`.
-- [ ] `ThatIsEnough`: pressed after 5, 7, 11 and 13 beats of 16: 4, 8, 8 and 16.
-- [ ] `TheNeedleGoesUp`: after 3, 5 and 9 beats of 16: nothing, 4 and 8. The reason is 3.
-- [ ] `AnotherTrackBegins`: the beat goes, and comes back at another tempo: dropped, the reason is 2. The same tempo: goes on.
-- [ ] `TheRecordIsHeardAsWithout`: the deck's output with four pads that take equals the input.
-- [ ] `ItBeginsAgainFromTheRightOne`.
+- [x] `TakesTheBarNearestToThePress`: 1.9 beats after a 1: from that; 2.1: from the next. The sound is the same as `WaxLoop::fromHere()` gives, bit for bit.
+- [x] `WithoutAOneThePressSaysIt`, and the second pad goes by that; `OneOrTwoBeatsFromTheNearestBeat`.
+- [x] `ThatIsEnough`: pressed after 5, 7, 11 and 13 beats of 16: 4, 8, 8 and 16.
+- [x] `TheNeedleGoesUp`: after 3, 5 and 9 beats of 16: nothing, 4 and 8. The reason is 3.
+- [x] `AnotherTrackBegins`: the beat goes, and comes back at another tempo: dropped, the reason is 2. The same tempo: goes on.
+- [x] `TheRecordIsHeardAsWithout`: the deck's output with four pads that take equals the input.
+- [x] `ItBeginsAgainFromTheRightOne`.
 
 ### Task 5: the pads
 
 **Produces:** the controls above; `WaxSampler::setDeck(WaxDeck*)`, `WaxSampler::goOn()` (from `EngineDeck::updateActiveState()`, for empty samplers too);
 `class WaxPad` (state, lamp, countdown, reasons; no Mixxx in it).
 
-- [ ] `WaxPadTest`: every row of the design's table, the lamp's pattern in each state, the countdown, refused for 0.72 s.
-- [ ] `WaxLoopLoaderTest` with a record on thru: press, taken, ready, press, plays from the 1 in time with the record, press, stops, SHIFT, empty.
-- [ ] Two presses in one buffer; ejected while about to start; a track dragged in while taking; `take` off while taking; thru off while taking.
-- [ ] Tap and hold while the deck loops; a tap on the pad that holds that very loop.
-- [ ] ACTIVE lit is the mapping's (`cue_gotoandplay`), and goes on as it was.
+- [x] `WaxPadTest`: every row of the design's table, the lamp's pattern in each state, the countdown, refused for 0.72 s.
+- [x] `WaxLoopLoaderTest` with a record on thru: press, taken, ready, press, plays from the 1 in time with the record, press, stops, SHIFT, empty.
+- [x] Two presses in one buffer; ejected while about to start; a track dragged in while taking; `take` off while taking; thru off while taking.
+- [x] Tap and hold while the deck loops; a tap on the pad that holds that very loop.
+- [x] ACTIVE lit is the mapping's (`cue_gotoandplay`), and goes on as it was.
 
 ### Task 6: CUE is the 1 for everything
 
 **Produces:** `double WaxDeck::shiftOf(int id) const` (beats since it was cut), `Beat::said`, `WaxCompany::Member::isSourceOf(int id)`.
 
-- [ ] A loop of this record that plays: its sound goes on, its count is the new one, its next start is from the new 1. One that is ready: the same.
-- [ ] A loop from elsewhere that goes along: jumps by whole beats, within a buffer, and its one is on the new 1.
-- [ ] Half a beat: the first changes its lines only, the second jumps by half a beat.
-- [ ] A track's 1 moves: loops that go along with it jump.
-- [ ] The new place of its 1 is saved with the loop's track.
+- [x] A loop of this record that plays: its sound goes on, its count is the new one, its next start is from the new 1. One that is ready: the same.
+- [x] A loop from elsewhere that goes along: jumps by whole beats, within a buffer, and its one is on the new 1.
+- [x] Half a beat: the first changes its lines only, the second jumps by half a beat.
+- [x] A track's 1 moves: loops that go along with it jump.
+- [x] The new place of its 1 is saved with the loop's track.
 
 ### Task 7: over its own record it goes by its sound
 
@@ -173,38 +173,38 @@ The way of the bench (12 kHz, 49 taps, first difference, one second four times a
 1.25 times the next one after 4 looks; half of what is off is made up for each time; what the grid jumps is taken back; unsure, it goes back to the grid
 in 10 s).
 
-- [ ] `WaxTwinTest`: a made-up record and a loop that is 1, 3 and 8 ms off: found to 0.1 ms after 4 looks; noise: nothing is said; the grid jumps by 4 ms:
+- [x] `WaxTwinTest`: a made-up record and a loop that is 1, 3 and 8 ms off: found to 0.1 ms after 4 looks; noise: nothing is said; the grid jumps by 4 ms:
   what is said stays; unsure: back to the grid.
-- [ ] A loop that starts over its own record is there from its first hit, with 65 frames for the decks' EQ if that is on.
-- [ ] The bench with the real classes, 24 tracks: the aim is met.
+- [x] A loop that starts over its own record is there from its first hit, with 65 frames for the decks' EQ if that is on.
+- [x] The bench with the real classes, 24 tracks: the aim is met.
 
 ### Task 8: what stays
 
-- [ ] The level is kept with the loop's track: over a restart, and when it is loaded from the library.
-- [ ] What was dropped while it was stored is not loaded, and its file is gone.
-- [ ] No folder, no room: reason 4, and the record plays on.
+- [x] The level is kept with the loop's track: over a restart, and when it is loaded from the library.
+- [x] What was dropped while it was stored is not loaded, and its file is gone.
+- [x] No folder, no room: reason 4, and the record plays on.
 
 ### Task 9: the strip
 
 **Produces:** the widget `<WaxPad>` with `<Group>`, `<Name>`, the four colours from QSS (`qproperty-`); one row in `decks.xml` over the full width.
 
-- [ ] Rendered in a test: each state, the four schemes. A touch writes `wax_pad`, and with the panel's shift key `wax_pad_clear`.
-- [ ] A deck with a track: its overview, and only filled pads take width.
-- [ ] Pictures of the real skin in the container, before and after.
+- [x] Rendered in a test: each state, the four schemes. A touch writes `wax_pad`, and with the panel's shift key `wax_pad_clear`.
+- [x] A deck with a track: its overview, and only filled pads take width.
+- [x] Pictures of the real skin in the container, before and after.
 
 ### Task 10: the mapping
 
 In djm-t1-linux, for `DJM-T1_Custom` only.
 
-- [ ] With `take` on and ACTIVE not lit: a pad writes `wax_pad` 1 and 0, SHIFT + pad `wax_pad_clear`; the light is `wax_pad_lamp`. Off, or in a Mixxx without
+- [x] With `take` on and ACTIVE not lit: a pad writes `wax_pad` 1 and 0, SHIFT + pad `wax_pad_clear`; the light is `wax_pad_lamp`. Off, or in a Mixxx without
   the control: as before, byte for byte the same calls.
-- [ ] ACTIVE lit: a pad with a loop or a sample as before; an empty one as above.
-- [ ] TRIM and the faders write `wax_mixer_trim` and `wax_mixer_fader`.
-- [ ] SHIFT + ACTIVE in hot cue mode: `beats_downbeat_here`; on thru `wax_count_set` 1.
+- [x] ACTIVE lit: a pad with a loop or a sample as before; an empty one as above.
+- [x] TRIM and the faders write `wax_mixer_trim` and `wax_mixer_fader`.
+- [x] SHIFT + ACTIVE in hot cue mode: `beats_downbeat_here`; on thru `wax_count_set` 1.
 
 ### Task 11: options, docs, manual
 
-- [ ] options > records > "pads take"; `docs/live-loop.md`, `docs/live-loop-build.md` (controls, promises), the card for the pads, the manual.
+- [x] options > records > "pads take"; `docs/live-loop.md`, `docs/live-loop-build.md` (controls, promises), the manual (its page 6 is the card for the pads).
 
 ### Task 12: the box
 

@@ -193,4 +193,4 @@ Mine, to be corrected while reading:
 - The mapping is generated (`tools/mapping-studio`), with a harness that runs it. The skin is Terminal-wide.
 - Tested like the live loop: the engine against drum patterns with known beats and against the owner's recordings, the pads in the
   harness, pictures of the strip in all four colour schemes, then on the box with a record.
-- The manual, `docs/live-loop.md` and the card for the pads change with it.
+- The manual (its page 6 is the card for the pads) and `docs/live-loop.md` change with it.
