@@ -280,8 +280,11 @@
           </Template>
 
           <!-- What the sampler's buttons do with a record on thru (docs/live-loop.md).
-               take: an empty one takes a loop from it, and one that holds a loop starts and
-               stops that with the bar. Only a Mixxx with the record tools has it. -->
+               loops: an empty one takes a loop from it, and one that holds a loop starts and
+               stops that with the bar. parts: such a loop is taken apart (pi/stems), and its
+               button, held, leads to its drums, bass, vocals and the rest. Only a Mixxx with the
+               record tools has them. Not the option_pair template: that would keep them for a
+               Mixxx without. -->
           <WidgetGroup>
             <ObjectName>OptionsRecordTools</ObjectName>
             <Layout>vertical</Layout>
@@ -299,18 +302,31 @@
                   <Label>
                     <ObjectName>OptionCaption</ObjectName>
                     <Size>0me,54f</Size>
-                    <Text>sampler pads</Text>
+                    <Text>pads: loops, parts</Text>
                   </Label>
 
                   <PushButton>
                     <ObjectName>OptWaxTake</ObjectName>
-                    <Tooltip>take: with a record on thru, an empty pad takes a loop from it, and a full one starts and stops with the bar. off: the pads are a sampler's, as ever.</Tooltip>
-                    <Size>220f,54f</Size>
+                    <Tooltip>on: with a record on thru, an empty pad of the sampler takes a loop from it, and a full one starts and stops with the bar. off: the pads are a sampler's, as ever.</Tooltip>
+                    <Size>108f,54f</Size>
                     <NumberStates>2</NumberStates>
                     <State><Number>0</Number><Text>off</Text></State>
-                    <State><Number>1</Number><Text>take loops</Text></State>
+                    <State><Number>1</Number><Text>on</Text></State>
                     <Connection>
                       <ConfigKey>[Wax],take</ConfigKey>
+                      <ButtonState>LeftButton</ButtonState>
+                    </Connection>
+                  </PushButton>
+
+                  <PushButton>
+                    <ObjectName>OptWaxParts</ObjectName>
+                    <Tooltip>on: the loops in the pads are taken apart, and a pad that is held leads to the drums, bass, vocals and the rest of its loop. off: they are not, and nothing is computed.</Tooltip>
+                    <Size>108f,54f</Size>
+                    <NumberStates>2</NumberStates>
+                    <State><Number>0</Number><Text>off</Text></State>
+                    <State><Number>1</Number><Text>on</Text></State>
+                    <Connection>
+                      <ConfigKey>[Wax],parts</ConfigKey>
                       <ButtonState>LeftButton</ButtonState>
                     </Connection>
                   </PushButton>
