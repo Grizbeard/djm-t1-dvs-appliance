@@ -17,14 +17,19 @@ on one part, parts of one loop with parts of another as one pad.
 ## What the DJ has
 
 - Every loop that gets into a pad is taken apart by itself, in the background. Its field shows the letters **D B V O**: dark while the box works
-  on it, lit when they are ready.
+  on it, lit when they are ready. A letter that is struck out is a part that is off.
 - **Hold the pad** (0.4 s): the four pads of that side are now that loop's drums, bass, vocals and other, and their fields say so in
-  large letters. A press turns one off, another press turns it on again, at once. A light that is on is a part that is heard.
-- **Back:** hold any of the four again, or press nothing for 8 seconds. What was turned off stays off.
-- What the press that began the hold has asked for (start, stop) is taken back when it turns out to be a hold, unless it has happened by then.
+  large letters. A light that is on is a part that is heard.
+  - **A tap** turns a part off, or on again, at once: when the pad goes down, not when it comes up.
+  - **Held for longer**, it is off (or on) for as long as the finger stays: a cut by hand.
+  - **SHIFT + pad**: only this part. Once more: all of them.
+- **Back to the loops:** SELECT on the mixer, or a touch on the loop's name at the left of the strip. What was turned off stays off. It never
+  goes back by itself: a pad that was "vocals" a moment ago must not start a loop because eight seconds have passed.
+- A loop whose parts are ready starts and stops with a tap as before, but the tap counts when the finger comes up. So a hold never starts or stops
+  anything, wherever in the bar it falls.
 - All four on is the loop itself, bit for bit, and not the sum of its parts.
 - **Emptying the pad deletes the parts.** The loop itself stays in the library. Loaded into a pad again, it is taken apart again.
-- A switch, options > records > "parts". Off: nothing is computed, and a hold does nothing.
+- A switch, options > controller > "sampler pads": *parts*. Off: nothing is computed, and a hold does nothing.
 
 ## How
 
@@ -57,4 +62,6 @@ quicker, but the box has to work alone.
 1. Every loop is taken apart without being asked. It costs nothing but some warmth, and it is ready when it is wanted.
 2. The newest loop first: it is the one the DJ is thinking of.
 3. The hold is 0.4 s, as with the copy of the deck's loop, and the four pads stay the parts until they are told otherwise: one hand can do it.
-4. The files of the parts are deleted with the pad, not with the box: loops that wait in the pads over night keep theirs.
+4. The files of the parts are deleted with the pad, not with the box: loops that wait in the pads over night keep theirs. After a start all parts
+   are on.
+5. Neither a hold nor a pause leads back. A hold on a part would be heard, and a pause would change under the DJ's fingers what a pad does.
