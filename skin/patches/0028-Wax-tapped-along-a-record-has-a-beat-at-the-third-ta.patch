@@ -1,0 +1,1278 @@
+From 5bed5681539d3b29973787c2635bbc697bd4c022 Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Thu, 31 Dec 2026 12:01:26 -0600
+Subject: [PATCH] Wax: tapped along, a record has a beat at the third tap
+
+By itself the tracker takes 6 to 20 seconds. The buttons that say "this is the
+one" already are what a DJ would tap on, so three of them in time are a tempo
+now: the first says which number it is, the next ones only that they are the
+next beats, for it may be the same button. The tracker is told, looks for the
+beats near the taps in what it has heard, and answers at once.
+
+When the tempo is known already, tapping changes only what it says otherwise:
+twice as fast or half, another place, or from the fourth tap on another tempo.
+On the beats that are known nothing moves, for a hand is early as a rule.
+
+Under a loop the buttons mean the loop's beats, as before. A newer copy of the
+detector (djm-t1-linux, bpm/) has djmt1_beats_tap() for it.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ CMakeLists.txt                |   2 +
+ lib/djmt1-bpm/djmt1_bpm.c     | 205 +++++++++++++++++++++++++++-------
+ lib/djmt1-bpm/djmt1_bpm.h     |  10 ++
+ src/engine/wax/waxdeck.cpp    |  28 ++++-
+ src/engine/wax/waxdeck.h      |   4 +
+ src/engine/wax/waxgrid.cpp    |  66 +++++++++++
+ src/engine/wax/waxgrid.h      |  11 ++
+ src/engine/wax/waxtaps.cpp    |  82 ++++++++++++++
+ src/engine/wax/waxtaps.h      |  45 ++++++++
+ src/engine/wax/waxtracker.cpp |  35 ++++--
+ src/engine/wax/waxtracker.h   |  15 +++
+ src/test/waxdeck_test.cpp     |  80 +++++++++++--
+ src/test/waxgrid_test.cpp     | 129 +++++++++++++++++++++
+ src/test/waxtaps_test.cpp     |  99 ++++++++++++++++
+ 14 files changed, 748 insertions(+), 63 deletions(-)
+ create mode 100644 src/engine/wax/waxtaps.cpp
+ create mode 100644 src/engine/wax/waxtaps.h
+ create mode 100644 src/test/waxtaps_test.cpp
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 80cde69..5a21b9e 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1386,6 +1386,7 @@ add_library(
+   src/engine/wax/waxsampler.cpp
+   src/engine/wax/waxshelf.cpp
+   src/engine/wax/waxslicer.cpp
++  src/engine/wax/waxtaps.cpp
+   src/engine/wax/waxthrow.cpp
+   src/engine/wax/waxtracker.cpp
+   src/errordialoghandler.cpp
+@@ -3024,6 +3025,7 @@ if(BUILD_TESTING)
+     src/test/waxsampler_test.cpp
+     src/test/waxshelf_test.cpp
+     src/test/waxslicer_test.cpp
++    src/test/waxtaps_test.cpp
+     src/test/waxthrow_test.cpp
+     src/test/skincontext_test.cpp
+     src/test/softtakeover_test.cpp
+diff --git a/lib/djmt1-bpm/djmt1_bpm.c b/lib/djmt1-bpm/djmt1_bpm.c
+index 3a478b8..016ac67 100644
+--- a/lib/djmt1-bpm/djmt1_bpm.c
++++ b/lib/djmt1-bpm/djmt1_bpm.c
+@@ -90,6 +90,14 @@
+ #define HOME_SHARE 0.75         /* found again when it fits this share of what a part of it does */
+ #define HINT_SPAN 0.06          /* a hint: look within this fraction of it */
+ #define HINT_MIN (3 * FPS)      /* and lock on a stretch this short */
++#define TAP_S 8                 /* s for which the beat is looked for near where the DJ tapped it, */
++#define TAP_HINT 45             /* and for which their tempo is a hint */
++#define TAP_WIN (12 * FPS)      /* in as much as this of what has been heard */
++#define TAP_TEMPO 2.8           /* frames that a tap is off by: the tempo is as good as that makes it */
++#define TAP_PLACE 5.0           /* and all of them together, about */
++#define TAP_COST 0.15           /* the price of being so far from the taps */
++#define TAP_LOW 0.6             /* LOW_WEIGHT, for this: they are on the beat already */
++#define TAP_NEAR 0.12           /* the beat is followed within this part of one from where they put it */
+ #define TRACK_SPAN 0.08         /* locked: follow within this fraction */
+ #define GAP 5                   /* s without its beat, and it may be other music that comes: */
+ #define SAME 0.02               /* then a tempo further away than this is another one */
+@@ -171,6 +179,10 @@ struct deck {
+ 	double usual;           /* how well it fits five seconds, as a rule */
+ 	int away;               /* seconds since it last did; below 0: back, and that many to go */
+ 	double hint;            /* the tempo is near this, says the DJ; 0: not said */
++	int tapped;             /* seconds left of TAP_S */
++	int tap_hint;           /* and of TAP_HINT; 0: the hint is no tap */
++	int said;               /* the DJ has said where the beat is: it stays there */
++	double tap_period, tap_place, tap_sure; /* what the DJ tapped: frames of the onset curve, and a share */
+ 	/* beats: positions are frames of the onset curve, where a hit peaks */
+ 	int phased;
+ 	double next_beat, told_beat;
+@@ -618,6 +630,17 @@ static void deck_lose(struct deck *d)
+ 	d->phased = 0;
+ 	d->jump_run = 0;
+ 	d->stopped = 0;
++	d->tapped = 0;
++	d->said = 0;
++}
++
++/* What the DJ has tapped was said of what they heard then. */
++static void tap_over(struct deck *d)
++{
++	d->tapped = 0;
++	if (d->tap_hint)
++		d->hint = 0;
++	d->tap_hint = 0;
+ }
+ 
+ /* What comes next has nothing to do with what was. */
+@@ -625,6 +648,7 @@ static void deck_forget(struct deck *d)
+ {
+ 	deck_lose(d);
+ 	d->home = 0;
++	tap_over(d);
+ }
+ 
+ /*
+@@ -639,6 +663,7 @@ static void deck_stop(struct deck *d)
+ 
+ 	d->home = 0;
+ 	d->heard = d->away = 0;
++	tap_over(d);
+ 	if (!d->locked)
+ 		return;
+ 	d->stopped = 1;
+@@ -650,39 +675,105 @@ static void deck_stop(struct deck *d)
+ 			d->ledger[i] = LEDGER_LEFT;
+ }
+ 
++/* The last N frames of the onset curve, the lowest bands counting extra, without their local average. */
++static void hits(const struct deck *d, float *y, int n, double low)
++{
++	SCRATCH double cum[TAP_WIN + 1];
++	const int half = 2 * FPS / 5;
++	int i;
++
++	for (i = 0; i < n; i++) {
++		long f = d->odf_count - n + i;
++
++		y[i] = (float)(d->odf[f & (ODF_N - 1)] + low * d->low[f & (ODF_N - 1)]);
++	}
++	for (cum[0] = 0, i = 0; i < n; i++)
++		cum[i + 1] = cum[i] + y[i];
++	for (i = 0; i < n; i++) {
++		int a = i < half ? 0 : i - half, e = i + half + 1 > n ? n : i + half + 1;
++		double v = y[i] - (cum[e] - cum[a]) / (e - a);
++
++		y[i] = v > 0 ? (float)v : 0;
++	}
++}
++
++/* What there is at every PERIOD frames of y, one of them at AT: the sum, and how many. */
++static double at_beats(const float *y, int n, double at, double period, int *beats)
++{
++	double sum = 0, t;
++
++	*beats = 0;
++	for (t = at + ceil((1 - at) / period) * period; t < n - 2; t += period, ++*beats) {
++		int k = (int)t;
++
++		sum += y[k] + (t - k) * (y[k + 1] - y[k]);
++	}
++	return sum;
++}
++
++/*
++ * The DJ has tapped along. The taps are off by 20 ms or so each, and all of them by about as much
++ * again, but the beats that are meant are near them: of all that are, those with the most in them.
++ */
++static void tap_fit(struct deck *d)
++{
++	SCRATCH float y[TAP_WIN];
++	long have = d->odf_count - d->odf_from;
++	int n = have < TAP_WIN ? (int)have : TAP_WIN, i, k, beats;
++	double from = d->odf_count - n, best = -HUGE_VAL, period = d->tap_period, place = d->tap_place, rms = 0;
++
++	hits(d, y, n, TAP_LOW);
++	for (i = 0; i < n; i++)
++		rms += y[i] * y[i];
++	rms = n > 0 ? sqrt(rms / n) : 0;
++	for (i = -30; i <= 30 && rms > 0; i++) {
++		double p = d->tap_period * (1 + 0.1 * i * d->tap_sure);
++
++		for (k = -30; k <= 30; k++) {
++			double a = d->tap_place + 0.1 * k * TAP_PLACE;
++			double s = at_beats(y, n, a - from, p, &beats) / rms;
++
++			if (beats < 2)
++				continue;
++			/* So many hits say as much as their number, but noise adds up to its root. */
++			s = s / sqrt(6.0 * beats) - TAP_COST * 0.01 * (i * i + k * k);
++			if (s > best) {
++				best = s;
++				period = p;
++				place = a;
++			}
++		}
++	}
++	d->bpm = 60.0 * FPS / period;
++	d->next_beat = place;
++	while (d->next_beat - ONSET_LATE < d->odf_count)
++		d->next_beat += period;
++}
++
++/* How far this is from the nearest of beats that are PERIOD apart, one of them at 0. */
++static double from_beat(double at, double period)
++{
++	return at - period * floor(at / period + 0.5);
++}
++
+ /*
+  * Where in the beat the hits fall: lay the last seconds over themselves one beat
+  * at a time, recent beats counting most, and take the place where the most lands.
+  * The lowest bands count extra, or the hats between the beats would win at times.
++ * If the DJ has said where the beat is, only near there: of a drum on the beat and a
++ * louder one between the beats they know which is which.
+  * Returns the last beat's position, in frames, or -1.
+  */
+ static double beat_place(const struct deck *d)
+ {
+ 	SCRATCH float y[PHASE_WIN];
+-	const int half = 2 * FPS / 5;
+ 	double period = 60.0 * FPS / d->bpm, best = 0, at = -1, prev = 0, cur = 0, next;
+ 	long have = d->odf_count - d->odf_from;
+-	int n = have < PHASE_WIN ? (int)have : PHASE_WIN, i, b, p, steps = (int)ceil(period);
++	int n = have < PHASE_WIN ? (int)have : PHASE_WIN, b, p, steps = (int)ceil(period);
+ 
+ 	if (n < 3 * period)
+ 		return -1;
+-	for (i = 0; i < n; i++) {
+-		long f = d->odf_count - n + i;
+-
+-		y[i] = (float)(d->odf[f & (ODF_N - 1)] + LOW_WEIGHT * d->low[f & (ODF_N - 1)]);
+-	}
+-	{
+-		SCRATCH double cum[PHASE_WIN + 1];
+-
+-		for (cum[0] = 0, i = 0; i < n; i++)
+-			cum[i + 1] = cum[i] + y[i];
+-		for (i = 0; i < n; i++) {
+-			int a = i < half ? 0 : i - half, e = i + half + 1 > n ? n : i + half + 1;
+-			double v = y[i] - (cum[e] - cum[a]) / (e - a);
+-
+-			y[i] = v > 0 ? (float)v : 0;
+-		}
+-	}
++	hits(d, y, n, LOW_WEIGHT);
+ 	/* p frames before the newest; one step past either end, to interpolate */
+ 	for (p = -1; p <= steps; p++) {
+ 		double w = 1;
+@@ -697,7 +788,8 @@ static double beat_place(const struct deck *d)
+ 			if (k + 1 < n)
+ 				next += w * (y[k] + (t - k) * (y[k + 1] - y[k]));
+ 		}
+-		if (p >= 1 && cur > best && cur >= prev && cur >= next) {
++		if (p >= 1 && cur > best && cur >= prev && cur >= next &&
++		    (!d->said || fabs(from_beat(d->odf_count - 2 - p - d->next_beat, period)) < TAP_NEAR * period)) {
+ 			double curve = prev - 2 * cur + next;
+ 
+ 			best = cur;
+@@ -721,11 +813,7 @@ static void beat_follow(struct deck *d, const struct config *cfg)
+ 		d->phased = 1;
+ 		d->jump_run = 0;
+ 	} else {
+-		off = fmod(place - d->next_beat, period);
+-		if (off > period / 2)
+-			off -= period;
+-		if (off < -period / 2)
+-			off += period;
++		off = from_beat(place - d->next_beat, period);
+ 		if (fabs(off) < 0.12 * period) {
+ 			d->next_beat += 0.5 * off;
+ 			d->jump_run = 0;
+@@ -779,6 +867,13 @@ static void deck_track(struct deck *d, const struct config *cfg)
+ 	long have = d->odf_count - d->odf_from;
+ 	int n, lmax;
+ 
++	if (d->tapped) {
++		d->tapped--;
++		tap_fit(d);
++		return;
++	}
++	if (d->tap_hint && !--d->tap_hint)
++		d->hint = 0;
+ 	if (d->stopped) {
+ 		d->conf *= 0.9;
+ 		if (++d->hold > cfg->hold_s) {
+@@ -815,7 +910,7 @@ static void deck_track(struct deck *d, const struct config *cfg)
+ 				return;
+ 			own = free_e;
+ 			memset(d->ledger, 0, sizeof(d->ledger));
+-			d->phased = 0;          /* its beats are somewhere else, too */
++			d->phased = d->said = 0;        /* its beats are somewhere else, too */
+ 		}
+ 		d->stopped = 0;
+ 		d->bpm = own.bpm;
+@@ -1038,7 +1133,7 @@ static void deck_second(struct deck *d, int number, const struct config *cfg)
+ 				deck_track(d, cfg);
+ 			state = d->locked ? "locked" : "listening";
+ 			/* In a breakdown the count goes on by itself. */
+-			if (cfg->beats && d->locked && d->hold == 0)
++			if (cfg->beats && d->locked && d->hold == 0 && !d->tapped)
+ 				beat_follow(d, cfg);
+ 		}
+ 	}
+@@ -1091,12 +1186,29 @@ void djmt1_beats_reset(struct djmt1_beats *b)
+ 	b->deck.tc_run = 0;
+ 	b->deck.conf = 0;
+ 	b->deck.hint = 0;
++	b->deck.tap_hint = 0;
++}
++
++/* On what has been heard: deck_forget() would drop that. */
++static void start_again(struct deck *d)
++{
++	d->locked = 0;
++	d->hold = 0;
++	d->shift_run = d->alt_run = d->alt_clear = 0;
++	d->heard = 0;
++	d->home = 0;
++	d->cand[0] = d->cand[1] = d->cand[2] = 0;
++	d->phased = 0;
++	d->jump_run = 0;
++	d->stopped = 0;
++	d->conf = 0;
+ }
+ 
+ void djmt1_beats_hint(struct djmt1_beats *b, double bpm)
+ {
+ 	struct deck *d = &b->deck;
+ 
++	d->tapped = d->tap_hint = 0;
+ 	if (!(bpm > 0)) {
+ 		d->hint = 0;            /* the tempo held stays; the search is free again */
+ 		return;
+@@ -1104,16 +1216,27 @@ void djmt1_beats_hint(struct djmt1_beats *b, double bpm)
+ 	d->hint = bpm < 30 ? 30 : bpm > 300 ? 300 : bpm;
+ 	if (d->locked && close_to(d->bpm, d->hint, HINT_SPAN))
+ 		return;
+-	/* Start again, but on what has been heard: deck_forget() would drop that. */
+-	d->locked = 0;
+-	d->hold = 0;
+-	d->shift_run = d->alt_run = d->alt_clear = 0;
+-	d->heard = 0;
+-	d->home = 0;
+-	d->cand[0] = d->cand[1] = d->cand[2] = 0;
+-	d->phased = 0;
+-	d->jump_run = 0;
+-	d->conf = 0;
++	start_again(d);
++}
++
++void djmt1_beats_tap(struct djmt1_beats *b, double bpm, double beat, int taps)
++{
++	struct deck *d = &b->deck;
++
++	if (!(bpm > 0) || taps < 3)
++		return;
++	djmt1_beats_hint(b, bpm);
++	start_again(d);
++	d->tap_period = 60.0 * FPS / d->hint;
++	d->tap_place = beat / (HOP * DECIM) + ONSET_LATE;
++	/* The slope of a line through so many points, each that far off it. */
++	d->tap_sure = TAP_TEMPO / d->tap_period / sqrt(taps * (taps * (double)taps - 1) / 12);
++	d->tapped = TAP_S;
++	d->tap_hint = TAP_HINT;
++	d->locked = d->phased = d->said = 1;
++	d->anchor = d->odf_from;
++	memset(d->ledger, 0, sizeof(d->ledger));
++	tap_fit(d);
+ }
+ 
+ void djmt1_beats_feed(struct djmt1_beats *b, const float *stereo, int frames)
+@@ -1147,11 +1270,11 @@ void djmt1_beats_get(const struct djmt1_beats *b, struct djmt1_beats_state *s)
+ 
+ #include "djmt1_key.c"
+ 
+-static volatile sig_atomic_t start_again[2];
++static volatile sig_atomic_t begin_again[2];
+ 
+ static void on_signal(int sig)
+ {
+-	start_again[sig == SIGUSR1 ? 0 : 1] = 1;
++	begin_again[sig == SIGUSR1 ? 0 : 1] = 1;
+ }
+ 
+ static void usage(FILE *f)
+@@ -1252,8 +1375,8 @@ int main(int argc, char **argv)
+ 		int rc = poll(&pfd, 1, 1000);
+ 
+ 		for (i = 0; i < ndecks; i++) {
+-			if (start_again[i]) {
+-				start_again[i] = 0;
++			if (begin_again[i]) {
++				begin_again[i] = 0;
+ 				deck_forget(&deck[i]);
+ 				deck[i].tc_run = 0;
+ 				deck[i].conf = 0;
+diff --git a/lib/djmt1-bpm/djmt1_bpm.h b/lib/djmt1-bpm/djmt1_bpm.h
+index e47261a..6a0b6c4 100644
+--- a/lib/djmt1-bpm/djmt1_bpm.h
++++ b/lib/djmt1-bpm/djmt1_bpm.h
+@@ -41,6 +41,16 @@ void djmt1_beats_reset(struct djmt1_beats *b);  /* forget the tempo; frames coun
+  * hint gets none at all: reset, or hint 0, when the record changes.
+  */
+ void djmt1_beats_hint(struct djmt1_beats *b, double bpm);
++/*
++ * The DJ has tapped along with the beat: TAPS times, three or more, about so
++ * fast, and one of the beats was at this frame (from the first one fed). Nobody
++ * taps to the millisecond, so what has been heard already is searched for the
++ * beats that are about there. The tempo and the beat are there at once, from
++ * then on better every second, and after eight seconds followed as any other.
++ * Another tempo is not looked for until the music has stopped, or for 45 s.
++ * If there is nothing to go by they are as tapped.
++ */
++void djmt1_beats_tap(struct djmt1_beats *b, double bpm, double beat, int taps);
+ void djmt1_beats_feed(struct djmt1_beats *b, const float *stereo, int frames);
+ void djmt1_beats_get(const struct djmt1_beats *b, struct djmt1_beats_state *state);
+ 
+diff --git a/src/engine/wax/waxdeck.cpp b/src/engine/wax/waxdeck.cpp
+index 5d72aaf..c828a4d 100644
+--- a/src/engine/wax/waxdeck.cpp
++++ b/src/engine/wax/waxdeck.cpp
+@@ -281,6 +281,7 @@ void WaxDeck::run(mixxx::audio::SampleRate sampleRate) {
+     m_sampleRate = sampleRate.toDouble();
+     m_grid.setSampleRate(m_sampleRate);
+     m_grid.reset();
++    m_taps.setSampleRate(m_sampleRate);
+     m_throw.forget();
+     m_throw.setSampleRate(m_sampleRate);
+     m_loop.setSampleRate(m_sampleRate);
+@@ -350,12 +351,32 @@ void WaxDeck::slice() {
+     }
+ }
+ 
++// Whether the DJ is tapping along with the record. A loop has a tempo already.
++bool WaxDeck::isTapped(double heard, int count) {
++    if (m_loop.state() != WaxLoop::State::Off || isNeedleUp()) {
++        m_taps.forget();
++        return false;
++    }
++    m_taps.tap(heard, count);
++    WaxTap tap = m_taps.tapped();
++    if (tap.taps > 0) {
++        tap = m_grid.tapped(tap, heard);
++    }
++    if (tap.taps == 0) {
++        return false;
++    }
++    m_tapped = m_tracker.tapped(tap);
++    m_halfLater = false;
++    return true;
++}
++
+ void WaxDeck::obey(int frames) {
+     slice();
+     const int commands = m_commands.exchange(0);
+     if (commands & Restart) {
+         // Forget the tempo and listen again. A loop goes on.
+         m_grid.reset();
++        m_taps.forget();
+         if (!isNeedleUp()) {
+             m_listening = m_tracker.listen(m_history.end());
+         }
+@@ -385,7 +406,9 @@ void WaxDeck::obey(int frames) {
+     }
+     const int count = m_countSet.exchange(0);
+     if (count > 0) {
+-        if (ofTheRecord) {
++        if (isTapped(heard, count)) {
++            // Not just this beat, but all of them.
++        } else if (ofTheRecord) {
+             // A loop has its beats from the record: if those were wrong, so are the loop's.
+             m_loop.shiftBeats(m_grid.countNow(heard, count));
+         } else {
+@@ -474,6 +497,7 @@ void WaxDeck::listenForTheNeedle(const CSAMPLE* pIn, int frames) {
+     m_tracker.rest();
+     m_listening = 0; // news of the record that was on is nobody's
+     m_grid.reset();
++    m_taps.forget();
+     const bool heard = !m_loop.isMuted();
+     if (m_loop.recordEnds(since - static_cast<int>(kLiftSeconds * m_sampleRate)) && heard) {
+         refuse();
+@@ -485,7 +509,7 @@ void WaxDeck::hearNews() {
+     const WaxTracker::News news = m_tracker.news();
+     if (news.number != m_news) {
+         m_news = news.number;
+-        if (news.listening == m_listening) {
++        if (news.listening == m_listening && news.tapped == m_tapped) {
+             if (!news.beats.music) {
+                 m_oldest = m_history.end();
+             }
+diff --git a/src/engine/wax/waxdeck.h b/src/engine/wax/waxdeck.h
+index 978d5f0..8b018f5 100644
+--- a/src/engine/wax/waxdeck.h
++++ b/src/engine/wax/waxdeck.h
+@@ -12,6 +12,7 @@
+ #include "engine/wax/waxpace.h"
+ #include "engine/wax/waxshelf.h"
+ #include "engine/wax/waxslicer.h"
++#include "engine/wax/waxtaps.h"
+ #include "engine/wax/waxthrow.h"
+ #include "engine/wax/waxtracker.h"
+ #include "util/types.h"
+@@ -110,6 +111,7 @@ class WaxDeck : public QObject {
+     bool isNeedleUp() const;
+     bool canThrow() const;
+     void obey(int frames);
++    bool isTapped(double heard, int count);
+     void slice();
+     void refuse();
+     void publish(int frames);
+@@ -122,6 +124,7 @@ class WaxDeck : public QObject {
+     WaxHistory m_history;
+     WaxTracker m_tracker;
+     WaxGrid m_grid;
++    WaxTaps m_taps;
+     WaxLoop m_loop;
+     WaxThrow m_throw;
+     std::shared_ptr<const WaxShelf> m_pShelf;
+@@ -131,6 +134,7 @@ class WaxDeck : public QObject {
+     bool m_running{};
+     int m_frames{}; // of the last buffer
+     int m_listening{};
++    int m_tapped{}; // the tracker knows of so many: what it says without that is out of date
+     int m_news{};
+     int m_comparison{};
+     double m_sampleRate{48000};
+diff --git a/src/engine/wax/waxgrid.cpp b/src/engine/wax/waxgrid.cpp
+index 0cf376a..cde6da8 100644
+--- a/src/engine/wax/waxgrid.cpp
++++ b/src/engine/wax/waxgrid.cpp
+@@ -40,6 +40,14 @@ constexpr double kOnBeat = 0.10;
+ constexpr double kOffBeat = 0.15;
+ // And so far away it is not one that was pressed badly either.
+ constexpr double kBetween = 0.35;
++// The tracker looks for the beats near the DJ's taps for so long, and a little.
++constexpr double kTappedSeconds = 9.0;
++// This close to a known tempo it is the same one.
++constexpr double kSameTempo = 0.02;
++// As sure as so many taps.
++constexpr int kKnown = 12;
++// It takes so many to say that it is another one.
++constexpr int kTapsForAnother = 4;
+ 
+ std::int64_t floorDiv(std::int64_t a, std::int64_t b) {
+     return a / b - ((a % b != 0) && (a < 0) ? 1 : 0);
+@@ -82,6 +90,7 @@ void WaxGrid::lose() {
+     m_followsUntil = 0;
+     m_heardPeriod = 0;
+     m_said = 0;
++    m_tappedUntil = 0;
+ }
+ 
+ void WaxGrid::anchorAt(std::int64_t index) {
+@@ -126,6 +135,13 @@ void WaxGrid::update(const WaxBeats& beats, double now) {
+     if (m_valid && isFollowing(now)) {
+         return;
+     }
++    if (m_valid && now < m_tappedUntil) {
++        anchorAt(nearest(beat));
++        m_anchor = beat;
++        m_period = m_faderPeriod = period;
++        m_placedAt = now;
++        return;
++    }
+     if (!m_valid) {
+         m_valid = true;
+         m_period = m_faderPeriod = period;
+@@ -266,6 +282,56 @@ double WaxGrid::countNow(double now, int count) {
+     return move * m_period;
+ }
+ 
++WaxTap WaxGrid::tapped(const WaxTap& taps, double now) {
++    if (now >= m_tappedUntil) {
++        m_untapped = m_valid ? m_period : 0;
++    }
++    WaxTap tap = taps;
++    if (m_untapped > 0) {
++        const double near = std::max(kSameTempo, 3 * WaxTaps::isOffBy(taps, m_sampleRate));
++        for (const double period : {m_untapped, m_untapped / 2, m_untapped * 2}) {
++            if (std::abs(taps.framesPerBeat / period - 1) < near) {
++                tap.framesPerBeat = period;
++                tap.taps = std::max(taps.taps, kKnown);
++            }
++        }
++        if (tap.taps < kTapsForAnother) {
++            return {};
++        }
++        if (m_valid && tap.taps >= kKnown) {
++            // Where its beats are is known better than that as well, unless they mean another place.
++            const double unit = std::min(tap.framesPerBeat, m_period);
++            const double off = wrapHalf((tap.beat - m_anchor) / unit);
++            if (std::abs(off) < kOnBeat) {
++                tap.beat -= off * unit;
++            }
++        }
++    }
++    if (m_valid && std::abs(m_period / tap.framesPerBeat - 1) > kSameTempo) {
++        const double before = m_untapped;
++        lose();
++        m_untapped = before;
++    }
++    if (m_valid) {
++        anchorAt(nearest(tap.beat));
++    } else {
++        m_valid = true;
++        m_anchorIndex = std::llround((tap.beat - now) / tap.framesPerBeat);
++    }
++    m_anchor = tap.beat;
++    m_period = m_faderPeriod = tap.framesPerBeat;
++    m_factor = 1;
++    m_placedAt = now;
++    m_settled = 0;
++    m_elsewhere = 0;
++    m_unlockedSince = -1;
++    m_pressed = tap.count;
++    m_pressedAt = tap.beat;
++    setCount(m_anchorIndex, tap.count);
++    m_tappedUntil = now + kTappedSeconds * m_sampleRate;
++    return tap;
++}
++
+ void WaxGrid::move(double frames) {
+     m_anchor += frames;
+     m_pressedAt += frames;
+diff --git a/src/engine/wax/waxgrid.h b/src/engine/wax/waxgrid.h
+index e9d2707..fbf0d98 100644
+--- a/src/engine/wax/waxgrid.h
++++ b/src/engine/wax/waxgrid.h
+@@ -2,6 +2,8 @@
+ 
+ #include <cstdint>
+ 
++#include "engine/wax/waxtaps.h"
++
+ /// What the beat tracker has to say, now and then.
+ struct WaxBeats {
+     bool music{};  // something is playing (not silence, not a control record)
+@@ -97,6 +99,12 @@ class WaxGrid {
+     /// Said before there is a beat, or shortly before the tracker finds another tempo, it holds
+     /// from then on.
+     double countNow(double now, int count);
++    /// The DJ has tapped along, and so there is a beat from now on, whatever there was. For some
++    /// seconds the tracker is believed: it has been told, and looks for the beats near the taps.
++    /// A tempo that is known already is known better than anybody can tap it: then only the place
++    /// is new, or it is twice as fast or half. Returns what to tell the tracker. If those taps
++    /// (0) are nothing yet, everything is as it was.
++    WaxTap tapped(const WaxTap& taps, double now);
+     /// Whether a place, in beats, is about in the middle between two of them.
+     static bool isBetween(double beat);
+     /// The DJ says that the beats are so many frames later: half a beat, and so they are where
+@@ -131,6 +139,7 @@ class WaxGrid {
+         m_trusted = true;
+         m_openUntil = 0;
+         m_said = 0;
++        m_tappedUntil = 0;
+     }
+ 
+     double m_sampleRate;
+@@ -157,6 +166,8 @@ class WaxGrid {
+     double m_pressedAt{};    // and where that beat was
+     double m_said{};         // so many frames off ours the DJ has pressed, if that was far off:
+     double m_saidUntil{};    // until then the tracker is believed if it comes there
++    double m_tappedUntil{};  // until then the tracker has them from the DJ's taps
++    double m_untapped{};     // what the tempo was before that, frames a beat, or 0
+     double m_unlockedSince{-1};
+     double m_heard{}; // the tracker's latest beat, if m_heardPeriod is not 0
+     double m_heardPeriod{};
+diff --git a/src/engine/wax/waxtaps.cpp b/src/engine/wax/waxtaps.cpp
+new file mode 100644
+index 0000000..5e5c5cb
+--- /dev/null
++++ b/src/engine/wax/waxtaps.cpp
+@@ -0,0 +1,82 @@
++#include "engine/wax/waxtaps.h"
++
++#include <algorithm>
++#include <cmath>
++
++#include "engine/wax/waxgrid.h"
++
++namespace {
++
++// From 48 to 240 beats a minute. On the 1 of every bar is slower than that.
++constexpr double kShortest = 0.25;
++constexpr double kLongest = 1.25;
++// One comes this much sooner than the others did, or later, at most.
++constexpr double kSooner = 0.75;
++constexpr double kLater = 1.33;
++// They are this far, in beats, from where they would be if they were even: of all of them the
++// mean square.
++constexpr double kUneven = 0.09;
++// Seconds that one tap is off.
++constexpr double kHand = 0.014;
++
++/// The sum of the squares of 0 to n - 1, from their middle.
++double spread(int n) {
++    return n * (static_cast<double>(n) * n - 1) / 12;
++}
++
++} // namespace
++
++void WaxTaps::tap(double frame, int count) {
++    if (m_taps > 0) {
++        const double since = frame - m_at[m_taps - 1];
++        const double before = m_taps > 1 ? (m_at[m_taps - 1] - m_at[0]) / (m_taps - 1) : since;
++        if (since < kShortest * m_sampleRate || since > kLongest * m_sampleRate ||
++                since < kSooner * before || since > kLater * before) {
++            m_taps = 0;
++        }
++    }
++    if (m_taps == static_cast<int>(m_at.size())) {
++        std::copy(m_at.begin() + 1, m_at.end(), m_at.begin());
++        m_taps--;
++        m_count = WaxGrid::countOf(m_count);
++    }
++    if (m_taps == 0) {
++        m_count = count;
++    }
++    m_at[m_taps++] = frame;
++}
++
++WaxTap WaxTaps::tapped() const {
++    if (m_taps < kLeast) {
++        return {};
++    }
++    // A line through all of them.
++    const double middle = (m_taps - 1) / 2.0;
++    double mean = 0;
++    double slope = 0;
++    for (int i = 0; i < m_taps; i++) {
++        const double at = m_at[i] - m_at[0];
++        mean += at / m_taps;
++        slope += (i - middle) * at / spread(m_taps);
++    }
++    double uneven = 0;
++    for (int i = 0; i < m_taps; i++) {
++        const double off = m_at[i] - m_at[0] - mean - (i - middle) * slope;
++        uneven += off * off / m_taps;
++    }
++    if (uneven > kUneven * kUneven * slope * slope) {
++        return {};
++    }
++    const int beat = m_taps / 2;
++    WaxTap tap;
++    tap.taps = m_taps;
++    tap.framesPerBeat = slope;
++    tap.beat = m_at[0] + mean + (beat - middle) * slope;
++    tap.count = WaxGrid::countOf(m_count - 1 + beat);
++    return tap;
++}
++
++// static
++double WaxTaps::isOffBy(const WaxTap& tap, double sampleRate) {
++    return kHand * sampleRate / tap.framesPerBeat / std::sqrt(spread(tap.taps));
++}
+diff --git a/src/engine/wax/waxtaps.h b/src/engine/wax/waxtaps.h
+new file mode 100644
+index 0000000..dd7aee1
+--- /dev/null
++++ b/src/engine/wax/waxtaps.h
+@@ -0,0 +1,45 @@
++#pragma once
++
++#include <array>
++
++/// What it says when the DJ taps along with a record: the beats are about so far apart, one of
++/// them is about there, and that one is number `count` in its bar.
++struct WaxTap {
++    int taps{}; // so many they were, and the more, the surer; 0: it says nothing
++    double framesPerBeat{};
++    double beat{};
++    int count{1};
++};
++
++/// The DJ says which beat this is, again and again, and in time: from the third one in a row on,
++/// that is a tempo. A hand is off by 20 ms or so each time, but not by the same.
++///
++/// For one thread; allocates nothing.
++class WaxTaps {
++  public:
++    static constexpr int kLeast = 3;
++
++    explicit WaxTaps(double sampleRate = 48000)
++            : m_sampleRate(sampleRate) {
++    }
++    void setSampleRate(double sampleRate) {
++        m_sampleRate = sampleRate;
++        forget();
++    }
++    void forget() {
++        m_taps = 0;
++    }
++    /// The beat on this frame has this number in its bar, says the DJ. In a row only the first
++    /// one says so: the next ones may be the same button.
++    void tap(double frame, int count);
++    /// The row up to now.
++    WaxTap tapped() const;
++    /// How far off, as a part of it, the tempo of a row is, give or take.
++    static double isOffBy(const WaxTap& tap, double sampleRate);
++
++  private:
++    double m_sampleRate;
++    int m_taps{};
++    int m_count{1}; // of the first one that is kept
++    std::array<double, 16> m_at{};
++};
+diff --git a/src/engine/wax/waxtracker.cpp b/src/engine/wax/waxtracker.cpp
+index 3aa6840..d0b86e8 100644
+--- a/src/engine/wax/waxtracker.cpp
++++ b/src/engine/wax/waxtracker.cpp
+@@ -62,8 +62,21 @@ void WaxTracker::run() {
+     std::int64_t fed = 0;
+     int listening = 0;
+     News news = m_news.getValue();
++    int tapped = m_tap.getValue().number;
+     WaxMatch match;
+     Comparison comparison = m_comparison.getValue();
++    const auto tell = [&] {
++        djmt1_beats_state state;
++        djmt1_beats_get(pBeats.get(), &state);
++        news.number++;
++        news.listening = listening;
++        news.tapped = tapped;
++        news.beats.music = state.hears == DJMT1_MUSIC;
++        news.beats.locked = state.locked != 0;
++        news.beats.framesPerBeat = state.frames_per_beat;
++        news.beats.beat = static_cast<double>(origin) + state.beat;
++        m_news.setValue(news);
++    };
+     while (!m_stop) {
+         if (m_chore) {
+             m_chore();
+@@ -83,6 +96,18 @@ void WaxTracker::run() {
+             // listen() may have come just before this was last said, of what was heard before.
+             m_heardTo.store(fed, std::memory_order_release);
+         }
++        const Tap tap = m_tap.getValue();
++        // If that is about what listen() has said only just now, it is for the next time round.
++        if (tap.number != tapped && tap.listening <= listening) {
++            tapped = tap.number;
++            if (tap.listening == listening) {
++                djmt1_beats_tap(pBeats.get(),
++                        60 * kDecides / tap.tap.framesPerBeat,
++                        tap.tap.beat - static_cast<double>(origin),
++                        tap.tap.taps);
++                tell();
++            }
++        }
+         if (end - fed < kBlock) {
+             msleep(5);
+             continue;
+@@ -93,15 +118,7 @@ void WaxTracker::run() {
+         const std::int64_t before = fed - origin;
+         fed += kBlock;
+         if ((fed - origin) / kDecides != before / kDecides) {
+-            djmt1_beats_state state;
+-            djmt1_beats_get(pBeats.get(), &state);
+-            news.number++;
+-            news.listening = listening;
+-            news.beats.music = state.hears == DJMT1_MUSIC;
+-            news.beats.locked = state.locked != 0;
+-            news.beats.framesPerBeat = state.frames_per_beat;
+-            news.beats.beat = static_cast<double>(origin) + state.beat;
+-            m_news.setValue(news);
++            tell();
+         }
+         if ((fed - origin) / kCompares != before / kCompares) {
+             const WaxMatch::Loop loop = m_loop.getValue();
+diff --git a/src/engine/wax/waxtracker.h b/src/engine/wax/waxtracker.h
+index 1f5e923..2d2b32c 100644
+--- a/src/engine/wax/waxtracker.h
++++ b/src/engine/wax/waxtracker.h
+@@ -20,6 +20,7 @@ class WaxTracker : public QThread {
+     struct News {
+         int number{};    // one more every second
+         int listening{}; // what listen() returned for what this is about
++        int tapped{};    // and what tapped() did when that was last taken into account
+         WaxBeats beats;
+     };
+     struct Comparison {
+@@ -49,6 +50,12 @@ class WaxTracker : public QThread {
+     void rest() {
+         m_from.store(-1, std::memory_order_release);
+     }
++    /// The audio thread: the DJ has tapped along with it. There is news of that at once.
++    int tapped(const WaxTap& tap) {
++        m_tapped++;
++        m_tap.setValue({m_tapped, m_listen.load(std::memory_order_relaxed), tap});
++        return m_tapped;
++    }
+     News news() const {
+         return m_news.getValue();
+     }
+@@ -70,12 +77,20 @@ class WaxTracker : public QThread {
+     void run() override;
+ 
+   private:
++    struct Tap {
++        int number{};
++        int listening{};
++        WaxTap tap;
++    };
++
+     const WaxHistory* const m_pHistory;
+     const std::function<void()> m_chore;
+     std::atomic<bool> m_stop;
+     std::atomic<int> m_listen; // counts the times it was told to
+     std::atomic<std::int64_t> m_from;
+     std::atomic<std::int64_t> m_heardTo;
++    int m_tapped{}; // the audio thread's
++    ControlValueAtomic<Tap> m_tap;
+     ControlValueAtomic<News> m_news;
+     ControlValueAtomic<WaxMatch::Loop> m_loop;
+     ControlValueAtomic<Comparison> m_comparison;
+diff --git a/src/test/waxdeck_test.cpp b/src/test/waxdeck_test.cpp
+index c1eead5..98ce598 100644
+--- a/src/test/waxdeck_test.cpp
++++ b/src/test/waxdeck_test.cpp
+@@ -134,10 +134,10 @@ class WaxDeckTest : public MixxxTest {
+     }
+ 
+     /// Where the record's own beats are, to within 8 ms.
+-    void expectOnTheBeat(double beat) {
++    void expectOnTheBeat(double beat, double ms = 8) {
+         double off = get("wax_beat_distance") - (beat - std::floor(beat));
+         off -= std::round(off);
+-        EXPECT_LT(std::abs(off) * 60000 / get("wax_bpm"), 8);
++        EXPECT_LT(std::abs(off) * 60000 / get("wax_bpm"), ms);
+     }
+ 
+     /// How many ms the loop is ahead of a record that was moved by so many beats: by the
+@@ -891,13 +891,42 @@ TEST_F(WaxDeckTest, TheDjsCorrections) {
+     EXPECT_EQ(3, get("wax_count"));
+ }
+ 
+-TEST_F(WaxDeckTest, TappedAlongAndThenTheTempoIsPutRight) {
+-    // The tracker takes it for twice or half as fast. The DJ taps 1, 2, 3 and 4 to the record
+-    // all the same, and only then says so.
++TEST_F(WaxDeckTest, TappedAlongThereIsATempoAtTheThirdTap) {
++    // By itself the tracker takes 6 seconds and more.
++    const TestRecord record(48000 * 60 / 97.3, 24);
++    play(record.sound, 0.5);
++    ASSERT_EQ(0, get("wax_bpm"));
++    const auto tap = [&](int beat, double late) {
++        // What is pressed now is what was heard two buffers ago.
++        play(record.sound, (beat * record.beat + 2 * frames) / 48000 + late);
++        press("wax_count_set_1");
++        play(record.sound, at / 48000.0 + 0.02);
++    };
++    tap(2, 0.010);
++    tap(3, -0.020);
++    EXPECT_EQ(0, get("wax_bpm"));
++    tap(4, -0.015);
++    EXPECT_NEAR(97.3, get("wax_bpm"), 3);
++    EXPECT_EQ(3, get("wax_count"));
++    play(record.sound, at / 48000.0 + 0.1);
++    EXPECT_NEAR(97.3, get("wax_bpm"), 0.7);
++    expectOnTheBeat(at / record.beat, 12);
++    while (at < 22 * 48000) {
++        play(record.sound, at / 48000.0 + 0.31);
++        EXPECT_NEAR(97.3, get("wax_bpm"), at > 7 * 48000 ? 0.2 : 0.7);
++        const double beat = at / record.beat;
++        if (std::abs(beat - std::round(beat)) > 0.1) {
++            EXPECT_EQ((static_cast<int>(beat) + 2) % 4 + 1, get("wax_count")) << beat;
++        }
++        expectOnTheBeat(beat, at > 7 * 48000 ? 8 : 12);
++    }
++}
++
++TEST_F(WaxDeckTest, TappedAlongTheTempoIsAsFastAsTheTaps) {
++    // The tracker takes it for twice or half as fast.
+     const TestRecord record(24000, 20);
+-    for (const auto& [wrong, right] : {std::pair{"wax_beats_double", "wax_beats_halve"},
+-                 std::pair{"wax_beats_halve", "wax_beats_double"}}) {
+-        SCOPED_TRACE(right);
++    for (const char* const wrong : {"wax_beats_double", "wax_beats_halve"}) {
++        SCOPED_TRACE(wrong);
+         fresh();
+         play(record.sound, 13.8);
+         press(wrong);
+@@ -905,17 +934,46 @@ TEST_F(WaxDeckTest, TappedAlongAndThenTheTempoIsPutRight) {
+             play(record.sound, 13.52 + 0.5 * count); // beat 28 is the 1
+             ControlObject::set(ConfigKey(kGroup, "wax_count_set"), count);
+         }
+-        play(record.sound, 15.6);
+-        press(right);
+         for (int beat = 32; beat < 38; beat++) {
+             play(record.sound, 0.5 * beat + 0.05);
+             EXPECT_EQ(beat % 4 + 1, get("wax_count"));
+-            EXPECT_NEAR(120, get("wax_bpm"), 0.2);
++            EXPECT_NEAR(120, get("wax_bpm"), 0.3);
+             expectOnTheBeat(at / record.beat);
+         }
+     }
+ }
+ 
++TEST_F(WaxDeckTest, TapsOfTheLastRecordAreNotKept) {
++    // Two on one, and the third on the next.
++    const std::vector<CSAMPLE> sound = moved(TestRecord(24000, 30), 3.2, 3.9, 0.3);
++    play(sound, 2.5);
++    press("wax_count_set_1");
++    play(sound, 3.1);
++    press("wax_count_set_1");
++    play(sound, 4.2);
++    press("wax_count_set_1");
++    play(sound, 4.7);
++    press("wax_count_set_1");
++    play(sound, 5);
++    EXPECT_EQ(0, get("wax_bpm"));
++}
++
++TEST_F(WaxDeckTest, UnderALoopTheTapsAreTheLoops) {
++    const TestRecord record(24000, 30);
++    play(record.sound, 14.05);
++    press("wax_loop_last");
++    play(record.sound, 16.05);
++    ASSERT_EQ(2, get("wax_loop_state"));
++    // A little faster than it is.
++    for (int i = 0; i < 6; i++) {
++        play(record.sound, 16.05 + 0.48 * i);
++        press("wax_count_set_1");
++    }
++    play(record.sound, 20);
++    EXPECT_NEAR(120, get("wax_bpm"), 0.2);
++    EXPECT_EQ(2, get("wax_loop_state"));
++}
++
+ TEST_F(WaxDeckTest, PutRightUnderALoopTheTwoHaveTheirOnesTogether) {
+     // The loop keeps its beats, half as long or twice as long as the record's from then on. It
+     // goes back at the end of a bar of its own, and that has to be on a 1 of the record's, or on
+diff --git a/src/test/waxgrid_test.cpp b/src/test/waxgrid_test.cpp
+index 982ebf0..93d067d 100644
+--- a/src/test/waxgrid_test.cpp
++++ b/src/test/waxgrid_test.cpp
+@@ -983,4 +983,133 @@ TEST(WaxGridTest, TheDjsCorrections) {
+     EXPECT_NEAR(before + 96, grid.beatAt(0), 1e-6);
+ }
+ 
++/// So many taps in a row, the one in the middle there.
++WaxTap taps(int number, double beat, double framesPerBeat, int count = 1) {
++    WaxTap tap;
++    tap.taps = number;
++    tap.beat = beat;
++    tap.framesPerBeat = framesPerBeat;
++    tap.count = count;
++    return tap;
++}
++
++TEST(WaxGridTest, TappedThereIsABeatAtOnce) {
++    WaxGrid grid(kRate);
++    const double now = 100 * kBeat;
++    const WaxTap tap = grid.tapped(taps(3, now - 1.1 * kBeat, kBeat, 2), now);
++    EXPECT_EQ(3, tap.taps);
++    EXPECT_DOUBLE_EQ(now - 1.1 * kBeat, tap.beat);
++    EXPECT_DOUBLE_EQ(kBeat, tap.framesPerBeat);
++    ASSERT_TRUE(grid.isValid());
++    EXPECT_TRUE(grid.isCounted());
++    EXPECT_NEAR(0, off(grid, now - 1.1 * kBeat), 1e-9);
++    EXPECT_EQ(2, grid.count(grid.nearest(now - 1.1 * kBeat)));
++    EXPECT_EQ(1, grid.count(grid.nearest(now + 1.9 * kBeat)));
++}
++
++TEST(WaxGridTest, TheTrackerKnowsBetterWhereTheTapsAre) {
++    WaxGrid grid(kRate);
++    double now = 100 * kBeat;
++    grid.tapped(taps(3, now - kBeat, 1.02 * kBeat, 2), now);
++    // The beats were a little later, and closer together. It is a while until it is sure of that.
++    for (const double period : {1.01 * kBeat, 0.997 * kBeat, 1.001 * kBeat, kBeat}) {
++        now += kRate;
++        grid.update(heard(now - 0.3 * kBeat, period), now);
++        EXPECT_DOUBLE_EQ(period, grid.framesPerBeat());
++        EXPECT_NEAR(0, off(grid, now - 0.3 * kBeat), 1e-9);
++    }
++    // It is the same beat still: 8 have gone by, and one before.
++    EXPECT_EQ(3, grid.count(grid.nearest(now - 0.3 * kBeat)));
++}
++
++TEST(WaxGridTest, TappedAlongWithAKnownTempoOnlyTheirPlaceIsNew) {
++    for (const double shift : {0.0, 0.5, 0.25, -0.2}) {
++        SCOPED_TRACE(shift);
++        WaxGrid grid(kRate);
++        double now = 0;
++        for (; now < 30 * kRate; now += kRate) {
++            grid.update(heard(0), now);
++        }
++        const double beat = 60 * kBeat + shift * kBeat;
++        now = beat + 1.1 * kBeat;
++        const WaxTap tap = grid.tapped(taps(3, beat, 1.03 * kBeat, 2), now);
++        EXPECT_NEAR(kBeat, tap.framesPerBeat, 1e-6);
++        EXPECT_LE(10, tap.taps); // and nobody needs to doubt that
++        EXPECT_NEAR(kBeat, grid.framesPerBeat(), 1e-6);
++        EXPECT_NEAR(0, off(grid, beat), 1e-6);
++        EXPECT_EQ(2, grid.count(grid.nearest(beat)));
++        // The next taps in the row are no more than that either.
++        EXPECT_NEAR(kBeat, grid.tapped(taps(4, beat, 0.99 * kBeat, 2), now + kBeat).framesPerBeat, 1e-6);
++    }
++}
++
++TEST(WaxGridTest, TappedOnTheBeatItStaysWhereItIs) {
++    WaxGrid known(kRate);
++    for (double now = 0; now < 30 * kRate; now += kRate) {
++        known.update(heard(0), now);
++    }
++    // A hand may be early all the time, or late.
++    for (const double hand : {-0.04, 0.04}) {
++        for (const double factor : {1.0, 0.5, 2.0}) {
++            SCOPED_TRACE(hand);
++            SCOPED_TRACE(factor);
++            WaxGrid grid = known;
++            const WaxTap tap = grid.tapped(
++                    taps(4, (60 + hand) * kBeat, 1.01 * factor * kBeat, 3), 62 * kBeat);
++            EXPECT_NEAR(60 * kBeat, tap.beat, 1e-6);
++            EXPECT_NEAR(0, off(grid, 60 * kBeat), 1e-6);
++            EXPECT_EQ(3, grid.count(grid.nearest(60 * kBeat)));
++        }
++    }
++}
++
++TEST(WaxGridTest, TappedTwiceAsFastOrHalf) {
++    for (const double factor : {0.5, 2.0}) {
++        SCOPED_TRACE(factor);
++        WaxGrid grid(kRate);
++        grid.update(heard(0), 0);
++        const int epoch = grid.epoch();
++        const WaxTap tap = grid.tapped(taps(4, 20 * kBeat, 1.01 * factor * kBeat), 22 * kBeat);
++        EXPECT_NEAR(factor * kBeat, tap.framesPerBeat, 1e-6);
++        EXPECT_NEAR(factor * kBeat, grid.framesPerBeat(), 1e-6);
++        EXPECT_NE(epoch, grid.epoch());
++        // The tracker has been told, and says the same.
++        grid.update(heard(20 * kBeat, factor * kBeat), 24 * kBeat);
++        EXPECT_NEAR(factor * kBeat, grid.framesPerBeat(), 1e-6);
++    }
++}
++
++TEST(WaxGridTest, TappedAtAnotherTempoItTakesOneMore) {
++    WaxGrid grid(kRate);
++    grid.update(heard(0), 0);
++    // Four thirds of it: that is what the tracker takes some songs for.
++    EXPECT_EQ(0, grid.tapped(taps(3, 20 * kBeat, 0.75 * kBeat), 21 * kBeat).taps);
++    EXPECT_NEAR(kBeat, grid.framesPerBeat(), 1e-6);
++    EXPECT_EQ(4, grid.tapped(taps(4, 20 * kBeat, 0.75 * kBeat), 22 * kBeat).taps);
++    EXPECT_NEAR(0.75 * kBeat, grid.framesPerBeat(), 1e-6);
++}
++
++TEST(WaxGridTest, WhatTheDjSaysAfterTappingHolds) {
++    const auto withTaps = [] {
++        WaxGrid grid(kRate);
++        grid.tapped(taps(4, 0, kBeat), 2 * kBeat);
++        return grid;
++    };
++    // The tracker goes on as it was told by the taps.
++    const auto listens = [](WaxGrid* pGrid) {
++        for (int second = 1; second <= 20; second++) {
++            pGrid->update(heard(0), 2 * kBeat + second * kRate);
++        }
++    };
++    WaxGrid half = withTaps();
++    half.shift(kBeat / 2, 3 * kBeat);
++    listens(&half);
++    EXPECT_NEAR(0, off(half, 80.5 * kBeat), 0.01);
++    WaxGrid slow = withTaps();
++    slow.halveTempo();
++    listens(&slow);
++    EXPECT_NEAR(2 * kBeat, slow.framesPerBeat(), 1e-6);
++    EXPECT_NEAR(0, off(slow, 80 * kBeat), 0.01);
++}
++
+ } // namespace
+diff --git a/src/test/waxtaps_test.cpp b/src/test/waxtaps_test.cpp
+new file mode 100644
+index 0000000..42e15ca
+--- /dev/null
++++ b/src/test/waxtaps_test.cpp
+@@ -0,0 +1,99 @@
++#include "engine/wax/waxtaps.h"
++
++#include <gtest/gtest.h>
++
++#include <initializer_list>
++
++namespace {
++
++constexpr double kBeat = 24000; // 120 bpm at 48 kHz
++
++WaxTap tapped(WaxTaps* pTaps, std::initializer_list<double> beats, int count = 1) {
++    for (const double beat : beats) {
++        pTaps->tap(100000 + beat * kBeat, count);
++    }
++    return pTaps->tapped();
++}
++
++TEST(WaxTapsTest, TheThirdOneMakesItATempo) {
++    WaxTaps taps;
++    EXPECT_EQ(0, tapped(&taps, {0}).taps);
++    EXPECT_EQ(0, tapped(&taps, {1}).taps);
++    const WaxTap tap = tapped(&taps, {2});
++    EXPECT_EQ(3, tap.taps);
++    EXPECT_NEAR(kBeat, tap.framesPerBeat, 1e-6);
++    EXPECT_NEAR(100000 + kBeat, tap.beat, 1e-6);
++}
++
++TEST(WaxTapsTest, TheFirstOneSaysWhichBeatItIs) {
++    // The same button again and again, or one after the other.
++    for (const int next : {0, 1}) {
++        WaxTaps taps;
++        int count = 4;
++        for (int i = 0; i < 6; i++) {
++            taps.tap(i * kBeat, count);
++            count = count % 4 + next;
++            const WaxTap tap = taps.tapped();
++            if (i >= 2) {
++                EXPECT_EQ((3 + static_cast<int>(tap.beat / kBeat + 0.5)) % 4 + 1, tap.count) << i;
++            }
++        }
++    }
++}
++
++TEST(WaxTapsTest, AHandIsNeverQuiteEven) {
++    WaxTaps taps;
++    const WaxTap tap = tapped(&taps, {0.04, 0.97, 2.02, 2.95, 4.03, 5.01, 5.98, 7.02});
++    EXPECT_EQ(8, tap.taps);
++    EXPECT_NEAR(1, tap.framesPerBeat / kBeat, 0.004);
++    const double beat = (tap.beat - 100000) / kBeat;
++    EXPECT_NEAR(4, beat, 0.02);
++}
++
++TEST(WaxTapsTest, WhatIsNotEvenIsNoTempo) {
++    WaxTaps taps;
++    EXPECT_EQ(0, tapped(&taps, {0, 1, 1.6}).taps);
++    EXPECT_EQ(0, tapped(&taps, {10, 11, 12.45}).taps);
++    // Each a little longer than the last.
++    EXPECT_EQ(0, tapped(&taps, {20, 20.8, 21.8, 23.1}).taps);
++}
++
++TEST(WaxTapsTest, AfterAPauseItIsAnotherRow) {
++    WaxTaps taps;
++    EXPECT_EQ(3, tapped(&taps, {0, 1, 2}).taps);
++    EXPECT_EQ(0, tapped(&taps, {6}, 3).taps);
++    EXPECT_EQ(0, tapped(&taps, {7}, 3).taps);
++    const WaxTap tap = tapped(&taps, {8}, 3);
++    EXPECT_EQ(3, tap.taps);
++    EXPECT_EQ(4, tap.count); // of the one in the middle
++}
++
++TEST(WaxTapsTest, OnTheOneOfEveryBarIsNoTempo) {
++    WaxTaps taps;
++    EXPECT_EQ(0, tapped(&taps, {0, 4, 8, 12}).taps); // two seconds
++    // Nor is what no hand taps along with.
++    EXPECT_EQ(0, tapped(&taps, {100, 100.3, 100.6, 100.9}).taps); // 400 bpm
++}
++
++TEST(WaxTapsTest, OfALongRowTheLastOnesCount) {
++    WaxTaps taps;
++    double at = 0;
++    for (int i = 0; i < 60; i++) {
++        taps.tap(at, 1);
++        at += i < 30 ? kBeat : 1.02 * kBeat;
++    }
++    const WaxTap tap = taps.tapped();
++    EXPECT_NEAR(1.02 * kBeat, tap.framesPerBeat, 1);
++    // Tap 30 was at 30 beats, and those after it are 1.02 apart.
++    EXPECT_EQ(static_cast<int>(tap.beat / kBeat / 1.02 + 30 * (1 - 1 / 1.02) + 0.5) % 4 + 1, tap.count);
++}
++
++TEST(WaxTapsTest, Forgotten) {
++    WaxTaps taps;
++    tapped(&taps, {0, 1, 2});
++    taps.forget();
++    EXPECT_EQ(0, taps.tapped().taps);
++    EXPECT_EQ(0, tapped(&taps, {3, 4}).taps);
++}
++
++} // namespace
+-- 
+2.50.0
+

@@ -148,8 +148,13 @@ of the detector's own):
 
   A loop's beats come from the record's, so they move along. Those of a loop that is no longer in time with the record move by
   half a beat only, by themselves.
-- **Half or double tempo** (SHIFT + hot cue 2 or 3): the beat that was counted last stays a beat and keeps its number, so one can
-  tap 1, 2, 3, 4 along with the record and put the tempo right afterwards. If nobody has counted, the one stays the one. A loop
+- **Tapped along** (`waxtaps`): three or more in a row that are 0.25 to 1.25 s apart and even are a tempo, a line through all of them.
+  The first says which number it is, the next ones only that they are the next beats: on CUE they are all "the one". The detector is
+  told (`djmt1_beats_tap`), finds the beats near the taps in what it has heard, and answers at once; for 9 s it is taken at its word.
+  A tempo that is known already is not tapped any better: at the same, twice or half of it only the place is new, and not even that
+  if it is within 0.1 of a beat, for a hand is early as a rule. Another tempo altogether takes a fourth tap.
+- **Half or double tempo** (SHIFT + hot cue 2 or 3): the beat that was counted last stays a beat and keeps its number. If nobody has
+  counted, the one stays the one. A loop
   that is in time keeps the length of its beats, and has its ones where the record now has them.
 - **A moved pitch fader**, at once or ridden slowly, shows as a change of period. The beats since then are made up for from
   4.3 s back, or from when a hot cue or the half beat last put them right (not from a nudge of 2 ms), and the detector's own beats

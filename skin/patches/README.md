@@ -57,8 +57,9 @@ do not want and the rest still apply.
 | 0025 the Filter effect is silent at both ends | with the filter knob all the way to the left a kick is still heard, about 20 dB quieter |
 | 0026 the needle is up when the groove's hiss is gone | the needle in the hand counts as music, and what the box knew of the last record goes on for the next one |
 | 0027 the next track on the same side has a tempo of its own | with the needle down from one track to the next, one in ten to one in five of the next ones is not read right for more than a minute, and its loops have the wrong length |
+| 0028 tapped along, a record has a beat at the third tap | a new record has its beat after 6 to 20 seconds, and tapping along on CUE or the hot cue pads only says which beat is the one |
 
-0007, 0013 to 0027 cost features. The rest are cosmetic, and the skin is built to
+0007, 0013 to 0028 cost features. The rest are cosmetic, and the skin is built to
 degrade quietly without them.
 
 There is no 0012 here. It was wet-only effect units, for post-fader effects

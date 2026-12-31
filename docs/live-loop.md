@@ -23,7 +23,7 @@ With thru on and a record playing:
 | AUTO LOOP, turn | how many beats: 1, 2, 4, 8 or 16. A running loop changes with it |
 | AUTO LOOP, push | loop from here: starts at the nearest beat, is heard while it fills, then repeats. **Push again: back to the record** at the end of the bar |
 | SHIFT + push | loop the beats that just played, at once. While it loops: back on the next beat |
-| **CUE** (next to PLAY) | "this beat is the 1". Its light is on at every 1, so you see where the box has it |
+| **CUE** (next to PLAY) | "this beat is the 1". Its light is on at every 1, so you see where the box has it. **Tapped along from the 1**, there is a tempo at the third tap |
 | hot cue 1 to 4 | the same for any of the four beats. Their lights count along |
 | hot cue 1 to 4 while a loop plays | hold one: that beat of the bar plays again and again, in time. Let go, and the loop is where it would have been. [Two other ways](#slicing-it) can be chosen |
 | SHIFT + hot cue 1, 2, 3 | puts the beat *detector* right: it is half a beat over (once more: back again); it counts twice as fast as the record is; half as fast |
@@ -47,14 +47,18 @@ cannot hear it, and the lamp says how it would come back if you let go now:
 
 In the colour schemes of one hue both rings look alike. A dot is a dot in all of them.
 
+- <a id="tapping-along"></a>**You hear the beat before the box does?** Tap along on CUE, from the one, or 1, 2, 3, 4 on the hot cue pads. At the
+  third tap the count runs, and the loop button works. You need not be exact, nor stop after three: the box looks for the beats near
+  your taps, and from then on it goes by the sound. Without tapping it takes 7 s for half of the records, and up to 20 for some.
 - **The count starts on the wrong beat** three times out of four, because the detector hears beats, not bars. Press
   CUE on the one (or hot cue 1, or tap 1, 2, 3, 4 along with it). It stays right from then on, also through a loop, until the needle is
   lifted. The CUE of the headphones, at the fader, has nothing to do with it. Pressed before the count runs, it is remembered, and the count starts from it. If nothing was pressed, a loop's first
   beat counts as the one.
 - **If the lights run at half or twice the speed,** the detector has mistaken the tempo. It hears 75 to 150 bpm and no other: drum and bass at
-  174 comes out as 87, a slow record at 70 as 140. Put it right with SHIFT + hot cue 3 or 2, before or after counting: the beat you
-  tapped last keeps its number. That changes how the beats are counted, and so how long the *next* loop of 4 is, but nothing that you
+  174 comes out as 87, a slow record at 70 as 140. Tap along as fast as you count, on CUE from the
+  one: three taps, and it counts like you. Or put it right with SHIFT + hot cue 3 or 2: the beat you tapped last keeps its number. That changes how the beats are counted, and so how long the *next* loop of 4 is, but nothing that you
   hear. To make a loop longer or shorter, turn the knob.
+- **If the tempo is another one altogether,** tap four times: one more than for half or twice, so that a slip is not enough.
 - **If the lights change between the beats,** the detector is half a beat over. In 2 or 3 of 81 songs it was, from start to finish.
   Press CUE on the one all the same: pressed between two of its beats, it takes yours at once. About a quarter of a beat over
   it has to be told twice, because one press could be a slip.
