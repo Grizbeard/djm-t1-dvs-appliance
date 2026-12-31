@@ -142,8 +142,44 @@ pages:
         - ["Pad: press", "Set: jumps to the cue. Paused, it plays while held and goes back when let go. Empty: sets a cue here.", "Plays / stops sampler 1–4 (deck A) or 5–8 (deck B). Empty: loads the selected track.", "Loops from that hot cue, at the loop length. Again: leaves the loop. Empty: sets the cue first.", "Hold: rolls 1/8, 1/4, 1/2, 1 beat. Let go: the track carries on where it would have been."]
         - ["[SHIFT] + pad", "CLEAR: deletes the cue.", "EJECT: empties the sampler.", "Deletes the cue.", "—"]
         - ["BANK", "Pads switch between cues 1–4 and 5–8 (lit: 5–8). The screen's cue row follows.", "Play while held / play on press.", "As in HOT CUE.", "Lit: rolls are 1/32, 1/16, 1/8, 1/4."]
-        - ["[SHIFT] + BANK", "—", "Repeat on / off.", "—", "—"]
+        - ["[SHIFT] + BANK", "This beat is the 1 of the bar: the track's bar lines move there, for good.", "Repeat on / off.", "—", "—"]
         - ["Pad lamp", "Cue set.", "Sampler loaded.", "Cue set.", "Roll running."]
+
+  - id: record
+    title: With a record on thru
+    note: "Two switches on the screen first: a deck's [thru], and under options → controller → select: hot cues and, [sampler]. On thru none of this touches the track that is still loaded on the deck. Each part of it can be switched off on the options page, under records and controller."
+    tables:
+      - caption: The record and its loop
+        head: ["", Press, "[SHIFT] + press"]
+        rows:
+          - ["AUTO LOOP, turn", "How many beats a loop gets: 1, 2, 4, 8 or 16. A loop that plays changes with it.", "The beat 2 ms earlier or later. With the pads on SAMPLER: how loud the four are."]
+          - ["AUTO LOOP", "Loops from here. Again: back to the record at the end of the bar.", "Loops the beats that just played. While it loops: back to the record on the next beat."]
+          - ["CUE (beside ▶)", "This beat is the 1. Tapped along from the 1, there is a tempo at the third tap.", "—"]
+          - ["Pads, HOT CUE", "This beat is 1, 2, 3, 4: the lamps count along. While a loop plays: held, that beat of the bar repeats.", "Puts the count right. Pad 1: it is half a beat over. Pad 2: it is twice as fast as the record. Pad 3: half as fast."]
+          - ["CUE (TAP)", "Headphones, as ever.", "Listens for the tempo again."]
+      - caption: The pads on SAMPLER hold loops of the record
+        head: [The pad, Press, "[SHIFT] + press", Lamp]
+        rows:
+          - ["is empty", "Takes 4, 8 or 16 beats from the nearest 1. Nobody hears it.", "—", "Dim."]
+          - ["is taking", "That is enough: ends with the nearest of 1, 2 or 4 bars.", "Drops it.", "Blinks fast."]
+          - ["is ready", "Starts on the next 1.", "Empties the pad.", "On."]
+          - ["plays", "Stops at the end of the bar.", "Stops at once and empties the pad.", "Off for a moment on every beat."]
+          - ["is about to start or stop", "Does not start. Or stops at once.", "Empties the pad.", "Blinks fast."]
+      - caption: "The parts of a loop: hold its pad until the screen shows drums, bass, vocals, other"
+        head: ["", What it does]
+        rows:
+          - ["Pad", "That part is off, or on again. Held: only for as long as it is held."]
+          - ["[SHIFT] + pad", "Only this part. Once more: all four."]
+          - ["BANK", "Back to the loops. What is off stays off. (PAD MODE leads to the hot cues, and once more to the loops.)"]
+    notes:
+      - head: While the deck itself loops
+        text: "Tap an empty pad and the sampler goes on with the loop, while the record is quiet: lift the needle and the deck is free. Hold it and it gets a copy that nobody hears. AUTO LOOP brings the record back."
+      - head: On the screen
+        text: "The strip along the bottom shows the eight pads. A touch on a field is a press on that pad. The letters D B V O light up when the loop's parts are ready, about 13 seconds after it was taken."
+      - head: How loud
+        text: "The samplers come into the mixer after its faders. A loop starts as loud as the record was on its channel, if CH1 and CH2 MIDI are lit, and [SHIFT] + AUTO LOOP turns it from then on."
+      - head: Split cue
+        text: "Options → controller → split cue, on. While a channel's fader is all the way down, its deck is on your left ear and what the room hears on the right one, and [split] is lit on the screen. CH1 and CH2 MIDI have to be lit and stay lit, and HEADPHONES MIXING turned to CUE."
 
   - id: global
     title: Global, mixer and SHIFT
@@ -176,7 +212,7 @@ pages:
       - n: 4
         name: MIDI CH1 / CH2 buttons, UTILITY
         entries:
-          - ["", "The mixer's own settings. CH1 and CH2 MIDI can stay off: the mapping ignores the mixer section's MIDI."]
+          - ["", "The mixer's own settings. With CH1 and CH2 MIDI lit the mixer says where trim and faders are: light them for loops of a record and for split cue. Otherwise they can stay off."]
     notes:
       - head: Mixer section
         text: "Trim, EQ, channel faders, crossfader, headphones, master, booth and mic/aux are the DJM-T1's analogue mixer and work as Pioneer's manual describes. Set each channel's input selector to USB: deck A plays on channel 1, deck B on channel 2. The turntables' timecode reaches Mixxx whatever the selector says."

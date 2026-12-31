@@ -279,6 +279,8 @@ footer.r { text-align: right; }
 .item li .txt { display: block; color: #3a3a3a; }
 .item li.plain .txt { color: #3a3a3a; }
 .cols { column-count: 2; column-gap: 8mm; }
+.cols.after { margin-top: 5mm; }
+.cols.after .note { break-inside: avoid; }
 .side { display: flex; gap: 6mm; align-items: flex-start; }
 .side .fig { flex: none; }
 .side .text { flex: 1; }
@@ -346,6 +348,16 @@ def build():
     out.append(page("Operation", body, pno["operation"]))
 
     for p in content["pages"]:
+        if "crop" not in p and "figures" not in p:      # words and tables only
+            body = ""
+            if p.get("note"):
+                body += '<div class="note">%s</div>' % rich(p["note"])
+            body += "".join(table_html(t) for t in p["tables"])
+            body += '<div class="cols after">%s</div>' % "".join(
+                '<div class="note"><b class="h">%s</b>%s</div>' % (rich(n["head"]), rich(n["text"]))
+                for n in p.get("notes", []))
+            out.append(page(p["title"], body, pno[p["id"]]))
+            continue
         figs = p.get("figures") or [{"crop": p["crop"], "callouts": p["callouts"],
                                      "scale": p.get("scale")}]
         text = ""

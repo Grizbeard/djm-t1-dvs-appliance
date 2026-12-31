@@ -23,13 +23,14 @@ on one part, parts of one loop with parts of another as one pad.
   - **A tap** turns a part off, or on again, at once: when the pad goes down, not when it comes up.
   - **Held for longer**, it is off (or on) for as long as the finger stays: a cut by hand.
   - **SHIFT + pad**: only this part. Once more: all of them.
-- **Back to the loops:** SELECT on the mixer, or a touch on the loop's name at the left of the strip. What was turned off stays off. It never
+- **Back to the loops:** ACTIVE on the mixer, or a touch on the loop's name at the left of the strip. (SELECT leads to the hot cues, as ever, and
+  once more to the loops: the mixer itself changes what the pads are with each press of it, and does not say to what.) What was turned off stays off. It never
   goes back by itself: a pad that was "vocals" a moment ago must not start a loop because eight seconds have passed.
 - A loop whose parts are ready starts and stops with a tap as before, but the tap counts when the finger comes up. So a hold never starts or stops
   anything, wherever in the bar it falls.
 - All four on is the loop itself, bit for bit, and not the sum of its parts.
 - **Emptying the pad deletes the parts.** The loop itself stays in the library. Loaded into a pad again, it is taken apart again.
-- A switch, options > controller > "sampler pads": *parts*. Off: nothing is computed, and a hold does nothing.
+- A switch, options > controller > "pads: loops, parts", the right one. Off: nothing is computed, and a hold does nothing.
 
 ## How
 
@@ -64,4 +65,5 @@ quicker, but the box has to work alone.
 3. The hold is 0.4 s, as with the copy of the deck's loop, and the four pads stay the parts until they are told otherwise: one hand can do it.
 4. The files of the parts are deleted with the pad, not with the box: loops that wait in the pads over night keep theirs. After a start all parts
    are on.
-5. Neither a hold nor a pause leads back. A hold on a part would be heard, and a pause would change under the DJ's fingers what a pad does.
+5. ACTIVE leads back with one press. (Built like that on 31 December; this design had only SELECT for it, which takes two.)
+6. Neither a hold nor a pause leads back. A hold on a part would be heard, and a pause would change under the DJ's fingers what a pad does.

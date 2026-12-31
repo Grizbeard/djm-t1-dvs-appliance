@@ -1,6 +1,6 @@
 # The button manual
 
-[DJM-T1-Mixxx-Manual.pdf](DJM-T1-Mixxx-Manual.pdf): seven A4 pages in the
+[DJM-T1-Mixxx-Manual.pdf](DJM-T1-Mixxx-Manual.pdf): eight A4 pages in the
 style of Pioneer's own operating instructions. They cover what every button,
 knob and encoder does under the DJM-T1_Custom mapping, plus the MIDI
 assignment map. Print it double-sided.

@@ -9,8 +9,8 @@ options page powers it off.
 **New here? Read [HANDOVER.md](HANDOVER.md) first.** The button-by-button
 manual is in [docs/manual/](docs/manual/). What December 2026 added (tempo, beat and key of
 ordinary records, SYNC to them, a phone radio, house lights, and the end of the DVS dropout):
-[docs/day-one.md](docs/day-one.md). And after that a loop of a record that is playing, four pads that slice it, and a sampler
-that goes on with it, not yet on the box: [docs/live-loop.md](docs/live-loop.md).
+[docs/day-one.md](docs/day-one.md). And after that a loop of a record that is playing, pads that slice it or take pieces of it for later, such a piece without its
+vocals or as nothing but its bass, and split cue: [docs/live-loop.md](docs/live-loop.md).
 
 ## How it works
 
@@ -46,7 +46,7 @@ On the branch `day-one` the submodule comes from a fork instead,
 [`booherbg/djm-t1-linux`](https://github.com/booherbg/djm-t1-linux/tree/day-one), branch `day-one`:
 it has the driver that follows the mixer's clock, the tempo and key detector and the tests
 ([docs/day-one.md](docs/day-one.md)). On the branch `live-loop` it is that fork's `live-loop`, and
-Mixxx is the one above with patches 0024 and 0025 of [`skin/patches/`](skin/patches/).
+Mixxx is the one above with patches 0024 to 0029 of [`skin/patches/`](skin/patches/).
 
 The skin's Mixxx changes also live as a patch series in
 [`skin/patches/`](skin/patches/), which applies to a plain Mixxx commit; the
@@ -68,7 +68,8 @@ git clone --recurse-submodules https://github.com/Grizbeard/djm-t1-dvs-appliance
 | `docs/manual/` | The printable button manual and its source |
 | `docs/day-one.md` | What the branch `day-one` adds, how it works, how to install it |
 | `docs/backlog.md` | Open ideas and known problems |
-| `docs/live-loop.md` | Looping a record that is playing: how to play it, switch it off, put it on the box. `live-loop-build.md`: how it is made |
+| `docs/live-loop.md` | Looping a record that is playing, loops of it in the pads, their drums, bass and vocals, split cue: how to play it, switch it off, put it on the box. `live-loop-build.md`: how it is made |
+| `docs/superpowers/` | The designs and plans of the pads, the parts and split cue: what was decided, and by whom |
 | `docs/decisions.md` | Why a kernel driver, why external mixing |
 | `docs/lean-build.md` | Why Pi OS Lite, Mixxx built on the PC, and a read-only root |
 | `docs/hardware.md` | Power, USB, thermal |
@@ -78,7 +79,7 @@ git clone --recurse-submodules https://github.com/Grizbeard/djm-t1-dvs-appliance
 | `mixxx/` | The Mixxx build the box runs, and settings outside the skin and mapping |
 | `pc/build/` | Cross-building Mixxx and the DJM-T1 packages in WSL |
 | `pc/deploy.sh` | Skin, mapping and packages onto the Pi, then restart Mixxx |
-| `pc/deploy-extras.sh` | The audio driver, tempo detector, panel link, radio and lights onto the Pi |
+| `pc/deploy-extras.sh` | The audio driver, tempo detector, panel link, radio, lights and the live loop onto the Pi |
 | `pc/mac/` | Mixxx's settings window on a Mac, over the network |
 | `pc/prep-card.ps1`, `pc/backup-card.ps1` | Preparing and imaging SD cards |
 | `pi/lean/` | Turning a blank Pi OS Lite card into the appliance |
@@ -88,6 +89,7 @@ git clone --recurse-submodules https://github.com/Grizbeard/djm-t1-dvs-appliance
 | `pi/driver/` | The audio driver through DKMS, and updating the kernel safely |
 | `pi/panel-link/` | Buttons on the panel that act on the Pi; tempo, key and SYNC for ordinary records |
 | `pi/radio/` | Listen to the mixer on a phone |
+| `pi/stems/` | Takes the loops in the pads apart: drums, bass, vocals, other |
 | `pi/wled-ddp/` | House lights that follow the music |
 | `pi/systemd/` | Why the services are user services |
 

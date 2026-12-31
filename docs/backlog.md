@@ -119,32 +119,27 @@ the list from the handover.
   Mixxx patch would cover everything.
 - **Looping a live record** (the owner's idea, 2026-12-23): built on the branch
   `live-loop` ([live-loop.md](live-loop.md)), on the box since 2026-12-31 and
-  used by the owner. Still to do: slices and the throw to a sampler on the mixer,
-  and whether the Pi draws the extra lane smoothly.
+  used by the owner. Still to do: slices on the mixer, and whether the Pi draws
+  the extra lane smoothly.
 - **Loops of the record waiting in the sampler pads** (the owner's idea,
-  2026-12-31; agreed to in outline). An empty pad takes the next 4, 8 or
-  16 beats (the loop knob's size) from the nearest 1, silently, for later. A
-  loaded pad starts on the next 1 and stops at the end of a bar; SHIFT + pad
-  empties it. CUE, which does nothing on thru, says "this is the 1" for the
-  count, the loop and the samplers. The eight slots are drawn in the strip along
-  the bottom. Today a loop comes back on the nearest *beat* (`WaxEncore::begin`):
-  the bar has to be handed along with it.
-- **Stems of a sampled loop** (the owner's idea, 2026-12-31): possible on the Pi
-  itself. htdemucs as ONNX, 16 beats at 128 BPM (7.5 s) cut on the 1 from the
-  record on thru: 12.1 s on three cores at the lowest priority (13.1 s on two,
-  21.0 s on one), 1.1 GB of memory, no dropout while Mixxx played, 53 C. Fed in
-  round, so the join has no tick; what the four parts miss (-54 dB) goes to
-  "other", so all four together are the loop. About 6 MB a loop. Mixxx (2.6, and
-  this one) plays stem files but does not make them, and its samplers are stereo.
-- **Split cue** (the owner's wish, 2026-12-31). The mixer has none: the
-  headphones get the CUE channels (after trim and EQ, before the fader) and the
-  master, the same in both ears (Pioneer's manual, p. 18, block diagram p. 31).
-  But every sound goes through the computer first, and nobody but the DJ hears a
-  channel whose fader is down. So while it is, that channel could carry the deck
-  that is being cued on the left and what the other deck and the samplers play on
-  the right, and its own stereo again as soon as the fader moves. Only once the
-  fader has been seen all the way down: the mixer does not say where it stands
-  until it is moved.
+  2026-12-31): built the same day
+  ([live-loop.md](live-loop.md#loops-that-wait-in-the-pads)), not on the box
+  yet. Left for later: solo; and once a loop's place over its record is known to
+  the tenth of a millisecond, write it into the loop's own beats, so that two
+  loops of one record still fit each other that well when the record is gone.
+- **Drums, bass, vocals, other of a sampled loop** (the owner's idea,
+  2026-12-31): built the same day
+  ([live-loop.md](live-loop.md#drums-bass-vocals-other), `pi/stems`), not on the
+  box yet. A test of the model on the box that morning: 16 beats at 128 BPM in
+  12.1 s on three cores (13.1 s on two, 21.0 s on one), 1.1 GB of memory, no
+  dropout while Mixxx played, 53 C. Left: a volume or an effect for one part; and
+  who holds the rights to the model's weights has to be settled before a card with
+  them on it goes to somebody else (`pi/stems/README.md`).
+- **Split cue** (the owner's wish, 2026-12-31): built the same day
+  ([live-loop.md](live-loop.md#split-cue)), not on the box yet, and off to begin
+  with. It trusts what the mixer says of its faders, and that says nothing while
+  CH 1 or CH 2 is not lit. Two ways out of that, neither tried: the HID reports
+  (below), or listening on REC OUT (USB 5/6) for whether the deck is in it.
 - **A drum machine in time with the record** (the owner's question,
   2026-12-31). Mixxx sends no MIDI clock and drops an incoming one, but the box
   knows the beat and the 1 of a record on thru, of its loop and of a track (it
@@ -155,9 +150,13 @@ the list from the handover.
   mappings for about 144; for others one can be written. One is chosen in
   Mixxx's settings, which the kiosk does not show. A pad controller could take
   over the sampler pads. Not tried: plugging one in while Mixxx runs.
-- **Where every knob stands at start:** the mixer sends a knob's position only
-  when it moves. Its HID reports may carry them all (djm-t1-linux
-  `docs/hid-analysis.md`); `djm_midi` would have to ask and pass them on.
+- **Where every knob stands at start, and with CH 1 and CH 2 dark:** the mixer
+  sends a knob's position only when it moves, and trim, EQ and fader only while
+  the channel's MIDI button is lit. Its HID reports may carry them all
+  (djm-t1-linux `docs/hid-analysis.md`), and `djm_midi` reads those already. To
+  find out: `djm_midi --hid-probe -v` in place of the service, every control moved
+  once, with the two buttons lit and dark. The same recording shows which
+  buttons, knobs and faders of the mixer are worn.
 - **Thru off glitch:** switching thru off replays a short slice of the last
   audio (a stale buffer). Seen 2026-12-21 on deck 2.
 - **Kiosk start can race the PHONO register write;** the bridge ignores the
