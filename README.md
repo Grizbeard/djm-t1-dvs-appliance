@@ -72,6 +72,7 @@ git clone --recurse-submodules https://github.com/Grizbeard/djm-t1-dvs-appliance
 | `docs/decisions.md` | Why a kernel driver, why external mixing |
 | `docs/lean-build.md` | Why Pi OS Lite, Mixxx built on the PC, and a read-only root |
 | `docs/hardware.md` | Power, USB, thermal |
+| `docs/parts.md` | Parts for the mixer: the dark lamp, crossfader, knobs, buttons, boards |
 | `docs/history/` | Plans and surveys from the build, kept for their reasoning |
 | `skin/` | Terminal-wide: the skin, its palette generator, its Mixxx patches |
 | `mixxx/` | The Mixxx build the box runs, and settings outside the skin and mapping |
