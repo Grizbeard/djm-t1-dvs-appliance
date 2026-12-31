@@ -86,11 +86,12 @@ class Radio(unittest.TestCase):
         ups = sum(1 for a, b in zip(x, x[1:]) if a < 0 <= b)
         return ups * 48000 / len(x), 20 * math.log10(math.sqrt(sum(v * v for v in x) / len(x)) / 32768)
 
-    def test_each_stream_is_its_own_source_and_evened_out(self):
-        for name, hz in (("deck1", 440), ("deck2", 1000), ("mix", 220)):
+    def test_each_stream_is_its_own_source_and_as_loud_as_that(self):
+        # The mixer sends the mix out about 10 dB softer than the decks: that much is made up for.
+        for name, hz, is_ in (("deck1", 440, -43), ("deck2", 1000, -23), ("mix", 220, -51 + 10)):
             pitch, level = self.heard(self.listen(name, 3), 0.5)
             self.assertAlmostEqual(pitch, hz, delta=3, msg=name)
-            self.assertAlmostEqual(level, -16, delta=2, msg=name)       # from -51 to -23 dBFS
+            self.assertAlmostEqual(level, is_, delta=1, msg=name)
 
     def test_it_starts_quickly_and_keeps_to_real_time(self):
         self.listen("deck1", 1)
@@ -140,16 +141,27 @@ class Radio(unittest.TestCase):
             r.read(1024)
         self.assertEqual(self.logged("Pocket"), ["deck1: 127.0.0.1 listening, Pocket/1.0"])
 
-    def encode(self, pcm, first="1"):
-        return subprocess.run([self.enc, first], input=pcm, capture_output=True, check=True).stdout
+    def encode(self, pcm, *how):
+        return subprocess.run([self.enc, *(how or ("1",))], input=pcm, capture_output=True, check=True).stdout
 
-    def test_silence_is_not_turned_up_and_a_burst_is_held_down(self):
-        self.assertLess(self.heard(self.encode(tones(3, (0.0001, 0, 0))))[1], -70)
-        loud = self.encode(tones(4, (0.01, 0, 0)) + tones(1, (0.9, 0, 0)))
-        pcm = subprocess.run(["ffmpeg", "-v", "error", "-i", "-", "-f", "f32le", "-ac", "2", "-"],
-                             input=loud, capture_output=True, check=True).stdout
-        peak = max(abs(v) for v in struct.unpack(f"<{len(pcm) // 4}f", pcm))
-        self.assertLess(peak, 1.05)
+    def samples(self, mp3):
+        pcm = subprocess.run(["ffmpeg", "-v", "error", "-i", "-", "-af", "pan=mono|c0=c0", "-f", "f32le", "-"],
+                             input=mp3, capture_output=True, check=True).stdout
+        return struct.unpack(f"<{len(pcm) // 4}f", pcm)
+
+    def test_a_quiet_passage_stays_as_quiet_as_it_is_on_the_record(self):
+        x = self.samples(self.encode(tones(3, (0.2, 0, 0)) + tones(9, (0.004, 0, 0)) + tones(3, (0.2, 0, 0))))
+
+        def level(at):                                                  # of half a second, dBFS
+            part = x[int(at * 48000):int((at + 0.5) * 48000)]
+            return 20 * math.log10(math.sqrt(sum(v * v for v in part) / len(part)))
+        for at, is_ in ((0.5, -17), (2.3, -17), (3.5, -51), (7, -51), (11, -51), (12.3, -17), (14, -17)):
+            self.assertAlmostEqual(level(at), is_, delta=0.5, msg=f"at {at} s")
+
+    def test_what_has_no_room_is_held_down_and_does_not_crack(self):
+        x = self.samples(self.encode(tones(2, (0.1, 0, 0)) + tones(1, (0.9, 0, 0)), "1", "256", "10"))
+        self.assertLess(max(map(abs, x)), 1.05)
+        self.assertGreater(max(map(abs, x)), 0.9)
 
 
 if __name__ == "__main__":

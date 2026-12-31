@@ -8,9 +8,12 @@ and so does a reboot.
   whether it went through Mixxx or not.
 - **deck 1, deck 2**: that turntable by itself, before the faders.
 
-The level is evened out (up to 36 dB), so a quiet master is no problem. Other players can
-open `/mix.mp3`, `/deck1.mp3` and `/deck2.mp3` directly (256 kb/s MP3). It runs two to three
-seconds behind the needle in a browser, so it is for listening, not for mixing.
+Nothing is done to the sound: a quiet intro is as quiet as on the record, and its hum too. The
+decks are as loud as they come in; the mix is 10 dB louder than the mixer sends it out, all the
+time, because it does that so much softer than the decks. (Until 31 December 2026 the level was
+evened out, by up to 36 dB. The owner chooses records by ear with this.) Other players can open
+`/mix.mp3`, `/deck1.mp3` and `/deck2.mp3` directly (256 kb/s MP3). It runs two to three seconds
+behind the needle in a browser, so it is for listening, not for mixing.
 
 There is no password: anyone on the network can listen while it is on. Addresses that are
 not private are refused.

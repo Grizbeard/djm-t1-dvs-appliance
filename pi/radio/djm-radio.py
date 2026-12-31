@@ -30,7 +30,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SHARE = os.environ.get("DJM_RADIO_SHARE", HERE)
 PORT = int(os.environ.get("DJM_RADIO_PORT", "8000"))
 KBPS = int(os.environ.get("DJM_RADIO_KBPS", "256"))
-SOURCES = {"mix": "5", "deck1": "1", "deck2": "3"}      # its first USB channel
+# Its first USB channel, and how many dB louder it is made. A deck comes in with its peaks near
+# full scale; the mixer sends out the mix some 10 dB softer. Nothing else is done to the sound.
+SOURCES = {"mix": ("5", "10"), "deck1": ("1", "0"), "deck2": ("3", "0")}
 RECORD = os.environ.get("DJM_RADIO_RECORD", "arecord -q -D djm_tap -c 6 -f S24_3LE "
                         "-r 48000 -t raw --period-size=240 --buffer-size=9600").split()
 ENCODE = os.environ.get("DJM_RADIO_ENCODE", os.path.join(HERE, "djm-mp3"))
@@ -96,7 +98,8 @@ class Station:
         while True:
             env = dict(os.environ, ALSA_CONFIG_PATH=TAP_CONF)
             rec = subprocess.Popen(RECORD, stdout=subprocess.PIPE, env=env)
-            enc = subprocess.Popen([ENCODE, SOURCES[self.name], str(KBPS)],
+            channel, louder = SOURCES[self.name]
+            enc = subprocess.Popen([ENCODE, channel, str(KBPS), louder],
                                    stdin=rec.stdout, stdout=subprocess.PIPE)
             rec.stdout.close()
             fd = enc.stdout.fileno()
