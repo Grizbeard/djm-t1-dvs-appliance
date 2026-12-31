@@ -1,0 +1,56 @@
+<!DOCTYPE template>
+<!--
+  Description:
+    The four pads of one deck side by side: what is in each of them and what it
+    is doing, by name (A1..A4 for deck 1, B1..B4 for deck 2). A touch is a press
+    on that pad. (docs/live-loop.md)
+
+    Each one hides itself while there is nothing in it and no record on its deck
+    to take a loop from. So on thru there are four, and they share all the room.
+    Over a track there are only those that hold something, as narrow as they can
+    be, and what is beside them has the rest.
+
+    <WaxPad> is not in stock Mixxx (skin/patches, 0029), where this row stays
+    empty.
+
+  Variables:
+    ChanNum:   the deck, 1 or 2
+    Letter:    A or B
+    Pad1..4:   the numbers of its samplers
+    PadHeight: the least of it, in px
+-->
+<Template>
+  <WidgetGroup>
+    <ObjectName>PadsRow</ObjectName>
+    <Layout>horizontal</Layout>
+    <SizePolicy>p,me</SizePolicy>
+    <Children>
+
+      <WaxPad>
+        <Group>[Sampler<Variable name="Pad1"/>]</Group>
+        <Deck>[Channel<Variable name="ChanNum"/>]</Deck>
+        <Name><Variable name="Letter"/>1</Name>
+        <MinimumSize>-1,<Variable name="PadHeight"/></MinimumSize>
+      </WaxPad>
+      <WaxPad>
+        <Group>[Sampler<Variable name="Pad2"/>]</Group>
+        <Deck>[Channel<Variable name="ChanNum"/>]</Deck>
+        <Name><Variable name="Letter"/>2</Name>
+        <MinimumSize>-1,<Variable name="PadHeight"/></MinimumSize>
+      </WaxPad>
+      <WaxPad>
+        <Group>[Sampler<Variable name="Pad3"/>]</Group>
+        <Deck>[Channel<Variable name="ChanNum"/>]</Deck>
+        <Name><Variable name="Letter"/>3</Name>
+        <MinimumSize>-1,<Variable name="PadHeight"/></MinimumSize>
+      </WaxPad>
+      <WaxPad>
+        <Group>[Sampler<Variable name="Pad4"/>]</Group>
+        <Deck>[Channel<Variable name="ChanNum"/>]</Deck>
+        <Name><Variable name="Letter"/>4</Name>
+        <MinimumSize>-1,<Variable name="PadHeight"/></MinimumSize>
+      </WaxPad>
+
+    </Children>
+  </WidgetGroup>
+</Template>

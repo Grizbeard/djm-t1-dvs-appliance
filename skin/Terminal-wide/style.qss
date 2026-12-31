@@ -399,6 +399,19 @@ QToolTip {
   margin-left: 1px;
 }
 
+/* The pads, beside the overviews or in a row of their own. */
+#PadsFullRow {
+  margin: 0px 2px;
+}
+
+#PadsRow {
+  qproperty-layoutSpacing: 2;
+}
+
+WWaxPad {
+  font-size: 17px;
+}
+
 /* In the deck column there is no sibling to keep a gap from. */
 #DeckOverviewBox {
   margin-top: 4px;

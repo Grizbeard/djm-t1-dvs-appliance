@@ -1,0 +1,54 @@
+<!DOCTYPE template>
+<!--
+  Description:
+    Two settings that belong together in one row of the options page: a caption
+    and two buttons, each of which goes between two states (option_row.xml has
+    one).
+
+  Variables:
+    ObjectName:           for the stylesheet; the buttons are <ObjectName>1 and 2
+    Caption:              what the settings are about
+    Size1, Size2:         of the buttons, e.g. 108f,54f
+    ConfigKey1, 2:        the controls, fully qualified
+    Off1, On1, Off2, On2: the labels
+-->
+<Template>
+  <WidgetGroup>
+    <ObjectName>OptionRow</ObjectName>
+    <Layout>horizontal</Layout>
+    <Size>0me,56f</Size>
+    <Children>
+
+      <Label>
+        <ObjectName>OptionCaption</ObjectName>
+        <Size>0me,54f</Size>
+        <Text><Variable name="Caption"/></Text>
+      </Label>
+
+      <PushButton>
+        <ObjectName><Variable name="ObjectName"/>1</ObjectName>
+        <Size><Variable name="Size1"/></Size>
+        <NumberStates>2</NumberStates>
+        <State><Number>0</Number><Text><Variable name="Off1"/></Text></State>
+        <State><Number>1</Number><Text><Variable name="On1"/></Text></State>
+        <Connection>
+          <ConfigKey persist="true"><Variable name="ConfigKey1"/></ConfigKey>
+          <ButtonState>LeftButton</ButtonState>
+        </Connection>
+      </PushButton>
+
+      <PushButton>
+        <ObjectName><Variable name="ObjectName"/>2</ObjectName>
+        <Size><Variable name="Size2"/></Size>
+        <NumberStates>2</NumberStates>
+        <State><Number>0</Number><Text><Variable name="Off2"/></Text></State>
+        <State><Number>1</Number><Text><Variable name="On2"/></Text></State>
+        <Connection>
+          <ConfigKey persist="true"><Variable name="ConfigKey2"/></ConfigKey>
+          <ButtonState>LeftButton</ButtonState>
+        </Connection>
+      </PushButton>
+
+    </Children>
+  </WidgetGroup>
+</Template>

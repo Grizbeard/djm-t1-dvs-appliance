@@ -245,22 +245,17 @@
             <SetVariable name="Text1">shown</SetVariable>
           </Template>
 
-          <Template src="skin:templates/option_row.xml">
-            <SetVariable name="ObjectName">OptLoopControls</SetVariable>
-            <SetVariable name="Caption">loop</SetVariable>
-            <SetVariable name="ConfigKey">[Skin],show_loop_controls</SetVariable>
-            <SetVariable name="NumberStates">2</SetVariable>
-            <SetVariable name="Text0">hidden</SetVariable>
-            <SetVariable name="Text1">shown</SetVariable>
-          </Template>
-
-          <Template src="skin:templates/option_row.xml">
-            <SetVariable name="ObjectName">OptJumpControls</SetVariable>
-            <SetVariable name="Caption">beatjump</SetVariable>
-            <SetVariable name="ConfigKey">[Skin],show_beatjump_controls</SetVariable>
-            <SetVariable name="NumberStates">2</SetVariable>
-            <SetVariable name="Text0">hidden</SetVariable>
-            <SetVariable name="Text1">shown</SetVariable>
+          <Template src="skin:templates/option_pair.xml">
+            <SetVariable name="ObjectName">OptLoopJump</SetVariable>
+            <SetVariable name="Caption">loop, beatjump</SetVariable>
+            <SetVariable name="Size1">108f,54f</SetVariable>
+            <SetVariable name="ConfigKey1">[Skin],show_loop_controls</SetVariable>
+            <SetVariable name="Off1">hidden</SetVariable>
+            <SetVariable name="On1">shown</SetVariable>
+            <SetVariable name="Size2">108f,54f</SetVariable>
+            <SetVariable name="ConfigKey2">[Skin],show_beatjump_controls</SetVariable>
+            <SetVariable name="Off2">hidden</SetVariable>
+            <SetVariable name="On2">shown</SetVariable>
           </Template>
 
           <Label>
@@ -283,6 +278,47 @@
             <SetVariable name="Text1">cue loop</SetVariable>
             <SetVariable name="Text2">loop roll</SetVariable>
           </Template>
+
+          <!-- What the sampler's buttons do with a record on thru (docs/live-loop.md).
+               take: an empty one takes a loop from it, and one that holds a loop starts and
+               stops that with the bar. Only a Mixxx with the record tools has it. -->
+          <WidgetGroup>
+            <ObjectName>OptionsRecordTools</ObjectName>
+            <Layout>vertical</Layout>
+            <Connection>
+              <ConfigKey>[Wax],present</ConfigKey>
+              <BindProperty>visible</BindProperty>
+            </Connection>
+            <Children>
+              <WidgetGroup>
+                <ObjectName>OptionRow</ObjectName>
+                <Layout>horizontal</Layout>
+                <Size>0me,56f</Size>
+                <Children>
+
+                  <Label>
+                    <ObjectName>OptionCaption</ObjectName>
+                    <Size>0me,54f</Size>
+                    <Text>sampler pads</Text>
+                  </Label>
+
+                  <PushButton>
+                    <ObjectName>OptWaxTake</ObjectName>
+                    <Tooltip>take: with a record on thru, an empty pad takes a loop from it, and a full one starts and stops with the bar. off: the pads are a sampler's, as ever.</Tooltip>
+                    <Size>220f,54f</Size>
+                    <NumberStates>2</NumberStates>
+                    <State><Number>0</Number><Text>off</Text></State>
+                    <State><Number>1</Number><Text>take loops</Text></State>
+                    <Connection>
+                      <ConfigKey>[Wax],take</ConfigKey>
+                      <ButtonState>LeftButton</ButtonState>
+                    </Connection>
+                  </PushButton>
+
+                </Children>
+              </WidgetGroup>
+            </Children>
+          </WidgetGroup>
 
           <WidgetGroup>
             <ObjectName>OptionsFiller</ObjectName>

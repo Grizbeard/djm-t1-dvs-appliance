@@ -61,26 +61,70 @@
             <Layout>horizontal</Layout>
             <SizePolicy>me,i</SizePolicy>
             <Children>
+              <!-- Each half has the deck's overview and, beside it, its pads (pads.xml). On
+                   thru there is no track to show, and its four pads have all of it. -->
               <WidgetGroup>
                 <ObjectName>OverviewFullBox1</ObjectName>
-                <Layout>vertical</Layout>
+                <Layout>horizontal</Layout>
                 <SizePolicy>me,me</SizePolicy>
                 <Children>
-                  <SingletonContainer>
-                    <ObjectName>Overview1_Singleton</ObjectName>
+                  <WidgetGroup>
+                    <ObjectName>OverviewFullSlot</ObjectName>
+                    <Layout>vertical</Layout>
                     <SizePolicy>me,me</SizePolicy>
-                  </SingletonContainer>
+                    <Children>
+                      <SingletonContainer>
+                        <ObjectName>Overview1_Singleton</ObjectName>
+                        <SizePolicy>me,me</SizePolicy>
+                      </SingletonContainer>
+                    </Children>
+                    <Connection>
+                      <ConfigKey>[Channel1],wax_can_take</ConfigKey>
+                      <Transform><Not/></Transform>
+                      <BindProperty>visible</BindProperty>
+                    </Connection>
+                  </WidgetGroup>
+                  <Template src="skin:pads.xml">
+                    <SetVariable name="ChanNum">1</SetVariable>
+                    <SetVariable name="Letter">A</SetVariable>
+                    <SetVariable name="Pad1">1</SetVariable>
+                    <SetVariable name="Pad2">2</SetVariable>
+                    <SetVariable name="Pad3">3</SetVariable>
+                    <SetVariable name="Pad4">4</SetVariable>
+                    <SetVariable name="PadHeight">20</SetVariable>
+                  </Template>
                 </Children>
               </WidgetGroup>
               <WidgetGroup>
                 <ObjectName>OverviewFullBox2</ObjectName>
-                <Layout>vertical</Layout>
+                <Layout>horizontal</Layout>
                 <SizePolicy>me,me</SizePolicy>
                 <Children>
-                  <SingletonContainer>
-                    <ObjectName>Overview2_Singleton</ObjectName>
+                  <WidgetGroup>
+                    <ObjectName>OverviewFullSlot</ObjectName>
+                    <Layout>vertical</Layout>
                     <SizePolicy>me,me</SizePolicy>
-                  </SingletonContainer>
+                    <Children>
+                      <SingletonContainer>
+                        <ObjectName>Overview2_Singleton</ObjectName>
+                        <SizePolicy>me,me</SizePolicy>
+                      </SingletonContainer>
+                    </Children>
+                    <Connection>
+                      <ConfigKey>[Channel2],wax_can_take</ConfigKey>
+                      <Transform><Not/></Transform>
+                      <BindProperty>visible</BindProperty>
+                    </Connection>
+                  </WidgetGroup>
+                  <Template src="skin:pads.xml">
+                    <SetVariable name="ChanNum">2</SetVariable>
+                    <SetVariable name="Letter">B</SetVariable>
+                    <SetVariable name="Pad1">5</SetVariable>
+                    <SetVariable name="Pad2">6</SetVariable>
+                    <SetVariable name="Pad3">7</SetVariable>
+                    <SetVariable name="Pad4">8</SetVariable>
+                    <SetVariable name="PadHeight">20</SetVariable>
+                  </Template>
                 </Children>
               </WidgetGroup>
             </Children>
@@ -131,6 +175,53 @@
         <Connection>
           <ConfigKey persist="true">[TerminalWide],overview_place</ConfigKey>
           <Transform><IsEqual>2</IsEqual></Transform>
+          <BindProperty>visible</BindProperty>
+        </Connection>
+      </WidgetGroup>
+
+      <!-- With the overviews somewhere else, the pads have a row of their own:
+           none at all while there is nothing to show in it. -->
+      <WidgetGroup>
+        <ObjectName>PadsFullRow</ObjectName>
+        <Layout>horizontal</Layout>
+        <SizePolicy>me,f</SizePolicy>
+        <Children>
+          <WidgetGroup>
+            <ObjectName>PadsFullBox</ObjectName>
+            <Layout>horizontal</Layout>
+            <SizePolicy>me,f</SizePolicy>
+            <Children>
+              <Template src="skin:pads.xml">
+                <SetVariable name="ChanNum">1</SetVariable>
+                <SetVariable name="Letter">A</SetVariable>
+                <SetVariable name="Pad1">1</SetVariable>
+                <SetVariable name="Pad2">2</SetVariable>
+                <SetVariable name="Pad3">3</SetVariable>
+                <SetVariable name="Pad4">4</SetVariable>
+                <SetVariable name="PadHeight">48</SetVariable>
+              </Template>
+            </Children>
+          </WidgetGroup>
+          <WidgetGroup>
+            <ObjectName>PadsFullBox</ObjectName>
+            <Layout>horizontal</Layout>
+            <SizePolicy>me,f</SizePolicy>
+            <Children>
+              <Template src="skin:pads.xml">
+                <SetVariable name="ChanNum">2</SetVariable>
+                <SetVariable name="Letter">B</SetVariable>
+                <SetVariable name="Pad1">5</SetVariable>
+                <SetVariable name="Pad2">6</SetVariable>
+                <SetVariable name="Pad3">7</SetVariable>
+                <SetVariable name="Pad4">8</SetVariable>
+                <SetVariable name="PadHeight">48</SetVariable>
+              </Template>
+            </Children>
+          </WidgetGroup>
+        </Children>
+        <Connection>
+          <ConfigKey persist="true">[TerminalWide],overview_place</ConfigKey>
+          <Transform><IsEqual>2</IsEqual><Not/></Transform>
           <BindProperty>visible</BindProperty>
         </Connection>
       </WidgetGroup>

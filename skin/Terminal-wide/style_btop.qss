@@ -60,8 +60,21 @@
 #OverviewFullBody,
 #OverviewFullBox1,
 #OverviewFullBox2,
+#OverviewFullSlot,
+#PadsFullRow,
+#PadsFullBox,
+#PadsRow,
 #DecksRow {
   background-color: #000000;
+}
+
+/* A pad paints itself: dim while it is empty, and what it is doing by colour. */
+WWaxPad {
+  qproperty-groundColor: #000000;
+  qproperty-dimColor: #6c7566;
+  qproperty-readyColor: #ddf0d1;
+  qproperty-takingColor: #d8d84a;
+  qproperty-playingColor: #93d64a;
 }
 
 #FxUnitPanel {

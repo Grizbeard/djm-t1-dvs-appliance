@@ -36,7 +36,9 @@
     <license>Creative Commons Attribution, Share-Alike 3.0 Unported</license>
     <attributes>
       <attribute config_key="[App],num_decks">2</attribute>
-      <attribute config_key="[App],num_samplers">0</attribute>
+      <!-- One for each hot cue button of the DJM-T1: pads.xml shows them, and only what
+           is there when the skin is read can be shown. Mixxx starts with four. -->
+      <attribute config_key="[App],num_samplers">8</attribute>
       <attribute config_key="[App],num_preview_decks">0</attribute>
 
       <!-- The DVS strip is the point of this skin. -->
