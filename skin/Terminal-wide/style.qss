@@ -65,6 +65,14 @@ QToolTip {
   qproperty-alignment: 'AlignRight | AlignVCenter';
 }
 
+/* The mixer's SHIFT is on. */
+#ShiftFlag {
+  font-size: 22px;
+  font-weight: bold;
+  text-transform: lowercase;
+  qproperty-alignment: 'AlignCenter';
+}
+
 /************** deck column **************************************************/
 
 #DeckPanelLeft {
@@ -655,6 +663,7 @@ QMenu QCheckBox::indicator {
    connect / forget. Right, 760px like the search keyboard: what to do next,
    the password and the full keyboard (shift and symbols). Everything is set
    in the panel's monospace, so the network list lines up in columns. */
+#PadsHeader WPushButton#PadsBack,
 #WifiHeader WPushButton#WifiBack {
   font-size: 24px;
   font-weight: bold;
@@ -662,6 +671,7 @@ QMenu QCheckBox::indicator {
   padding: 0px;
 }
 
+#PadsTitle,
 #WifiTitle {
   font-size: 24px;
   font-weight: bold;

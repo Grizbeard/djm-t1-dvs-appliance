@@ -22,12 +22,26 @@
            are the same width as each other, so both bars share a centre line
            and the tabs do not move when you switch. The spacer on the left
            balances the clock on the right; without it "centred" would mean
-           centred in what the clock leaves over. -->
+           centred in what the clock leaves over.
+
+           In it, on every page, is the word "shift" while the mixer's SHIFT is on. Two quick
+           presses lock that, and then every button means something else without anybody holding
+           one. Who says so is the mapping ([Wax],shift), and to that the MIDI bridge. -->
       <WidgetGroup>
         <ObjectName>ToolBarFiller</ObjectName>
         <Layout>horizontal</Layout>
         <Size>112f,0me</Size>
-        <Children/>
+        <Children>
+          <Label>
+            <ObjectName>ShiftFlag</ObjectName>
+            <Size>96f,34f</Size>
+            <Text>shift</Text>
+            <Connection>
+              <ConfigKey>[Wax],shift</ConfigKey>
+              <BindProperty>visible</BindProperty>
+            </Connection>
+          </Label>
+        </Children>
       </WidgetGroup>
 
       <WidgetGroup>

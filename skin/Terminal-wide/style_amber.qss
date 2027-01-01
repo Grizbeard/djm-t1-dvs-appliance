@@ -317,6 +317,12 @@ WNumber, WNumberPos, WNumberRate, WKey, WTime,
   background: transparent;
 }
 
+/* While it is there the mixer's buttons mean something else. */
+#ShiftFlag {
+  background-color: #ffb10a;
+  color: #000000;
+}
+
 /* The bpm block is the exception to "full accent is for engaged controls".
    It is the number that decides what happens in the next few seconds, and on a
    panel read at arm's length across a booth it has to be findable without
@@ -1078,6 +1084,7 @@ QProgressBar::chunk {
 /* The same vocabulary as the rest of the page: dim blocks at rest, the accent
    under the finger, the muted selection colour for the network picked, and
    the record colour for the one thing that can cut the connection (forget). */
+#PadsPage,
 #WifiPage,
 #WifiSettings,
 #WifiJoin,
@@ -1085,12 +1092,14 @@ QProgressBar::chunk {
   background-color: #000000;
 }
 
+#Mixxx #PadsHeader WPushButton#PadsBack,
 #Mixxx #WifiHeader WPushButton#WifiBack {
   background-color: #3b2f14;
   color: #ffdf99;
   border: none;
 }
 
+#PadsTitle,
 #WifiTitle {
   color: #ffb10a;
   background: transparent;

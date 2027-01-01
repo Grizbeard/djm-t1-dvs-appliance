@@ -26,6 +26,8 @@
     balancing spacer need about 890px, which the column stops having once the
     deck columns are 520px or wider. A page for troubleshooting is also not
     something to put one tap from the decks.
+
+    So does the sampler pads' row, with pads_page.xml on [TerminalWide],pads_panel.
 -->
 <Template>
   <WidgetGroup>
@@ -46,6 +48,19 @@
         <SizePolicy>me,me</SizePolicy>
         <Connection>
           <ConfigKey>[TerminalWide],diag_panel</ConfigKey>
+          <Transform><Not/></Transform>
+          <BindProperty>visible</BindProperty>
+        </Connection>
+        <Children>
+
+      <!-- The pads' page, and everything else, hidden while that is open. -->
+      <Template src="skin:pads_page.xml"/>
+      <WidgetGroup>
+        <ObjectName>OptionsSettings</ObjectName>
+        <Layout>vertical</Layout>
+        <SizePolicy>me,me</SizePolicy>
+        <Connection>
+          <ConfigKey>[TerminalWide],pads_panel</ConfigKey>
           <Transform><Not/></Transform>
           <BindProperty>visible</BindProperty>
         </Connection>
@@ -274,14 +289,11 @@
             <SetVariable name="Text2">loop roll</SetVariable>
           </Template>
 
-          <!-- What the sampler's buttons do with a record on thru (docs/live-loop.md).
-               loops: an empty one takes a loop from it, and one that holds a loop starts and
-               stops that with the bar. parts: such a loop is taken apart (pi/stems), and its
-               button, held, leads to its drums, bass, vocals and the rest. cue: while the fader of
-               a channel is all the way down, its deck is on the left ear and the room on the right
-               one (split, templates/wax_split.xml), and while its headphone CUE is held too, what
-               a sampler's button starts is for the headphones only (pads). Only a Mixxx with the
-               record tools has them.
+          <!-- What the sampler's buttons do with a record on thru has a page of its own
+               (pads_page.xml), opened like the diagnostics page. And while the fader of a channel
+               is all the way down, its headphone CUE is that deck on the left ear and the room on
+               the right one (split cue, templates/wax_split.xml). Only a Mixxx with the record
+               tools has either.
                Not the templates of the other rows: those would keep them for a Mixxx without. -->
           <WidgetGroup>
             <ObjectName>OptionsRecordTools</ObjectName>
@@ -300,31 +312,17 @@
                   <Label>
                     <ObjectName>OptionCaption</ObjectName>
                     <Size>0me,54f</Size>
-                    <Text>pads: loops, parts</Text>
+                    <Text>sampler pads</Text>
                   </Label>
 
                   <PushButton>
-                    <ObjectName>OptWaxTake</ObjectName>
-                    <Tooltip>on: with a record on thru, an empty pad of the sampler takes a loop from it, and a full one starts and stops with the bar. off: the pads are a sampler's, as ever.</Tooltip>
-                    <Size>108f,54f</Size>
+                    <ObjectName>OptPads</ObjectName>
+                    <Size>220f,54f</Size>
                     <NumberStates>2</NumberStates>
-                    <State><Number>0</Number><Text>off</Text></State>
-                    <State><Number>1</Number><Text>on</Text></State>
+                    <State><Number>0</Number><Text>how they work</Text></State>
+                    <State><Number>1</Number><Text>how they work</Text></State>
                     <Connection>
-                      <ConfigKey>[Wax],take</ConfigKey>
-                      <ButtonState>LeftButton</ButtonState>
-                    </Connection>
-                  </PushButton>
-
-                  <PushButton>
-                    <ObjectName>OptWaxParts</ObjectName>
-                    <Tooltip>on: the loops in the pads are taken apart, and a pad that is held leads to the drums, bass, vocals and the rest of its loop. off: they are not, and nothing is computed.</Tooltip>
-                    <Size>108f,54f</Size>
-                    <NumberStates>2</NumberStates>
-                    <State><Number>0</Number><Text>off</Text></State>
-                    <State><Number>1</Number><Text>on</Text></State>
-                    <Connection>
-                      <ConfigKey>[Wax],parts</ConfigKey>
+                      <ConfigKey>[TerminalWide],pads_panel</ConfigKey>
                       <ButtonState>LeftButton</ButtonState>
                     </Connection>
                   </PushButton>
@@ -341,31 +339,18 @@
                   <Label>
                     <ObjectName>OptionCaption</ObjectName>
                     <Size>0me,54f</Size>
-                    <Text>cue: split, pads</Text>
+                    <Text>split cue</Text>
                   </Label>
 
                   <PushButton>
                     <ObjectName>OptWaxSplit</ObjectName>
                     <Tooltip>on: while a channel's fader is all the way down, its cue is that deck on the left ear and the room on the right one. It needs the MIDI buttons of CH 1 and CH 2 lit, or the mixer does not say where its faders are.</Tooltip>
-                    <Size>108f,54f</Size>
+                    <Size>220f,54f</Size>
                     <NumberStates>2</NumberStates>
                     <State><Number>0</Number><Text>off</Text></State>
                     <State><Number>1</Number><Text>on</Text></State>
                     <Connection>
                       <ConfigKey>[Wax],split</ConfigKey>
-                      <ButtonState>LeftButton</ButtonState>
-                    </Connection>
-                  </PushButton>
-
-                  <PushButton>
-                    <ObjectName>OptWaxListen</ObjectName>
-                    <Tooltip>on: with the headphone CUE of a channel held whose fader is all the way down, a pad of the sampler is heard in the headphones and not in the room. It needs the MIDI buttons of CH 1 and CH 2 lit, like split cue. off: CUE and the pads have nothing to do with each other.</Tooltip>
-                    <Size>108f,54f</Size>
-                    <NumberStates>2</NumberStates>
-                    <State><Number>0</Number><Text>off</Text></State>
-                    <State><Number>1</Number><Text>on</Text></State>
-                    <Connection>
-                      <ConfigKey>[Wax],listen</ConfigKey>
                       <ButtonState>LeftButton</ButtonState>
                     </Connection>
                   </PushButton>
@@ -1034,6 +1019,9 @@
             <ObjectName>WifiSettings</ObjectName>
             <SizePolicy>me,me</SizePolicy>
           </WifiSettings>
+
+        </Children>
+      </WidgetGroup>
 
         </Children>
       </WidgetGroup>

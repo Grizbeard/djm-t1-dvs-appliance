@@ -107,6 +107,8 @@
       <!-- The options page shows the diagnostics page (diag.xml) while this
            is 1. Not persisted: it opens only when asked for. -->
       <attribute config_key="[TerminalWide],diag_panel">0</attribute>
+      <!-- The same for the page of the sampler's pads (pads_page.xml). -->
+      <attribute config_key="[TerminalWide],pads_panel">0</attribute>
       <!-- Held at 0, and bound to the enabled property of the group around
            each diagnostics scope, so a finger on a scope cannot scratch the
            deck (a <Spinny> scratches on a press). Nothing sets it to 1. -->

@@ -1,0 +1,273 @@
+<!DOCTYPE template>
+<!--
+  Description:
+    How the sampler's pads work with a record on thru (docs/live-loop.md): every choice there is
+    about them, each with its own switch. The options page opens it in its own place, and its back
+    button closes it, as with the Wi-Fi panel and the diagnostics: [TerminalWide],pads_panel,
+    which is not persisted.
+
+    The switches are Mixxx's ([Wax],...), and it keeps them itself. So they are not the template
+    of the options page's rows, which would keep them once more, for a Mixxx without them as well.
+-->
+<Template>
+  <WidgetGroup>
+    <ObjectName>PadsPage</ObjectName>
+    <Layout>vertical</Layout>
+    <SizePolicy>me,me</SizePolicy>
+    <Connection>
+      <ConfigKey>[TerminalWide],pads_panel</ConfigKey>
+      <BindProperty>visible</BindProperty>
+    </Connection>
+    <Children>
+
+      <WidgetGroup>
+        <ObjectName>PadsHeader</ObjectName>
+        <Layout>horizontal</Layout>
+        <Size>0me,56f</Size>
+        <Children>
+
+          <PushButton>
+            <ObjectName>PadsBack</ObjectName>
+            <Size>160f,54f</Size>
+            <NumberStates>2</NumberStates>
+            <State><Number>0</Number><Text>&lt; back</Text></State>
+            <State><Number>1</Number><Text>&lt; back</Text></State>
+            <Connection>
+              <ConfigKey>[TerminalWide],pads_panel</ConfigKey>
+              <ButtonState>LeftButton</ButtonState>
+            </Connection>
+          </PushButton>
+
+          <Label>
+            <ObjectName>PadsTitle</ObjectName>
+            <Size>0me,54f</Size>
+            <Text>sampler pads, with a record on thru</Text>
+          </Label>
+
+        </Children>
+      </WidgetGroup>
+
+      <WidgetGroup>
+        <ObjectName>PadsBody</ObjectName>
+        <Layout>horizontal</Layout>
+        <SizePolicy>me,me</SizePolicy>
+        <Children>
+
+          <WidgetGroup>
+            <ObjectName>OptionsColumn</ObjectName>
+            <Layout>vertical</Layout>
+            <Size>880f,0me</Size>
+            <Children>
+              <Label>
+                <ObjectName>OptionsSection</ObjectName>
+                <Size>0me,32f</Size>
+                <Text>a tap</Text>
+              </Label>
+              <WidgetGroup>
+                <ObjectName>OptionRow</ObjectName>
+                <Layout>horizontal</Layout>
+                <Size>0me,56f</Size>
+                <Children>
+                  <Label>
+                    <ObjectName>OptionCaption</ObjectName>
+                    <Size>250f,54f</Size>
+                    <Text>a loop starts</Text>
+                  </Label>
+                  <Label>
+                    <ObjectName>OptionsNote</ObjectName>
+                    <Size>0me,54f</Size>
+                    <Text>with the next bar, or right away</Text>
+                  </Label>
+                  <PushButton>
+                    <ObjectName>OptPadStart</ObjectName>
+                    <Tooltip>on the 1: with the next bar, or at once if that began a quarter of a beat ago or less. at once: as the button is pressed, in step, and where the loop would be had it been playing all along.</Tooltip>
+                    <Size>220f,54f</Size>
+                    <NumberStates>2</NumberStates>
+                    <State><Number>0</Number><Text>on the 1</Text></State>
+                    <State><Number>1</Number><Text>at once</Text></State>
+                    <Connection>
+                      <ConfigKey>[Wax],pad_start</ConfigKey>
+                      <ButtonState>LeftButton</ButtonState>
+                    </Connection>
+                  </PushButton>
+                </Children>
+              </WidgetGroup>
+              <WidgetGroup>
+                <ObjectName>OptionRow</ObjectName>
+                <Layout>horizontal</Layout>
+                <Size>0me,56f</Size>
+                <Children>
+                  <Label>
+                    <ObjectName>OptionCaption</ObjectName>
+                    <Size>250f,54f</Size>
+                    <Text>a loop stops</Text>
+                  </Label>
+                  <Label>
+                    <ObjectName>OptionsNote</ObjectName>
+                    <Size>0me,54f</Size>
+                    <Text>right away, or with the bar</Text>
+                  </Label>
+                  <PushButton>
+                    <ObjectName>OptPadStop</ObjectName>
+                    <Tooltip>at once: as the button is pressed. with the bar: at the end of it, or at once if it is pressed once more. The loop that has taken the place of the record always stops with the bar, for there the record is back.</Tooltip>
+                    <Size>220f,54f</Size>
+                    <NumberStates>2</NumberStates>
+                    <State><Number>0</Number><Text>with the bar</Text></State>
+                    <State><Number>1</Number><Text>at once</Text></State>
+                    <Connection>
+                      <ConfigKey>[Wax],pad_stop</ConfigKey>
+                      <ButtonState>LeftButton</ButtonState>
+                    </Connection>
+                  </PushButton>
+                </Children>
+              </WidgetGroup>
+              <WidgetGroup>
+                <ObjectName>OptionRow</ObjectName>
+                <Layout>horizontal</Layout>
+                <Size>0me,56f</Size>
+                <Children>
+                  <Label>
+                    <ObjectName>OptionCaption</ObjectName>
+                    <Size>250f,54f</Size>
+                    <Text>a stem goes off</Text>
+                  </Label>
+                  <Label>
+                    <ObjectName>OptionsNote</ObjectName>
+                    <Size>0me,54f</Size>
+                    <Text>rings out, fades, or is cut</Text>
+                  </Label>
+                  <PushButton>
+                    <ObjectName>OptPartsChange</ObjectName>
+                    <Tooltip>echo: it rings out, every half beat a little quieter. fade: it is gone within a beat. cut: it is gone at once.</Tooltip>
+                    <Size>220f,54f</Size>
+                    <NumberStates>3</NumberStates>
+                    <State><Number>0</Number><Text>cut</Text></State>
+                    <State><Number>1</Number><Text>fade</Text></State>
+                    <State><Number>2</Number><Text>echo</Text></State>
+                    <Connection>
+                      <ConfigKey>[Wax],parts_change</ConfigKey>
+                      <ButtonState>LeftButton</ButtonState>
+                    </Connection>
+                  </PushButton>
+                </Children>
+              </WidgetGroup>
+              <WidgetGroup>
+                <ObjectName>OptionsFiller</ObjectName>
+                <Layout>vertical</Layout>
+                <SizePolicy>me,me</SizePolicy>
+                <Children/>
+              </WidgetGroup>
+            </Children>
+          </WidgetGroup>
+          <WidgetGroup>
+            <ObjectName>OptionsColumn</ObjectName>
+            <Layout>vertical</Layout>
+            <Size>1016f,0me</Size>
+            <Children>
+              <Label>
+                <ObjectName>OptionsSection</ObjectName>
+                <Size>0me,32f</Size>
+                <Text>what they are for</Text>
+              </Label>
+              <WidgetGroup>
+                <ObjectName>OptionRow</ObjectName>
+                <Layout>horizontal</Layout>
+                <Size>0me,56f</Size>
+                <Children>
+                  <Label>
+                    <ObjectName>OptionCaption</ObjectName>
+                    <Size>450f,54f</Size>
+                    <Text>take loops from the record</Text>
+                  </Label>
+                  <Label>
+                    <ObjectName>OptionsNote</ObjectName>
+                    <Size>0me,54f</Size>
+                    <Text>off: a sampler as ever</Text>
+                  </Label>
+                  <PushButton>
+                    <ObjectName>OptWaxTake</ObjectName>
+                    <Tooltip>on: with a record on thru, an empty pad of the sampler takes a loop from it, and a full one starts and stops. off: the pads are a sampler's, as ever.</Tooltip>
+                    <Size>220f,54f</Size>
+                    <NumberStates>2</NumberStates>
+                    <State><Number>0</Number><Text>off</Text></State>
+                    <State><Number>1</Number><Text>on</Text></State>
+                    <Connection>
+                      <ConfigKey>[Wax],take</ConfigKey>
+                      <ButtonState>LeftButton</ButtonState>
+                    </Connection>
+                  </PushButton>
+                </Children>
+              </WidgetGroup>
+              <WidgetGroup>
+                <ObjectName>OptionRow</ObjectName>
+                <Layout>horizontal</Layout>
+                <Size>0me,56f</Size>
+                <Children>
+                  <Label>
+                    <ObjectName>OptionCaption</ObjectName>
+                    <Size>450f,54f</Size>
+                    <Text>split loops into stems</Text>
+                  </Label>
+                  <Label>
+                    <ObjectName>OptionsNote</ObjectName>
+                    <Size>0me,54f</Size>
+                    <Text>hold a pad to get to them</Text>
+                  </Label>
+                  <PushButton>
+                    <ObjectName>OptWaxParts</ObjectName>
+                    <Tooltip>on: the loops in the pads are taken apart, and a pad that is held leads to the drums, bass, vocals and the rest of its loop. off: they are not, and nothing is computed.</Tooltip>
+                    <Size>220f,54f</Size>
+                    <NumberStates>2</NumberStates>
+                    <State><Number>0</Number><Text>off</Text></State>
+                    <State><Number>1</Number><Text>on</Text></State>
+                    <Connection>
+                      <ConfigKey>[Wax],parts</ConfigKey>
+                      <ButtonState>LeftButton</ButtonState>
+                    </Connection>
+                  </PushButton>
+                </Children>
+              </WidgetGroup>
+              <WidgetGroup>
+                <ObjectName>OptionRow</ObjectName>
+                <Layout>horizontal</Layout>
+                <Size>0me,56f</Size>
+                <Children>
+                  <Label>
+                    <ObjectName>OptionCaption</ObjectName>
+                    <Size>450f,54f</Size>
+                    <Text>headphones only, with cue held</Text>
+                  </Label>
+                  <Label>
+                    <ObjectName>OptionsNote</ObjectName>
+                    <Size>0me,54f</Size>
+                    <Text>needs ch 1 and ch 2 lit</Text>
+                  </Label>
+                  <PushButton>
+                    <ObjectName>OptWaxListen</ObjectName>
+                    <Tooltip>on: with the headphone CUE of a channel held whose fader is all the way down, a pad of the sampler is heard in the headphones and not in the room. It needs the MIDI buttons of CH 1 and CH 2 lit, like split cue. off: CUE and the pads have nothing to do with each other.</Tooltip>
+                    <Size>220f,54f</Size>
+                    <NumberStates>2</NumberStates>
+                    <State><Number>0</Number><Text>off</Text></State>
+                    <State><Number>1</Number><Text>on</Text></State>
+                    <Connection>
+                      <ConfigKey>[Wax],listen</ConfigKey>
+                      <ButtonState>LeftButton</ButtonState>
+                    </Connection>
+                  </PushButton>
+                </Children>
+              </WidgetGroup>
+              <WidgetGroup>
+                <ObjectName>OptionsFiller</ObjectName>
+                <Layout>vertical</Layout>
+                <SizePolicy>me,me</SizePolicy>
+                <Children/>
+              </WidgetGroup>
+            </Children>
+          </WidgetGroup>
+
+        </Children>
+      </WidgetGroup>
+
+    </Children>
+  </WidgetGroup>
+</Template>
