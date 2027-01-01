@@ -177,7 +177,7 @@ pages:
       - head: On the screen
         text: "The strip along the bottom shows the eight pads. A touch on a field is a press on that pad. A light goes round D B V O until the loop's stems are ready, about 13 seconds after it was taken. Then each is lit while that stem is on."
       - head: To your taste
-        text: "Options → controller → sampler pads: whether a loop starts on the 1 or at once, stops at once or with the bar, and whether a stem rings out, fades or is cut."
+        text: "Options → controller → sampler pads: whether a loop starts on the 1 or at once, stops at once or with the bar, and whether a stem rings out, fades or is cut. 'Filter knob, in the stems' on loop: while the pads are a loop's stems, that deck's filter knob is for the loop and leaves the record alone."
       - head: How loud
         text: "The samplers come into the mixer after its faders. A loop starts as loud as the record was on its channel, if CH1 and CH2 MIDI are lit, and [SHIFT] + AUTO LOOP turns it from then on."
       - head: A pad in the headphones

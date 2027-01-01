@@ -257,6 +257,35 @@
                 </Children>
               </WidgetGroup>
               <WidgetGroup>
+                <ObjectName>OptionRow</ObjectName>
+                <Layout>horizontal</Layout>
+                <Size>0me,56f</Size>
+                <Children>
+                  <Label>
+                    <ObjectName>OptionCaption</ObjectName>
+                    <Size>450f,54f</Size>
+                    <Text>filter knob, in the stems</Text>
+                  </Label>
+                  <Label>
+                    <ObjectName>OptionsNote</ObjectName>
+                    <Size>0me,54f</Size>
+                    <Text>whose filter it turns</Text>
+                  </Label>
+                  <PushButton>
+                    <ObjectName>OptWaxFilterLoop</ObjectName>
+                    <Tooltip>loop: while the four pads are the stems of a loop, the filter knob of that deck is for the loop, and the record stays as it is. After SELECT it is the record's again. record: it is always the record's.</Tooltip>
+                    <Size>220f,54f</Size>
+                    <NumberStates>2</NumberStates>
+                    <State><Number>0</Number><Text>record</Text></State>
+                    <State><Number>1</Number><Text>loop</Text></State>
+                    <Connection>
+                      <ConfigKey>[Wax],filter_loop</ConfigKey>
+                      <ButtonState>LeftButton</ButtonState>
+                    </Connection>
+                  </PushButton>
+                </Children>
+              </WidgetGroup>
+              <WidgetGroup>
                 <ObjectName>OptionsFiller</ObjectName>
                 <Layout>vertical</Layout>
                 <SizePolicy>me,me</SizePolicy>

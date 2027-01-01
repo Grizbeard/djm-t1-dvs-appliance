@@ -252,7 +252,14 @@ light to have gone round: held before, the page is there, *drums…*, and a tap 
 - **With ACTIVE lit** a pad plays for as long as it is held, so there the way to the stems is the field on the screen, held.
 - **All four on is the loop itself,** bit for bit, not the sum of its stems.
 - **Emptying the pad deletes the stems.** They are big, 6 MB for 16 beats. Brought back or loaded into a pad again, the loop is taken apart again.
-- **If it could not be taken apart** the lamps are gone, and a hold does nothing but say *no stems*.
+- **If it could not be taken apart** the lamps are gone, and a hold does nothing but say *no stems*. So it does when the program that takes loops apart has not
+  answered for a minute and a half. Should it come back, the stems come after all.
+- <a id="a-filter-for-one-loop"></a>**A filter for one loop** is an experiment, and *off* to begin with: options > sampler pads > **filter knob, in the stems**, set to *loop*. While
+  the four pads are the stems of a loop, that side's filter knob is for this loop, and the record stays as it is. So the vocals can thin out on top of a record
+  that does not. Back among the loops the knob is the record's again, and the loop keeps its filter. A small yellow bar says how far it is turned: on
+  the loop's field, and under ◀ A1. The one knob cannot be in two places: it turns neither until it has come by where that filter was
+  left, and for the record that is mostly the middle. Emptying the pad, or setting it to *record*, puts the loop's filter back in the middle. It needs the ASSIGN
+  button whose DRY/WET is the filter, the first one as the box is set up.
 - Off with options > sampler pads > **split loops into stems**. Then nothing is computed, a hold does nothing, and a pad starts and stops as it is pressed.
 
 It works on loops in the pads only: a whole track or the running record would take longer to take apart than it lasts.
@@ -326,6 +333,7 @@ Each part has a switch on the options page, and all of them take effect at once:
 | sampler pads > **take loops from the record** | the pads [do not take loops](#loops-that-wait-in-the-pads) and do not wait for the bar |
 | sampler pads > **split loops into stems** | no loop is taken apart |
 | sampler pads > **headphones only, with cue held** | the headphone CUE and the pads [have nothing to do with each other](#hearing-a-pad-first) |
+| sampler pads > **filter knob, in the stems** | *record* to begin with: the filter knob is the record's, always. *loop*: [an experiment](#a-filter-for-one-loop) |
 | controller > **split cue, filter** (the left button) | *off* to begin with: every channel has its own stereo, always |
 | controller > **split cue, filter** (the right one) | not a part of this, but a choice as well: what the filter knob sounds like, on records and tracks. *dj*: as on a DJ mixer, 24 dB an octave, 5 dB louder where it cuts, and at the ends the kick or the hats are left. *soft*: Mixxx's own, half as steep, and silent at both ends |
 
@@ -447,8 +455,9 @@ begin as loud as it was with the crossfader half way over.
 
 ## Not known yet
 
-- **The pads, their parts, the two ways to cue and the filter on the box.** The owner has looped, made loops longer and shorter, and let them go. Slices and
-  loops in a sampler have only been heard from a Mac, and split cue and a pad in the headphones have only been measured.
+- **What came after the first evening with the pads.** The owner has played with loops in the pads, their stems and the filter on New Year's Eve. What
+  they missed has been built since, and has only been heard from a Mac: the way out of the stems, the echo of a stem, *at once*, SHIFT that has to
+  be held, the filter *dj*, and the filter for one loop. Slices, split cue and a pad in the headphones have only been measured.
 - **Whether the mixer says when a headphone CUE is let go of,** and not just after the press. For the effect buttons it says so when the finger
   comes off, and nobody has held one of these two for longer yet. If it does not, holding one cannot be told from pressing it: the pads would never
   say *listen*, a press would be for the room as ever, and hearing it first has to be done another way.

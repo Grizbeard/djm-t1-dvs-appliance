@@ -136,7 +136,8 @@ only of the record under it and of the next one.
 | `[Wax],take` | the switch; kept; 1 to begin with. It needs `throw` and `enabled` |
 | `[Wax],pad_start`, `pad_stop` | 0 with the bar, 1 at once; kept; 0 and 1 to begin with |
 | `[Wax],filter` | which filter the knob on a deck is: 0 Mixxx's own, 1 the one of `DjFilter` (`src/effects/backends/builtin`); kept; 1 to begin with. Nothing to do with records: it is for tracks too |
-| `[Wax],shift` | 1 while the mixer's SHIFT is on, held or locked. Whoever knows it writes it, for the pictures: the bridge reads it from the mixer's HID reports, and the mapping passes it on. A button, or MIDI could not set it |
+| `[Wax],filter_loop` | 1: while the buttons of a deck are the parts of a loop, its filter knob is for that loop; kept; **0** to begin with. The engine does nothing with it: every sampler has a quick effect of its own (`EffectsManager::addSampler()`, disabled until somebody turns it), and the mapping decides which one the knob turns |
+| `[Wax],shift` | 1 while the mixer's SHIFT is on, held or locked. Whoever knows it writes it, for the pictures: the bridge reads it from the mixer's HID reports, and the mapping passes it on. The bridge says it again every 2 s while it is on, for a Mixxx that was started since. A button, or MIDI could not set it |
 | `[ChannelN],wax_can_take` | 1 while the samplers of that deck can take from its record |
 | `[SamplerN],wax_pad` | 1 when its pad is pressed, 0 when it is let go of: a button of the mixer, or a finger on the screen |
 | `[SamplerN],wax_pad_shift` | the same with SHIFT. What plays stops, what does not has to be held for 0.8 s to be gone |
@@ -525,16 +526,17 @@ It is sure for 71 % of the time, and then right within 1.4 ms in 99 % of it. Bef
 
 **Another program takes the loops apart** ([pi/stems](../pi/stems/README.md)): it needs a gigabyte of memory and threads of its own, and Mixxx must not stumble. The two talk
 through files in `Loops/.parts`: Mixxx writes `NAME.want`, the program answers with `NAME.wav` or `NAME.failed`, and Mixxx deletes them, the `.want`
-first. `WaxPartsLoader` looks every half a second, only while something is wanted, and reads one file at a time on a thread of its own.
+first. `WaxPartsLoader` looks every half a second, only while something is wanted, and reads one file at a time on a thread of its own. When nothing has
+been answered for 90 s it says that there are no parts (3), and goes on looking: an answer counts whenever it comes.
 
 **Mixxx plays the loop less what is off,** not the sum of what is on: `out = g_other · loop + Σ (g_part − g_other) · part`, for the three that are stored. With all of them on
 that is the loop, bit for bit, and it is not even computed. It is done where the sampler reads its file (`CachingReader::read()`), so tempo, key lock, the loop's join and
 its fades come after it and need to know nothing. A part goes on or off within 240 frames, 5 ms, at the place where it is heard (`parts_change` 0), or within a beat (1).
 
 **As an echo** (2) it is off within 5 ms too, and rings out: what it was for the last beat comes back after three quarters of a beat, half as loud each time, without its
-lowest and highest notes, and is gone after four beats. That is `WaxEcho`, the same that the deck's loop leaves with. It is put together from the parts at the moment that
-one goes off, since nobody knows beforehand, and a part that goes off while others still ring is added to them. What was read twice, as a player does at the
-loop's end, gets the very same echo: `WaxParts` remembers the last frames with theirs.
+lowest and highest notes, and is gone after four beats. That is `WaxEcho`, the same that the deck's loop leaves with. Nobody knows beforehand that a part goes off, so its
+last beat is fetched from the parts frame by frame, each as the echo needs it, with 5 ms of fade at both ends. A part that goes off while others still ring is
+added to them. What was read twice, as a player does at the loop's end, gets the very same echo: `WaxParts` remembers the last frames with theirs.
 
 The parts are floats in memory, 9 MB for 8 s. `WaxHandover` gives them to the audio thread, which neither waits for them nor frees them.
 
