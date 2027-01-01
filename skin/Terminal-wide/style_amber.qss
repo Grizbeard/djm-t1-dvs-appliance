@@ -75,6 +75,8 @@ WWaxPad {
   qproperty-readyColor: #ffdf99;
   qproperty-takingColor: #ffb10a;
   qproperty-playingColor: #ffb10a;
+  qproperty-lockedColor: #ffdf99;
+  qproperty-asFastColor: #d69c1f;
 }
 
 #FxUnitPanel {
@@ -332,10 +334,31 @@ WNumber, WNumberPos, WNumberRate, WKey, WTime,
   background-color: #ffb10a;
 }
 
-#DeckBpm,
-#DeckBpmCaption {
+/* And it says how the deck goes with whoever leads ([ChannelN],wax_lock), in the
+   colours that Serato has for it: as fast, but its beats elsewhere; and locked. In a
+   scheme of one hue they are less and more of that, and the word in the box tells. */
+#DeckBpmBox[highlight="1"] {
+  background-color: #d69c1f;
+}
+
+#DeckBpmBox[highlight="2"] {
+  background-color: #ffdf99;
+}
+
+#DeckBpm {
   color: #000000;
   background: transparent;
+}
+
+#Mixxx #DeckBpmBox WPushButton#DeckBpmWord,
+#Mixxx #DeckBpmBox WPushButton#DeckBpmWord:hover,
+#Mixxx #DeckBpmBox WPushButton#DeckBpmWord[displayValue="0"],
+#Mixxx #DeckBpmBox WPushButton#DeckBpmWord[displayValue="1"],
+#Mixxx #DeckBpmBox WPushButton#DeckBpmWord[displayValue="2"],
+#Mixxx #DeckBpmBox WPushButton#DeckBpmWord[displayValue="3"] {
+  background: transparent;
+  border: none;
+  color: #000000;
 }
 
 WTrackProperty,

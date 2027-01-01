@@ -535,7 +535,8 @@ T1Panel.syncBegin = function (n, sampler) {
         raw: 0,             // how far behind the beat the clock was, whole beats and all, ms
         held: false,        // it has been on the beat
         nudge: 0,           // running fast or slow by this much
-        exact: false,       // it is Mixxx itself that says where the record is
+        exact: false,       // it is Mixxx itself that says where the record is,
+        pushes: -1,         // and how often a hand has moved it, or -1: not asked yet
         looped: false,      // and what is heard of it is a loop
         at: Date.now()
     };
@@ -654,11 +655,15 @@ T1Panel.readBeat = function (s) {
     var deck = "[Channel" + (3 - s.n) + "]";
     var state = s.sampler > 0 ? T1Panel.THROWN : engine.getValue(deck, "wax_loop_state");
     var looped = state === 2 || state === 3 || state === T1Panel.THROWN;
-    if (s.looped && !looped) {
-        T1Panel.keepPlace(s);   // back to the record, which may be elsewhere by now
+    // In this order: Mixxx says first that there was a hand, and then where the beat is.
+    var place = engine.getValue(deck, "wax_beat_distance");
+    var pushes = engine.getValue(deck, "wax_pushed");
+    if ((s.looped && !looped) || (s.pushes >= 0 && s.pushes !== pushes)) {
+        T1Panel.keepPlace(s);   // back to the record, or that has been pushed
         s.off = [];
     }
     s.looped = looped;
+    s.pushes = pushes;
     if (!s.doubt && T1Panel.playing(s.n) && Math.abs(s.tempo / s.target - 1) <= 0.003) {
         var beat = 60000 / engine.getValue(T1Panel.CLOCK, "bpm");
         // In a sampler the loop is a track, with lines as Mixxx draws them. Its beats are half way
@@ -666,12 +671,13 @@ T1Panel.readBeat = function (s) {
         var loop = "[Sampler" + s.sampler + "]";
         T1Panel.compare(s, beat, s.sampler > 0
             ? (engine.getValue(loop, "beat_distance") + engine.getValue(loop, "wax_beats_half") / 2) * s.share * beat
-            : T1Panel.SYNC_LINE_MS + engine.getValue(deck, "wax_beat_distance") * s.share * beat);
+            : T1Panel.SYNC_LINE_MS + place * s.share * beat);
     }
 };
 
-// The record is about to be somewhere else, and Mixxx can say where. Be to its beat then
-// what the track is to it now, by whole beats and not by the nearest quarter.
+// The record itself is somewhere else, or about to be, and Mixxx can say where. Be to its beat
+// then what the track is to it now, by whole beats and not by the nearest quarter: that is for
+// when only the detector has changed its mind.
 T1Panel.keepPlace = function (s) {
     if (!s.whole) {
         var quarter = 15000 / engine.getValue(T1Panel.CLOCK, "bpm") * s.share;

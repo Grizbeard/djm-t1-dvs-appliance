@@ -92,11 +92,11 @@ In the colour schemes of one hue both rings look alike. A dot is a dot in all of
 - **Lift the needle under a loop** and the loop plays on. It cannot be made longer than what was heard before, and if the lift
   itself got into it, it is cut to half its beats. A loop that was still filling is dropped. If you let go before the next record's
   count runs, that record comes in with the echo at the end of the loop's bar, wherever its own beat is.
-- **After moving the pitch fader, wait 5 s** before you loop or press a hot cue. The new tempo is heard about 4 s late, and a loop
-  pushed sooner has the old length.
-- **After a push on the record by hand** the beat has to find its place again. Without a loop, on 81 songs: after 12 s three out of
-  four were right, and about one in ten was still wrong a minute later. A hot cue pressed on the beat puts it right sooner, and says
-  which beat it is. Under a loop it takes 2 to 6 s, because there the record is compared with the loop.
+- **After moving the pitch fader, wait 6 s** before you loop or press a hot cue. The new tempo is heard 4 to 5 s late, and where the beats
+  are then a second after that. A loop pushed sooner has the old length.
+- **After a push on the record by hand** the beat goes along: a little push is made up for within a second, one of 20 to 130 ms in
+  three, and nine out of ten of those in seven (pushed 1,700 times on 128 songs). A push of half a beat it does not believe at once: that
+  takes ten seconds and more. A hot cue pressed on the beat puts it right sooner, and says which beat it is.
 - **The waveform:** "now" is in the middle, as in a track's, so the record's beats stand above the other deck's.
   To the right there is only what can be known: faint dashed lines where its next beats should be, with bar
   numbers. While a loop runs it takes the upper two thirds, and the record goes on as a thin strip under it. The
@@ -105,7 +105,35 @@ In the colour schemes of one hue both rings look alike. A dot is a dot in all of
 - **SYNC** (options > records > **vinyl sync** on): hold SYNC on the other deck and its track follows the record,
   and the loop while there is one. When the loop is let go, the track stays with the record. When you change the record, the
   track plays on at its own tempo; to follow the new one, switch SYNC off and on again.
-- **The track that is loaded on the deck is never touched**: no cue, loop or grid of it changes.
+  **If SYNC does nothing,** the deck says why for some seconds, where the title is: that a record is on it, that there is no beat yet, or that
+  vinyl sync is off. Then a tap on those words switches it on.
+- **The track that is loaded on the deck is never touched**: no cue, loop or grid of it changes. Nor does SYNC on the other deck go by it, as it
+  is not heard.
+- **Effects that go by the beat** (echo, flanger, and so on) go by the record's.
+
+## What is locked, and to whom
+
+Two records, a record and a track, loops in the pads: as soon as more than one of them plays, each says how it goes together with the one
+that leads. On a deck that is the box with the tempo, on a pad the tempo itself:
+
+| | On a deck | |
+|---|---|---|
+| **blue** | **lock** | locked: as fast, and the beats land together |
+| **orange** | **=bpm** | as fast, but the beats are not together |
+| green | **lead** | it leads: the others are measured by it |
+| green | wax, or bpm | another tempo, or nothing else plays |
+
+These are Serato's two colours for it. In the colour schemes of one hue blue is bright and orange dim, and the word says which.
+
+- **It is what is heard, not what was pressed.** Two records put in time by hand turn blue as well as a track on SYNC does. Half and
+  double tempo count as just as fast.
+- **How close:** as fast is within 0.3 %, together within 20 ms. Once it is blue it stays so up to 30 ms. After a push by hand it takes
+  [half a second to three](#playing-it) until the box knows.
+- **Who leads:** of those that play and go along with nobody, the one that has been playing the longest. One with its fader down does
+  not, as long as another one is heard (the mixer tells that only while **CH 1** and **CH 2** are lit in its MIDI section), nor does a
+  track on SYNC. With two records nobody but your hands moves either of them. What does go by the one that leads is the loops in the pads, and a
+  track that you SYNC.
+- **Orange, and it sounds right?** Then the detector has one of the two half a beat over: press CUE on the 1, or SHIFT + hot cue 1.
 
 ## Slicing it
 
@@ -156,6 +184,9 @@ four, B1 to B4, for deck 2.
 The strip along the bottom of the panel shows all eight, and a touch on a field is a press on that pad. A deck with a track keeps its overview
 there. (With options > track overview *in each deck* the strip has a row of its own, and the overviews are 36 px high at most.)
 
+- **Its tempo** is in its field. Ready: as it was taken, and if it would go by somebody else now, as it would be then: *138→126*. Playing: how
+  fast it goes, blue or orange [as on the decks](#what-is-locked-and-to-whom), and beside that whom it goes by: *with deck 2*, *with A1*, or *leads*.
+  *Alone* is one that goes along with nobody while somebody else leads: after a jump of the other one, for instance. Start it anew.
 - **How a pad starts and stops is up to you:** options > **sampler pads** has a page for it. *A loop starts* on the 1 (to begin with) or at once: then
   it comes in as you press, in step, and where it would be had it been playing all along. *A loop stops* at once (to begin with) or with the
   bar. A loop that has [taken the place of the record](#when-the-deck-loops) always stops with the bar, for there the record is back; pressed

@@ -11,11 +11,11 @@ samplers take such loops by themselves, unheard, start them with the bar, and ca
 
 ## Where it is
 
-Three repositories, a branch `live-loop` in each. Mixxx's is on the owner's Mac only, and all of it is in the patches 0024 to 0036 (below).
+Three repositories, a branch `live-loop` in each. Mixxx's is on the owner's Mac only, and all of it is in the patches 0024 to 0046 (below).
 
 | | |
 |---|---|
-| Mixxx: the loop | `src/engine/wax/`: `WaxHistory` (the memory), `WaxTracker` (the thread), `WaxMatch` (compares the record with its loop, on that thread), `WaxGrid` (beat and count), `WaxLoop`, `WaxSlicer` (which of its beats the four pads play), `WaxFade` (from one sound to another), `WaxEcho` (how something rings out), `WaxPeaks` and `WaxLane` (for the picture), `WaxDeck` (all of them, and the controls). `EngineDeck` calls it. `waveformrendererwax` draws the lane. Tests `src/test/wax*` |
+| Mixxx: the loop | `src/engine/wax/`: `WaxHistory` (the memory), `WaxTracker` (the thread), `WaxMatch` (compares the record with its loop, on that thread), `WaxGrid` (beat and count), `WaxHand` (notices that a hand has moved the record), `WaxLoop`, `WaxSlicer` (which of its beats the four pads play), `WaxFade` (from one sound to another), `WaxEcho` (how something rings out), `WaxPeaks` and `WaxLane` (for the picture), `WaxDeck` (all of them, and the controls). `EngineDeck` calls it. `waveformrendererwax` draws the lane. Tests `src/test/wax*` |
 | Mixxx: the throw | `WaxThrow` (the deck's side of it), `WaxCatcher` (the sampler as the deck sees it), `WaxRound` and `WaxShelf` (one round of the loop, as a file), `src/mixer/waxlooploader` (makes a track of the file and loads it, on the main thread), `WaxSampler` (the sampler's side), `WaxEncore`, `WaxPace`, `WaxCompany` and `WaxDeckBeat` (a loop played another time: when it starts, how it keeps up, with whom, and what a deck's beat is). In Mixxx's own code: `EngineBuffer::playExactlyFrom()`, `isCached()` and `keepCached()` |
 | Mixxx: the pads | `WaxTake` (what a pad takes from the record), `WaxPad` (what it shows), `WaxSamplerPad` (what a press does), `WaxGiven` (the loops that a deck has given away, and where their one is), `WaxTwin` and `WaxTwins` (hear how far a loop is off its own record), `src/mixer/waxstoredloop` (reads a loop's file again), `src/widget/wwaxpad` (the skin's `<WaxPad>`: a field of the strip). All of them together, with all of Mixxx but its windows: `src/test/waxpads_test.cpp` |
 | Mixxx: the parts | `WaxParts` (a loop less what is off), `WaxHandover` (from the main thread to the audio thread and back), `src/mixer/waxpartsloader` (asks for the parts, and gets them). In Mixxx's own code: `CachingReader::read()` lets `WaxParts` have what it has read |
@@ -28,12 +28,13 @@ Mixxx's branch, from the appliance's own and [the patches](../skin/patches/READM
 
 ```sh
 git -C ../mixxx switch -c live-loop origin/appliance/integration-skin
-git -C ../mixxx am "$PWD"/skin/patches/002[4-9]-*.patch "$PWD"/skin/patches/003[0-6]-*.patch
+git -C ../mixxx am "$PWD"/skin/patches/002[4-9]-*.patch "$PWD"/skin/patches/00[34]?-*.patch
 ```
 
 0024 is the whole branch in one commit as it was on the morning of 31 December 2026, and 0029 the pads, the parts and split cue in another. 0030 has nothing to do with records: it is for Rubber Band. 0031 is a pad in the headphones.
 0032 is what came after the first evening with the pads, 0033 the filter of a DJ mixer, 0034 a filter for each sampler, 0035 live stems,
-0036 what a review of those found.
+0036 what a review of those found. 0037 to 0041 show what is locked and how fast everything is, 0042 to 0044 and 0046 are about the beat after a hand
+on the record or on its fader, and 0045 has nothing to do with records: it is for any loop that ends where its file does.
 A change after that is a patch of its own.
 
 ## Rules
@@ -97,6 +98,8 @@ Each has its test in `src/test/wax*_test.cpp`.
     unless its pad was pressed for that meanwhile, and not one that was loaded again after a start.
 17. With all four parts on, a sampler plays the loop itself, bit for bit. Parts that do not fit the loop's file are not used.
 18. The room never hears a split. A fader that nobody has spoken of is up, and so is one that is not exactly at 0.
+19. A pad plays until somebody stops it. Its loop ends where its file does, and a buffer may end on that very frame: to `EngineBuffer` that
+    was the end of the track (once in half an hour or so), until it asked whether the reader is at the end as well.
 
 It is made for 48 kHz, which is what the box runs at. At 44.1 kHz it works, but the detector hears tempos from 69 to 138 only
 (not 75 to 150), and a change of the rate has the picture's filters worked out on the audio thread.
@@ -125,6 +128,9 @@ only of the record under it and of the next one.
 | `[ChannelN],wax_slice` | which of the four is heard, pressed or not; 0 while the pads are not the loop's |
 | `[ChannelN],wax_beats_half`, `_double`, `_halve`, `_nudge`, `_reset` | half a beat over; twice or half the tempo; ms; listen again |
 | `[ChannelN],wax_bpm`, `wax_beat_distance` | tempo and place in the beat of what is heard (the loop's while looping, as fast as it is going) |
+| `[ChannelN],wax_pushed` | another number whenever a hand has moved the record, or Mixxx finds that it was none. Not if only the detector has changed its mind. It is there before the beat is in its new place, so a script reads that first and this after it |
+| `[ChannelN],wax_lock`, `[SamplerN],wax_lock` | how it goes together with whoever leads (`WaxCompany::Standing`), a track as well as a record: 0 it does not, or nobody else plays, 1 it is as fast, 2 its beats come with theirs, 3 it leads itself. What is over in 0.15 s is not said |
+| `[ChannelN],sync_refused` | one more every time somebody presses SYNC, or sync leader, on a deck that is on passthrough: Mixxx does nothing then, and the panel says why |
 | `[ChannelN],wax_apart` | ms the loop is ahead of the record; 0 while the record's beat is not known |
 | `[ChannelN],wax_in_line` | the lamp: 0 no loop is playing, 1 the record has no beat (it stands, or the needle is up), 2 it would not come back in time, 3 it would |
 | `[Wax],throw` | the switch for all that follows; kept; 1 to begin with |
@@ -134,6 +140,8 @@ only of the record under it and of the next one.
 | `[ChannelN],wax_throwing` | the sampler it is on its way to, or 0. The pad blinks |
 | `[ChannelN],wax_thrown` | the sampler that plays it in place of the deck, or 0 |
 | `[SamplerN],wax_loop` | how many beats the loop in there has; 0 if it is something else, or nothing |
+| `[SamplerN],wax_loop_bpm`, `wax_bpm` | how fast the loop was made, and how fast it goes; or, while it does not play, how fast it would go if it were started now |
+| `[SamplerN],wax_goes_by` | whom it goes by, or would: 1 and 2 the decks, −1 and on the samplers, 0 nobody |
 | `[SamplerN],wax_leads` | 1 while others can go by it: it plays, is not turned down to nothing, no deck leads it, and it goes along with nobody, or with somebody who has just gone. 0 with `throw` or `enabled` off |
 | `[SamplerN],wax_beats_half` | 1: its beats are half way between its lines. When that changes, a loop that plays jumps by half a beat. 0 again as soon as something else is loaded |
 | **The pads** | |
@@ -187,6 +195,41 @@ of the detector's own):
   that a hand has moved the record, and is taken. Another tempo is not believed for 20 s.
 - **Open:** for the first 20 s of a beat it is believed as if nobody had said anything, also under a loop. Whatever the DJ says
   ends that.
+- **A hand that moves a record without a loop** the detector hears of after up to ten seconds, and two records are put in time with one
+  little push after another. So `WaxHand` gives `WaxMatch` (see the next section) something to compare the record with: itself, its last
+  two bars, as if that were a loop, with newer ones every four bars, or after one if the tempo is known better by then. Where the beats
+  *are* is still for the detector to say, and that has a tenth of its usual weight for that long. What was moved in the last 3 s is
+  added to what it says, for it has not heard of that yet: half of a small push it has after 3.1 s. Every move is made at once: a quarter
+  of what is missing at each look, four times a second, as long as that is under 0.04 of a beat. Farther away it is a jump, if four looks in
+  a row say so, two if it is more than 0.1, six if it is more than 0.2. More than 0.4 nobody believes: too much music sounds the same half a
+  beat on. If the detector then finds that the *tempo* has changed by more than 1 %, all that was said in the last 4.3 s is taken back: with
+  the pitch fader far away the comparison is led astray. While a pad takes a loop nobody is asked.
+- **After a move of the pitch fader** the detector's place is off by as much as it heard of that late or early: up to a fifth of a beat after a
+  big one, and once the DJ has counted it took 12 s more until that was put right. So the two bars from *before* the move are kept and
+  compared with the record at its new speed. What a move of that size can explain (three times as many beats as the speed has changed by,
+  and 0.04) is believed after four looks in a row, about a second after the tempo is known. From then on only bars are compared that were
+  heard since.
+- **All of this together,** on 128 songs, left alone for three minutes each, pushed every 15 to 25 s, and with the fader moved:
+
+  | | the detector alone | and the hand |
+  |---|---|---|
+  | pushed by 0.04 to 0.28 of a beat: within 0.04 again (half / nine in ten) | 6.3 / 10.0 s | 3.0 / 7.2 s |
+  | pushed by 0.012 to 0.042: within 0.025 again | 1.8 / 4.7 s | 0.5 / 2.5 s |
+  | the same: within 0.012 again | 4.3 / 7.2 s | 1.3 / 8.2 s |
+  | fader by 0.3 to 6 %, in the first 5 s, then to 10 s, then to 17 s: more than 0.06 off | 44, 12, 7 % | 34, 10, 8 % |
+  | left alone: more than 0.06 off | 2.6 % | 2.8 % |
+
+  And once the DJ has counted, with the fader moved by 2 to 9 %, and with the bars from before that or without:
+
+  | | without them | with them |
+  |---|---|---|
+  | 4.5 to 6.5 %: more than 0.06 off, 7.5 to 10 s later, then to 15 s | 23, 17 % | 9, 5 % |
+  | 6.5 to 9 %: the same | 40, 32 % | 13, 9 % |
+  | how far off 7 to 9 s later (half / four in five) | 16 / 33 ms | 2.5 / 10 ms |
+
+  Left alone it is the songs with a drummer that are moved, by 0.05 of a beat or so, 26 times an hour over all of them. How much alike the
+  record and its past are at the new place does not tell a hand from a change in the music: that was tried. Farther than 9 % the fader is too
+  much for it: half of them are still wrong after 15 s.
 - **The needle is up** ([how it knows](#when-the-needle-is-up)). Then everything is forgotten, tempo, place and count, and the
   detector rests; from the frame where the needle is down again a new one listens. What was before that is not looped any more.
   To let the old detector find out by itself was tried first, and is why it is like this: it stands by a tempo through 3 s of
@@ -521,6 +564,11 @@ where it was said to be, it has to be five times as good as the average. It then
 `WaxTwins` does that for all loops of the record that is on, also for those that wait: so it is known when they are started, and the first hit is right. It
 hears the deck behind its EQ (`EngineDeck` calls `WaxDeck::heard()`), so what that holds back is in it. What it says goes to `WaxPace` by way of
 `WaxCompany::Member::farther()`, on top of the beats. If the sound says nothing, the loop goes by the beats, as before.
+
+When the deck's beats are suddenly somewhere else, either they were wrong and the loop must stay, or the record has been moved and the loop must go along.
+The sound cannot say which if it was by more than 12 ms. `WaxGrid::displaced()` can: it adds up how far the record itself was moved, by a hand or because the
+fader was noticed late, and not what only corrects its beats. After a push of 35 ms (on the bench) the pad is with its record again within a second of its being
+known, and after one of 70 ms within four.
 
 On the bench with the classes themselves, the box's EQ, and a record that drifts by up to 0.1 % (24 of the owner's songs; in 5 of them the pad went by a beat
 elsewhere than the record has it, a quarter or a half off, which is the detector's mistake; the figures are from the other 19, from 3 s after the loop was taken):

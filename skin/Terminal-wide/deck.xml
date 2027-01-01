@@ -269,6 +269,12 @@
             <ObjectName>DeckBpmBox</ObjectName>
             <Layout>horizontal</Layout>
             <Size>176f,72f</Size>
+            <!-- Blue while it is locked to whoever leads, orange while it is only as
+                 fast: the word beside the number says which (templates/bpm_word.xml). -->
+            <Connection>
+              <ConfigKey><Variable name="Group"/>,wax_lock</ConfigKey>
+              <BindProperty>highlight</BindProperty>
+            </Connection>
             <Connection>
               <ConfigKey>[TerminalWide],vinyl_bpm_show_<Variable name="ChanNum"/></ConfigKey>
               <Transform><Not/></Transform>
@@ -284,11 +290,11 @@
                   <BindProperty>visible</BindProperty>
                 </Connection>
                 <Children>
-                  <Label>
-                    <ObjectName>DeckBpmCaption</ObjectName>
-                    <Size>44f,0me</Size>
-                    <Text>bpm</Text>
-                  </Label>
+                  <Template src="skin:templates/bpm_word.xml">
+                    <SetVariable name="Group"><Variable name="Group"/></SetVariable>
+                    <SetVariable name="Word">bpm</SetVariable>
+                    <SetVariable name="WordHeight">0me</SetVariable>
+                  </Template>
                 </Children>
               </WidgetGroup>
               <!-- The caption while SYNC follows the record on the other deck: with
@@ -303,11 +309,11 @@
                   <BindProperty>visible</BindProperty>
                 </Connection>
                 <Children>
-                  <Label>
-                    <ObjectName>DeckBpmCaption</ObjectName>
-                    <Size>44f,40f</Size>
-                    <Text>bpm</Text>
-                  </Label>
+                  <Template src="skin:templates/bpm_word.xml">
+                    <SetVariable name="Group"><Variable name="Group"/></SetVariable>
+                    <SetVariable name="Word">bpm</SetVariable>
+                    <SetVariable name="WordHeight">40f</SetVariable>
+                  </Template>
                   <PushButton>
                     <ObjectName>WaxLamp</ObjectName>
                     <Size>16f,16f</Size>
@@ -364,17 +370,21 @@
                 <ObjectName>DeckBpmBox</ObjectName>
                 <Layout>horizontal</Layout>
                 <Size>0me,0me</Size>
+                <Connection>
+                  <ConfigKey><Variable name="Group"/>,wax_lock</ConfigKey>
+                  <BindProperty>highlight</BindProperty>
+                </Connection>
                 <Children>
                   <WidgetGroup>
                     <ObjectName>WaxColumn</ObjectName>
                     <Layout>vertical</Layout>
                     <Size>44f,0me</Size>
                     <Children>
-                      <Label>
-                        <ObjectName>DeckBpmCaption</ObjectName>
-                        <Size>44f,40f</Size>
-                        <Text>wax</Text>
-                      </Label>
+                      <Template src="skin:templates/bpm_word.xml">
+                        <SetVariable name="Group"><Variable name="Group"/></SetVariable>
+                        <SetVariable name="Word">wax</SetVariable>
+                        <SetVariable name="WordHeight">40f</SetVariable>
+                      </Template>
                       <!-- Blinks on each beat, fainter on what it hears before
                            it has a tempo. -->
                       <PushButton>

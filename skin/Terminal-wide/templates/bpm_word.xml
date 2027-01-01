@@ -1,0 +1,44 @@
+<!DOCTYPE template>
+<!--
+  Description:
+    The word beside a deck's tempo. Alone it is what the number is of: a track's
+    bpm, or a record's ("wax"). While something else plays it is how the two go
+    together, and the box has a colour for it (deck.xml):
+
+      lead   the others are measured by this one
+      lock   its beats come with those of the one that leads (blue)
+      =bpm   it is as fast, or half or twice as fast, but its beats are elsewhere (orange)
+
+    [ChannelN],wax_lock is not in stock Mixxx (skin/patches, 0041). There the word
+    stays what it is.
+
+  Variables:
+    Group:      [ChannelN]
+    Word:       bpm or wax
+    WordHeight: of the field, in px
+-->
+<Template>
+  <WidgetGroup>
+    <Layout>vertical</Layout>
+    <Size>44f,<Variable name="WordHeight"/></Size>
+    <Children>
+      <WidgetGroup><Size>0me,0me</Size></WidgetGroup>
+      <!-- To the left like the lamp under it, and then a button's text is at the top of
+           its field: so that is no higher than the text. -->
+      <PushButton>
+        <ObjectName>DeckBpmWord</ObjectName>
+        <Size>44f,20f</Size>
+        <NumberStates>4</NumberStates>
+        <State><Number>0</Number><Text><Variable name="Word"/></Text><Alignment>left</Alignment></State>
+        <State><Number>1</Number><Text>=bpm</Text><Alignment>left</Alignment></State>
+        <State><Number>2</Number><Text>lock</Text><Alignment>left</Alignment></State>
+        <State><Number>3</Number><Text>lead</Text><Alignment>left</Alignment></State>
+        <Connection>
+          <ConfigKey><Variable name="Group"/>,wax_lock</ConfigKey>
+          <ConnectValueFromWidget>false</ConnectValueFromWidget>
+        </Connection>
+      </PushButton>
+      <WidgetGroup><Size>0me,0me</Size></WidgetGroup>
+    </Children>
+  </WidgetGroup>
+</Template>

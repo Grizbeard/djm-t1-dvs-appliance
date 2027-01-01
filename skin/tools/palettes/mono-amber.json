@@ -38,6 +38,8 @@
     "loop": "green",
     "jump": "green",
     "sync": "green",
+    "locked": "fg_hi",
+    "as_fast": "fg_dim",
     "fx": "green",
     "rec": "green",
     "key": "green",

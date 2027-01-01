@@ -56,6 +56,8 @@ class Mixxx {
                     // not got; [Wax],present the skin makes, as 0.
                     if (!self.wax && ((g === "[Wax]" && k !== "present") || (g !== "[TerminalWide]" && k.startsWith("wax_")))) throw new Error("no such control: " + g + "," + k);
                     if (g === "[Sampler0]" || (self.wax && self.wax.cannotThrow && (g.startsWith("[Sampler") || k === "wax_thrown"))) throw new Error("no such control: " + g + "," + k);
+                    const old = self.race ? self.race[g + "," + k] : undefined;
+                    if (old !== undefined) { self.race = null; return old; }
                     return self.get(g, k);
                 },
                 setValue: (g, k, x) => { if (g !== "[TerminalWide]") self.writes.push([self.now, g, k, x]); self.set(g, k, x); },
@@ -235,6 +237,13 @@ class Mixxx {
         w.quiet = w.silent && w.silent(s) === "gone" ? w.quiet + BUF_MS : 0;
         if (w.quiet >= 250) { w.P = 0; w.since = Math.floor(s); }
         const near = () => w.beats.reduce((a, x) => (Math.abs(x - t) < Math.abs(a - t) ? x : a)) + TOLD_MS;
+        // A hand on the record it notices 2.5 s later, by the sound, and says so. Until then it has the
+        // beats where they were. MISTAKEN: it thinks there was one, finds out 8 s later, and says so.
+        const was = w.at, push = (w.pushes || []).find((x) => s >= x[0] && s < x[0] + 2.5), by = (part) => { w.at -= part * w.P; };
+        if (w.pushed < (w.pushes || []).filter((x) => s >= x[0] + 2.5).length) { w.at = near(); w.pushed++; }
+        if (w.mistaken && w.P && !w.erred && s >= w.mistaken[0]) { w.erred = 1; by(w.mistaken[1]); }
+        if (w.erred === 1 && s >= w.mistaken[0] + 8) { w.erred = 2; by(-w.mistaken[1]); }
+        const astray = push || w.erred === 1;
         if (Math.floor(s) > w.sec) {
             w.sec = Math.floor(s);
             const P = 60000 / (w.tempo(Math.max(0, w.sec - 4)) + 0.02 * gauss()), late = Math.abs(w.tempo(s) / w.tempo(Math.max(0, s - 4.5)) - 1) > 0.002;
@@ -243,7 +252,7 @@ class Mixxx {
             else {
                 w.at += Math.round((t - w.at) / w.P) * w.P; w.P = P;
                 if (Math.abs(w.fader / P - 1) > 0.003) { w.at -= 4300 * (1 - P / w.fader); w.fader = P; w.settled = s + 3.5; }
-                if (!late && !(s < w.settled)) w.at += 0.5 * wrap(near() + 1.5 * gauss() - w.at, P);
+                if (!late && !astray && !(s < w.settled)) w.at += 0.5 * wrap(near() + 1.5 * gauss() - w.at, P);
             }
         }
         const l = w.loop, a = this.other || this.sampler; let state = 0, at = w.at, P = w.P, speed = 1, thrown = 0;
@@ -279,6 +288,12 @@ class Mixxx {
         // The script may look in between: the throw is over, the beat still that of the loop.
         if (l && l.done && l.lag > 0) { l.lag -= BUF_MS; at = l.from - l.ahead; P = l.P; }
         const i = P ? (t - at) / P : 0;
+        // First that it was the record, and then where its beat is. The audio thread does not wait for the
+        // script, though: what that reads first may be from before this, and what it reads next not.
+        const pushed = w.pushed + (w.erred || 0);
+        if (pushed !== this.get(g, "wax_pushed")) this.race = { was, [g + ",wax_pushed"]: pushed - 1 };
+        if (this.race) { const j = (t - this.race.was) / P; this.race[g + ",wax_beat_distance"] = j - Math.floor(j); }
+        this.put(g, "wax_pushed", pushed);
         this.put(g, "wax_loop_state", state); this.put(g, "wax_bpm", P ? 60000 / P * speed : 0);
         this.put(g, "wax_beat_distance", i - Math.floor(i)); this.put(g, "wax_count", P ? ((Math.floor(i) % 4) + 4) % 4 + 1 : 0);
         this.put(g, "wax_thrown", thrown);
@@ -372,11 +387,13 @@ class Mixxx {
 
 // Beat times in ms. TEMPO(t in s) is what the pitch fader asks for; the platter adds
 // its wow, +/-0.2 % once a turn. OVER: where the needle comes down again is this part of
-// a beat further than where it would have been.
-function pressing(seconds, tempo, silent, over) {
+// a beat further than where it would have been. PUSHES: a hand on it, [second, part of a beat],
+// for half a second.
+function pressing(seconds, tempo, silent, over, pushes) {
     const beats = []; let phase = 0.35, up = false;
     for (let t = 0; t < seconds * 1000; t++) {
         const was = Math.floor(phase), gone = !!silent && silent(t / 1000) === "gone";
+        for (const [at, part] of pushes || []) if (t >= at * 1000 && t < at * 1000 + 500) phase += part / 500;
         phase += tempo(t / 1000) * (1 + 0.002 * Math.sin(2 * Math.PI * t / 1800)) / 60000;
         if (up && !gone) phase += over || 0;
         up = gone;
@@ -515,10 +532,10 @@ const f1 = (x) => (x === null || x === undefined ? "-" : (x >= 0 ? "+" : "") + x
 
 // A record on deck 2, a track on deck 1. O: record (tempo function), track (bpm),
 // seconds, silent, wrong, thru, quantize, hidden (bpm of a track left on deck 2),
-// syncAt, playAt, off (how badly play is pressed, ms), reset.
+// syncAt, playAt, off (how badly play is pressed, ms), reset, pushes, mistaken.
 function mix(script, exe, o) {
-    const beats = pressing(o.seconds, o.tempo, o.silent, o.over);
-    const m = new Mixxx(script, o.wax && { beats, tempo: o.tempo, silent: o.silent, loop: o.loop, thruOff: o.thruOff, cannotThrow: o.cannotThrow, sec: -1, since: 0, quiet: 0, P: 0, at: 0, t0: 1e6 }, o.sampler, o.other);
+    const beats = pressing(o.seconds, o.tempo, o.silent, o.over, o.pushes);
+    const m = new Mixxx(script, o.wax && { beats, tempo: o.tempo, silent: o.silent, loop: o.loop, thruOff: o.thruOff, cannotThrow: o.cannotThrow, pushes: o.pushes, pushed: 0, mistaken: o.mistaken, sec: -1, since: 0, quiet: 0, P: 0, at: 0, t0: 1e6 }, o.sampler, o.other);
     if (o.hidden) m.load(2, o.hidden);
     if (o.thru !== false) m.put("[Channel2]", "passthrough", 1);
     m.load(1, o.track);
@@ -1043,6 +1060,28 @@ function scenarios(script, exe) {
         all("a tap on what is only to be read", c, ["0" + OTHER, "00", "00"]); check("... leaves the switch alone", c.on.join() === "1,1,1");
         // Two presses, the second while the first is still answered.
         all("pressed twice", says(2, {}, [[16, (m) => m.set("[Channel2]", "sync_enabled", 1)]], [15.9, 18.6, 19.8, 20.6]), ["0" + OTHER, "0" + OTHER, "0" + OTHER, "00"]);
+    }
+    // 23. A hand pushes the record: the track goes after it, however far that is, and is where it was
+    // to the beat. Also if it was half a beat off on purpose.
+    for (const [name, part, off] of [["by 20 ms", 0.04, 10], ["by 45 ms", 0.09, 10], ["back by 45 ms", -0.09, 10], ["by 90 ms", 0.18, 10], ["back by 90 ms", -0.18, 10], ["by 190 ms", 0.38, 10], ["by 90 ms, the track half a beat over", 0.18, 250]]) {
+        const r = many(8, (i) => mix(script, null, { wax: true, tempo: steady(120), track: 122, seconds: 85, syncAt: 14, playAt: 20, off, pushes: [[45 + i / 4, part]] }));
+        const rel = off > 100 ? 250 : 0, e = r.map((x) => x.e.map((y) => [y[0], Math.abs(Math.abs(y[1]) - rel)])), back = e.map((x, i) => settled(x, 45.5 + i / 4, 10)), s = e.map((x) => stats(x, 70, 83)), g = r.map((x) => rates(x.m, 1, 45, 83, x.t0));
+        row("a hand pushes the record " + name, `the track is back within 10 ms after ${f1(mid(back))} s (worst ${f1(worst(back))}), then 95 % within ${Math.max(...s.map((x) => x.p95)).toFixed(1)} ms; its tempo stays between ${Math.min(...g.map((x) => x.lo)).toFixed(1)} and ${Math.max(...g.map((x) => x.hi)).toFixed(1)}`);
+        check("pushed " + name, worst(back) < 16 && Math.max(...s.map((x) => x.p95)) < 8);
+    }
+    // One after the other, as somebody does who puts it in time with something else.
+    {
+        const r = many(8, () => mix(script, null, { wax: true, tempo: steady(120), track: 122, seconds: 100, syncAt: 14, playAt: 20, off: 10, pushes: [[45, 0.15], [49, -0.07], [53, 0.1], [57, 0.2]] }));
+        const back = r.map((x) => settled(x.e, 57.5, 10)), s = r.map((x) => stats(x.e, 80, 98));
+        row("... four times, every 4 s", `back within 10 ms after ${f1(mid(back))} s (worst ${f1(worst(back))}), then 95 % within ${Math.max(...s.map((x) => x.p95)).toFixed(1)} ms`);
+        check("pushed four times", worst(back) < 16 && Math.max(...s.map((x) => x.p95)) < 8);
+    }
+    // There was no hand, and Mixxx puts that right again some seconds later: so does the track.
+    {
+        const r = many(8, (i) => mix(script, null, { wax: true, tempo: steady(120), track: 122, seconds: 100, syncAt: 14, playAt: 20, off: 10, mistaken: [45 + i / 4, i % 2 ? 0.16 : -0.26] }));
+        const s = r.map((x) => stats(x.e, 72, 98));
+        row("Mixxx thinks a hand has pushed it, for 8 s", `from 20 s after that on 95 % within ${Math.max(...s.map((x) => x.p95)).toFixed(1)} ms`);
+        check("a hand that was none", Math.max(...s.map((x) => x.p95)) < 8);
     }
     // Nothing saved in a track is ever written, anywhere above.
     return { rows, fails };

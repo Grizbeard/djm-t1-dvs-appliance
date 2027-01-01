@@ -139,6 +139,11 @@ left, and its word that there is no record any more:
 - SYNC to a loop is SYNC to something that does not drift. When it is let go, the track is
   taken back to the record: by whole beats, so a track whose own grid was half a beat over stays
   as it was;
+- **a hand on the record is no mistake.** That Mixxx hears it 2 to 3 s later and says so
+  (`wax_pushed`), and the track goes after it, however far that was, 3 % faster or slower at most.
+  In the model it is back within 10 ms 7 s after a push of 45 ms, 9 s after one of 90 and 12 s after
+  one of 190. By `djmt1-bpm` alone it would go to the nearest quarter of a beat, as above, and stay
+  there beside the record;
 - **a changed record is noticed at once.** That Mixxx forgets the tempo as soon as the needle is up,
   and has the next one after 7 s or so; until then the box reads 0.0 and a playing track keeps its
   tempo. `djmt1-bpm` alone stands by the old one through 3 s of silence and well into the new record.

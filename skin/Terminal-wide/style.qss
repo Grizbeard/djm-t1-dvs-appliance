@@ -128,10 +128,13 @@ QToolTip {
   padding: 0px 8px;
 }
 
-#DeckBpmCaption {
-  font-size: 17px;
-  text-transform: lowercase;
-  qproperty-alignment: 'AlignLeft | AlignVCenter';
+/* Four letters have to fit beside "128.0". */
+#DeckBpmBox WPushButton#DeckBpmWord {
+  font-size: 15px;
+  font-weight: bold;
+  text-transform: none;
+  margin: 0px;
+  padding: 0px;
 }
 
 /* Mirrors the bpm box above it. */
