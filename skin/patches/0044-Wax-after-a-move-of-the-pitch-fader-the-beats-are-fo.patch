@@ -1,0 +1,408 @@
+From 5fd776ab1a5b033dbe7c4bed05c7997218f57038 Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Fri, 1 Jan 2027 14:28:33 -0600
+Subject: [PATCH 44/44] Wax: after a move of the pitch fader the beats are
+ found again in seconds
+
+The tracker hears of the fader some four seconds late, give or take half a one,
+so after a big move the beats were off by up to a fifth of a beat. Once the DJ
+had counted it took ten seconds more until the tracker was believed about that.
+
+But the record's own two bars from before the move say where the beats are as
+soon as the tempo is known: they are compared with it at the new speed, and what
+a move of that size can explain is believed at once. On 128 songs, 7 to 9 s after
+a move of 2 to 9 %, half of them are right to 2.5 ms (it was 16 ms), and four out
+of five to 10 ms (33).
+
+WaxMatch counts in beats of the loop's own length, which is not the record's
+after that.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ src/engine/wax/waxgrid.cpp |  9 ++++
+ src/engine/wax/waxgrid.h   |  4 ++
+ src/engine/wax/waxhand.cpp | 82 ++++++++++++++++++++++++---------
+ src/engine/wax/waxhand.h   | 10 +++++
+ src/engine/wax/waxmatch.h  |  2 +-
+ src/test/waxhand_test.cpp  | 92 +++++++++++++++++++++++++++++---------
+ 6 files changed, 157 insertions(+), 42 deletions(-)
+
+diff --git a/src/engine/wax/waxgrid.cpp b/src/engine/wax/waxgrid.cpp
+index b30a39c..2b2d1eb 100644
+--- a/src/engine/wax/waxgrid.cpp
++++ b/src/engine/wax/waxgrid.cpp
+@@ -456,6 +456,15 @@ void WaxGrid::push(double frames, double now) {
+     pushed(frames, now);
+ }
+ 
++void WaxGrid::found(double frames, double now) {
++    if (m_valid) {
++        m_anchor += frames;
++        m_placedAt = now;
++        m_elsewhere = 0;
++        m_pushes++;
++    }
++}
++
+ void WaxGrid::follow(double frames, double now) {
+     if (!m_valid) {
+         return;
+diff --git a/src/engine/wax/waxgrid.h b/src/engine/wax/waxgrid.h
+index ee858a3..88f5359 100644
+--- a/src/engine/wax/waxgrid.h
++++ b/src/engine/wax/waxgrid.h
+@@ -144,6 +144,10 @@ class WaxGrid {
+     /// hear of that. But if that hears another tempo, whoever this is was led astray.
+     void glide(double frames, double now);
+     void push(double frames, double now);
++    /// The tracker hears of the pitch fader some seconds late, and nobody knows exactly how late. So
++    /// after a big move of it the beats are only about where they are said to be. Somebody has found
++    /// them, so many frames later.
++    void found(double frames, double now);
+     /// Somebody who hears the record sooner and finer than the tracker finds the beats so many
+     /// frames later. Told so a few times a second, they go there little by little, and as fast. For
+     /// a moment after that the tracker is not asked.
+diff --git a/src/engine/wax/waxhand.cpp b/src/engine/wax/waxhand.cpp
+index 076881e..ed7b792 100644
+--- a/src/engine/wax/waxhand.cpp
++++ b/src/engine/wax/waxhand.cpp
+@@ -29,11 +29,13 @@ constexpr double kSame = 0.02;
+ constexpr int kAgree = 2;
+ constexpr int kAgreeIfSmall = 4;
+ constexpr int kAgreeIfFar = 6;
+-// Half of the second that is looked at may have been before the push. So that is looked at so often
+-// again, and what is missing is made up for.
++// Half of the second that is looked at may have been before the push, and two looks that agree may
++// both be a little off. So it is looked at so often again, and what is missing is made up for.
+ constexpr int kAgain = 5;
+ // So much of what is missing they go at a look.
+ constexpr double kGlide = 0.25;
++// When exactly the fader was moved is known to within about so many beats.
++constexpr double kFaderBeats = 3;
+ 
+ double wrapHalf(double x) {
+     return x - std::round(x);
+@@ -43,6 +45,22 @@ double wrapHalf(double x) {
+ 
+ void WaxHand::forget() {
+     m_loop = {};
++    m_isToFind = false;
++}
++
++int WaxHand::elsewhere(double off) {
++    if (m_elsewhereLooks > 0 && std::abs(wrapHalf(off - m_elsewhere)) > kSame) {
++        m_elsewhereLooks = 0;
++    }
++    m_elsewhere = off;
++    m_usualLooks = 0;
++    return ++m_elsewhereLooks;
++}
++
++void WaxHand::isUsual(double late, const WaxGrid& grid) {
++    m_usual = late;
++    m_elsewhereLooks = 0;
++    m_eased.fill(grid.eased());
+ }
+ 
+ void WaxHand::take(const WaxGrid& grid, std::int64_t oldest, std::int64_t now) {
+@@ -68,14 +86,33 @@ void WaxHand::take(const WaxGrid& grid, std::int64_t oldest, std::int64_t now) {
+ }
+ 
+ void WaxHand::follow(const WaxGrid& grid, std::int64_t oldest, std::int64_t now, int frames) {
+-    if (grid.jumps() != m_jumps || !grid.isValid()) {
+-        m_jumps = grid.jumps();
++    const bool isFaster = grid.isValid() && grid.fasterSince() > m_fasterSince &&
++            m_loop.closed >= 0 && m_isUsualKnown;
++    if ((grid.jumps() != m_jumps && !isFaster) || !grid.isValid()) {
+         forget();
+     }
++    m_jumps = grid.jumps();
++    m_fasterSince = grid.fasterSince();
+     if (!grid.isValid()) {
+         return;
+     }
+-    m_since += frames / grid.framesPerBeat();
++    const double index = grid.indexAt(static_cast<double>(now));
++    if (isFaster) {
++        // It has been as fast as this for some seconds. The grid has gone on by about as much as
++        // that makes.
++        m_since += index - m_index;
++        m_isToFind = true;
++        m_usualLooks = 0;
++        m_again = 0;
++        isUsual(m_usual, grid);
++    } else {
++        m_since += frames / grid.framesPerBeat();
++    }
++    m_index = index;
++    if (m_isToFind && static_cast<double>(now) - m_fasterSince > kBeats * grid.framesPerBeat()) {
++        // There are two new bars.
++        forget();
++    }
+     const double renewAt =
+             std::abs(m_loop.framesPerBeat / grid.framesPerBeat() - 1) > kOtherTempo
+             ? std::min(m_renewAt, m_renewSoonerAt)
+@@ -100,8 +137,7 @@ void WaxHand::hear(const WaxMatch::Place& place, std::int64_t closed, WaxGrid& g
+             return;
+         }
+         m_isUsualKnown = true;
+-        m_usual = place.late;
+-        m_eased.fill(grid.eased());
++        isUsual(place.late, grid);
+     }
+     // As it was three seconds ago: a push that is heard now was after that.
+     const double easedBefore = std::exchange(m_eased[m_look], grid.eased());
+@@ -111,36 +147,40 @@ void WaxHand::hear(const WaxMatch::Place& place, std::int64_t closed, WaxGrid& g
+         return;
+     }
+     const double off = wrapHalf(place.late - m_usual);
++    if (m_isToFind) {
++        const double change = std::abs(m_loop.framesPerBeat / grid.framesPerBeat() - 1);
++        if (static_cast<double>(place.then) > m_fasterSince &&
++                std::abs(off) < kSame + kFaderBeats * change && elsewhere(off) >= kAgree) {
++            grid.found(off * m_loop.framesPerBeat, now);
++            isUsual(place.late, grid);
++            m_again = kAgain;
++            m_isToFind = false;
++        }
++        return;
++    }
+     if (std::abs(off) < kNear) {
+         const double by = (m_again > 0 ? 1 : kGlide) * off;
+         m_again = std::max(m_again - 1, 0);
+-        grid.glide(by * grid.framesPerBeat(), now);
++        grid.glide(by * m_loop.framesPerBeat, now);
+         m_usual = wrapHalf(m_usual + by);
+         m_usualLooks++;
+         m_elsewhereLooks = 0;
+         return;
+     }
+-    m_usualLooks = 0;
+-    if (m_elsewhereLooks > 0 && std::abs(wrapHalf(off - m_elsewhere)) > kSame) {
+-        m_elsewhereLooks = 0;
+-    }
+-    m_elsewhere = off;
+     const double far = std::abs(off);
+-    m_elsewhereLooks++;
++    const int looks = elsewhere(off);
+     if (far > kTooFar ||
+-            m_elsewhereLooks < (far < kSmall                ? kAgreeIfSmall
+-                                               : far > kFar ? kAgreeIfFar
+-                                                            : kAgree)) {
++            looks < (far < kSmall                ? kAgreeIfSmall
++                                    : far > kFar ? kAgreeIfFar
++                                                 : kAgree)) {
+         return;
+     }
+     // Some of it the tracker may have heard by now.
+-    const double by = off * grid.framesPerBeat();
++    const double by = off * m_loop.framesPerBeat;
+     const double eased = std::clamp(
+             grid.eased() - easedBefore, std::min(by, 0.0), std::max(by, 0.0));
+     grid.push(by - eased, now);
+-    m_usual = place.late;
+-    m_eased.fill(grid.eased());
+-    m_elsewhereLooks = 0;
++    isUsual(place.late, grid);
+     m_again = kAgain;
+     // What is taken next is to be from after that.
+     m_renewAt = std::max(m_renewAt, m_since + kBeats);
+diff --git a/src/engine/wax/waxhand.h b/src/engine/wax/waxhand.h
+index 53e2692..317d351 100644
+--- a/src/engine/wax/waxhand.h
++++ b/src/engine/wax/waxhand.h
+@@ -14,6 +14,9 @@ class WaxGrid;
+ /// if they were a loop (WaxMatch): a small push is made up for within a second, a bigger one, which
+ /// has to be sure, in three. Where the beats are is for the tracker to say, as before.
+ ///
++/// The tracker hears of the pitch fader some seconds late. After a big move of it the two bars from
++/// before that say where the beats are by then.
++///
+ /// For one thread; allocates nothing.
+ class WaxHand {
+   public:
+@@ -31,6 +34,10 @@ class WaxHand {
+ 
+   private:
+     void take(const WaxGrid& grid, std::int64_t oldest, std::int64_t now);
++    /// It is so many beats off, and has been so many times in a row.
++    int elsewhere(double off);
++    /// From now on that is where it always is.
++    void isUsual(double late, const WaxGrid& grid);
+ 
+     static constexpr int kLooks = 12; // in three seconds
+ 
+@@ -47,4 +54,7 @@ class WaxHand {
+     int m_again{};                        // it has just been moved, and that may not be all
+     std::array<double, kLooks> m_eased{}; // the grid's: what the tracker had made up for, each time
+     int m_look{};
++    double m_index{};       // the grid's, so far
++    double m_fasterSince{}; // the fader has moved far, and that was known here,
++    bool m_isToFind{};      // but not yet where that leaves the beats
+ };
+diff --git a/src/engine/wax/waxmatch.h b/src/engine/wax/waxmatch.h
+index 1e7c2ef..58b741a 100644
+--- a/src/engine/wax/waxmatch.h
++++ b/src/engine/wax/waxmatch.h
+@@ -28,7 +28,7 @@ class WaxMatch {
+     };
+     struct Place {
+         bool sure{};
+-        double late{};       // the record is so many beats behind the loop, -0.5 to 0.5
++        double late{};       // the record is so many times framesPerBeat behind it, -0.5 to 0.5
+         std::int64_t then{}; // at this frame
+     };
+ 
+diff --git a/src/test/waxhand_test.cpp b/src/test/waxhand_test.cpp
+index 390a734..a9923a1 100644
+--- a/src/test/waxhand_test.cpp
++++ b/src/test/waxhand_test.cpp
+@@ -23,7 +23,7 @@ class WaxHandTest : public testing::Test {
+     static constexpr int kBlock = 1024;
+ 
+     /// The record plays on up to there. The tracker says once a second where its beats are, and how
+-    /// fast it was four seconds ago. Of a hand it hears late.
++    /// fast it was some seconds ago. Of a hand it hears late.
+     void play(double seconds) {
+         std::vector<CSAMPLE> buffer(2 * kBlock);
+         while (end + kBlock <= seconds * kRate) {
+@@ -50,11 +50,11 @@ class WaxHandTest : public testing::Test {
+                 const double is = place - byHand + ago(hands, slowness) + trackerOff;
+                 grid.update({true,
+                                     true,
+-                                    kBeat / ago(speeds, 4),
++                                    kBeat / ago(speeds, faderSlowness),
+                                     static_cast<double>(end) - std::fmod(is, kBeat) / speed},
+                         static_cast<double>(end));
+             }
+-            if (found.then != heard) {
++            if (found.then != heard && !isDeaf) {
+                 heard = found.then;
+                 hand.hear(found, about, grid, static_cast<double>(end));
+             }
+@@ -67,6 +67,14 @@ class WaxHandTest : public testing::Test {
+     void playABlock() {
+         play((static_cast<double>(end) + 1.5 * kBlock) / kRate);
+     }
++    /// The tracker has heard that it is as fast as this now.
++    void playToAnotherTempo() {
++        const double before = grid.framesPerBeat();
++        while (grid.framesPerBeat() == before && end < 30 * kRate) {
++            playABlock();
++        }
++        ASSERT_NEAR(kBeat / speed, grid.framesPerBeat(), 1);
++    }
+     void startAgain() {
+         match = {};
+         grid = {};
+@@ -76,6 +84,8 @@ class WaxHandTest : public testing::Test {
+         speed = 1;
+         hands.clear();
+         speeds.clear();
++        faderSlowness = 4;
++        isDeaf = false;
+     }
+     /// A hand moves it on by so many beats, or holds it back.
+     void push(double beats) {
+@@ -98,7 +108,9 @@ class WaxHandTest : public testing::Test {
+     double place{};     // and the record is there, in its own
+     double speed{1};
+     double trackerOff{};
+-    int slowness{9}; // the tracker takes so many seconds to hear of a hand
++    bool isDeaf{};        // the hand hears of nothing
++    int slowness{9};      // the tracker takes so many seconds to hear of a hand
++    int faderSlowness{4}; // and of the fader
+     double worst{};
+     double byHand{};
+     std::vector<double> hands;
+@@ -213,29 +225,69 @@ TEST_F(WaxHandTest, ThePitchFaderIsNoHand) {
+     }
+ }
+ 
+-// The DJ says that the beats are half a beat over: that is no hand on the record.
+-// What is compared has to be as fast from end to end. So after a big move of the fader, which is heard
+-// some seconds later, it takes two bars that have been heard since.
+-TEST_F(WaxHandTest, AfterAMoveOfTheFaderItTakesTwoNewBars) {
+-    for (const double by : {0.94, 1.02, 1.06}) {
++// The tracker hears of the fader some seconds late, and nobody knows exactly how late. So after a big
++// move of it the beats are in the wrong place. But the bars from before that say how far they are off,
++// as soon as the tempo is known.
++TEST_F(WaxHandTest, AfterAMoveOfTheFaderTheBarsBeforeItSayWhereTheBeatsAre) {
++    for (const double by : {0.92, 0.95, 1.06, 1.08}) {
+         SCOPED_TRACE(by);
+         startAgain();
+-        play(20);
++        play(19.5);
++        grid.countNow(grid.beatAt(grid.nearest(static_cast<double>(end))), 1);
++        const int pushes = grid.pushes();
+         speed = by;
+-        const double before = grid.framesPerBeat();
+-        while (grid.framesPerBeat() == before && end < 30 * kRate) {
+-            playABlock();
+-        }
+-        const std::int64_t known = end;
+-        ASSERT_NEAR(before / by, grid.framesPerBeat(), 1);
+-        while (hand.loop().closed < 0 && end < 40 * kRate) {
+-            playABlock();
++        faderSlowness = 5;
++        playToAnotherTempo();
++        EXPECT_GT(std::abs(off()), 0.1);
++        play(static_cast<double>(end) / kRate + 2.5);
++        EXPECT_LT(std::abs(off()), 0.01);
++        // Who goes by this record is to go there with it, and not to the nearest quarter.
++        EXPECT_EQ(pushes + 1, grid.pushes());
++        worst = 0;
++        play(50);
++        EXPECT_LT(worst, 0.01);
++    }
++}
++
++// Somewhere else the music may sound alike, but a small move does not take the beats as far.
++TEST_F(WaxHandTest, ASmallMoveOfTheFaderDoesNotExplainABigOne) {
++    play(19.5);
++    speed = 1.02;
++    playToAnotherTempo();
++    const std::int64_t closed = hand.loop().closed;
++    ASSERT_GE(closed, 0);
++    const double at = grid.indexAt(static_cast<double>(end));
++    for (int i = 1; i < 9; i++) {
++        hand.hear({true, 0.15, end + i}, closed, grid, static_cast<double>(end + i));
++    }
++    EXPECT_EQ(at, grid.indexAt(static_cast<double>(end)));
++}
++
++// If they do not say it, they are of no use any more, and after two bars there are new ones. And
++// those have been heard since: what is compared has to be as fast from end to end.
++TEST_F(WaxHandTest, AfterAMoveOfTheFaderItTakesTwoNewBars) {
++    for (const bool isToHear : {false, true}) {
++        for (const double by : {0.94, 1.02, 1.06}) {
++            SCOPED_TRACE(by);
++            startAgain();
++            play(19.5);
++            speed = by;
++            playToAnotherTempo();
++            isDeaf = !isToHear;
++            const std::int64_t known = end;
++            const std::int64_t before = hand.loop().closed;
++            while (hand.loop().closed == before && end < 40 * kRate) {
++                playABlock();
++            }
++            const double bars = 8 * grid.framesPerBeat();
++            EXPECT_GE(static_cast<double>(hand.loop().closed - known), bars);
++            EXPECT_LT(static_cast<double>(hand.loop().closed - known), bars + 3 * kBlock);
++            EXPECT_GE(hand.loop().start, known);
+         }
+-        EXPECT_GE(hand.loop().start, known);
+-        EXPECT_LT(hand.loop().start, known + 2 * kBlock);
+     }
+ }
+ 
++// The DJ says that the beats are half a beat over: that is no hand on the record.
+ TEST_F(WaxHandTest, WhatTheDjSaysHolds) {
+     play(12);
+     grid.shift(0.5 * kBeat, static_cast<double>(end));
+-- 
+2.50.0
+

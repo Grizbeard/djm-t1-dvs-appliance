@@ -1,0 +1,472 @@
+From 14163b3045b6bf8da3f9476d81e89853c314db20 Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Fri, 1 Jan 2027 13:43:03 -0600
+Subject: [PATCH 43/43] Wax: whoever goes by a record is told that a hand has
+ moved it
+
+A track that a script keeps beside a record went to the nearest quarter of a
+beat after a push by hand, and stayed there: for all it knew only the tracker
+had changed its mind. [ChannelN],wax_pushed says when it was the record.
+
+A hand that was none is taken back if the tracker goes on where it was, also
+if that is a quarter or half a beat off, as its own mistakes are. After a big
+move of the pitch fader the record is only compared with what has been heard
+since, for the two bars before that are not as fast from end to end: on 128
+songs the beat was off for 20 % of the time 10 to 15 s after one, and for 15 %
+without the comparison; now it is 15 % with it, too.
+
+A loop in a pad that goes along with nobody, while somebody else leads, says
+that it is alone, and not that it leads.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ src/engine/wax/waxdeck.cpp |   3 +
+ src/engine/wax/waxdeck.h   |   1 +
+ src/engine/wax/waxgrid.cpp |  27 ++++++---
+ src/engine/wax/waxgrid.h   |  15 +++++
+ src/engine/wax/waxhand.cpp |   3 +-
+ src/test/waxdeck_test.cpp  |   9 +++
+ src/test/waxgrid_test.cpp  | 115 +++++++++++++++++++++++++++++++++++++
+ src/test/waxhand_test.cpp  |  25 ++++++++
+ src/test/wwaxpad_test.cpp  |   6 ++
+ src/widget/wwaxpad.cpp     |   5 +-
+ src/widget/wwaxpad.h       |   2 +-
+ 11 files changed, 201 insertions(+), 10 deletions(-)
+
+diff --git a/src/engine/wax/waxdeck.cpp b/src/engine/wax/waxdeck.cpp
+index f90b53d..d0c1a9b 100644
+--- a/src/engine/wax/waxdeck.cpp
++++ b/src/engine/wax/waxdeck.cpp
+@@ -166,6 +166,7 @@ WaxDeck::WaxDeck(const QString& group, const QString& liveFile)
+           m_pBar(makeReadOnly(group, QStringLiteral("wax_bar"))),
+           m_pBpm(makeReadOnly(group, QStringLiteral("wax_bpm"))),
+           m_pBeatDistance(makeReadOnly(group, QStringLiteral("wax_beat_distance"))),
++          m_pPushed(makeReadOnly(group, QStringLiteral("wax_pushed"))),
+           m_pApart(makeReadOnly(group, QStringLiteral("wax_apart"))),
+           m_pInLine(makeReadOnly(group, QStringLiteral("wax_in_line"))),
+           m_pThrow(std::make_unique<ControlObject>(
+@@ -1045,6 +1046,8 @@ void WaxDeck::publish(int frames) {
+     show(m_pCount, count);
+     show(m_pBar, beat ? static_cast<double>(bar) : 0);
+     show(m_pBpm, beat ? 60 * m_sampleRate / framesPerBeat : 0);
++    // Before its beat: whoever reads that first, and then this, knows why it is somewhere else.
++    show(m_pPushed, m_grid.pushes());
+     show(m_pBeatDistance, beat ? fromOne - static_cast<double>(playing) : 0);
+     // The pads are the loop's a little longer than there is one, before it and after it. Else one
+     // that is pressed too soon or too late would say that this beat is number so and so.
+diff --git a/src/engine/wax/waxdeck.h b/src/engine/wax/waxdeck.h
+index aa80206..b56eeeb 100644
+--- a/src/engine/wax/waxdeck.h
++++ b/src/engine/wax/waxdeck.h
+@@ -342,6 +342,7 @@ class WaxDeck : public QObject {
+     std::unique_ptr<ControlObject> m_pBar;
+     std::unique_ptr<ControlObject> m_pBpm;
+     std::unique_ptr<ControlObject> m_pBeatDistance;
++    std::unique_ptr<ControlObject> m_pPushed; // another number whenever a hand has moved the record
+     std::unique_ptr<ControlObject> m_pApart;
+     std::unique_ptr<ControlObject> m_pInLine;
+     std::unique_ptr<ControlObject> m_pThrow;
+diff --git a/src/engine/wax/waxgrid.cpp b/src/engine/wax/waxgrid.cpp
+index f347f1c..b30a39c 100644
+--- a/src/engine/wax/waxgrid.cpp
++++ b/src/engine/wax/waxgrid.cpp
+@@ -101,6 +101,8 @@ void WaxGrid::lose() {
+     m_followsUntil = 0;
+     m_watchedUntil = 0;
+     m_moves.fill({});
++    m_pushed = 0;
++    m_fasterSince = 0;
+     m_heardPeriod = 0;
+     m_said = 0;
+     m_tappedUntil = 0;
+@@ -186,7 +188,9 @@ void WaxGrid::update(const WaxBeats& beats, double now) {
+         } else {
+             m_anchor -= movedSince(since);
+             m_moves.fill({});
++            m_pushed = 0;
+             m_watchedUntil = 0;
++            m_fasterSince = now;
+             m_jumps++;
+         }
+         ease((m_anchor - since) * (period / m_faderPeriod - 1));
+@@ -204,7 +208,11 @@ void WaxGrid::update(const WaxBeats& beats, double now) {
+     const double off = wrapHalf((beat - beatAt(nearest(beat))) / beats.framesPerBeat);
+     const bool trusted = (m_trusted || m_held) && !open &&
+             !isWhereSaid(off * beats.framesPerBeat, beats.framesPerBeat, now);
+-    const double mistake = trusted ? std::round(off * 4) / 4 : 0;
++    // Or a hand has moved the record, and it has them where they were before: then there was none.
++    const bool isBack = m_pushed != 0 &&
++            std::abs(wrapHalf(off + m_pushed / beats.framesPerBeat)) < kSamePlace;
++    const double quarter = std::round(off * 4) / 4;
++    const double mistake = trusted && !isBack ? quarter : 0;
+     const double near = !trusted ? kNear : mistake == 0 ? kNearTrusted
+                                                         : kNearQuarter;
+     if (std::abs(off - mistake) < near) {
+@@ -212,6 +220,7 @@ void WaxGrid::update(const WaxBeats& beats, double now) {
+                                                                                     : 0.5;
+         ease(part * (off - mistake) * beats.framesPerBeat);
+         m_elsewhere = 0;
++        m_pushed = mistake == 0 ? 0 : m_pushed;
+         return;
+     }
+     // Somewhere else, and not where its mistakes are: if it stays there, that is the place.
+@@ -222,8 +231,10 @@ void WaxGrid::update(const WaxBeats& beats, double now) {
+     if (++m_elsewhere >= (trusted ? kInsistTrusted : kInsist)) {
+         m_anchor += off * beats.framesPerBeat;
+         m_jumps++;
++        m_pushes += isBack || std::abs(off - quarter) > kNearQuarter ? 1 : 0;
+         m_elsewhere = 0;
+         m_said = 0;
++        m_pushed = 0;
+     }
+ }
+ 
+@@ -402,12 +413,18 @@ void WaxGrid::moved(double frames, double now) {
+         return;
+     }
+     m_anchor += frames;
++    m_placedAt = now;
++    pushed(frames, now);
++}
++
++void WaxGrid::pushed(double frames, double now) {
+     m_pressedAt += frames;
+     m_heard += frames;
+-    m_placedAt = now;
+     m_settled = now + kHandSeconds * m_sampleRate;
+     m_elsewhere = 0;
+     m_said = 0;
++    m_pushed += frames;
++    m_pushes++;
+ }
+ 
+ double WaxGrid::movedSince(double frame) const {
+@@ -436,11 +453,7 @@ void WaxGrid::push(double frames, double now) {
+         return;
+     }
+     goAlong(frames, now);
+-    m_pressedAt += frames;
+-    m_heard += frames;
+-    m_settled = now + kHandSeconds * m_sampleRate;
+-    m_elsewhere = 0;
+-    m_said = 0;
++    pushed(frames, now);
+ }
+ 
+ void WaxGrid::follow(double frames, double now) {
+diff --git a/src/engine/wax/waxgrid.h b/src/engine/wax/waxgrid.h
+index cf4151e..ee858a3 100644
+--- a/src/engine/wax/waxgrid.h
++++ b/src/engine/wax/waxgrid.h
+@@ -56,6 +56,16 @@ class WaxGrid {
+     int jumps() const {
+         return m_jumps;
+     }
++    /// Another number whenever the record itself is somewhere else, as far as anybody can tell: a hand
++    /// has moved it, or that was a mistake. Not if only the tracker has changed its mind, or the DJ.
++    int pushes() const {
++        return m_pushes;
++    }
++    /// The pitch fader has moved far, and that is known since this frame: what was heard before that is
++    /// not all as fast. 0: it has not.
++    double fasterSince() const {
++        return m_fasterSince;
++    }
+     /// So many frames in all the tracker has moved them with the record, little by little.
+     double eased() const {
+         return m_eased;
+@@ -157,6 +167,7 @@ class WaxGrid {
+     void waitForTempo(double now);
+     void ease(double frames);
+     void goAlong(double frames, double now);
++    void pushed(double frames, double now);
+     double movedSince(double frame) const;
+     void move(double frames);
+     void stretch(double factor);
+@@ -167,6 +178,7 @@ class WaxGrid {
+         m_trusted = true;
+         m_openUntil = 0;
+         m_said = 0;
++        m_pushed = 0;
+         m_tappedUntil = 0;
+     }
+ 
+@@ -174,6 +186,7 @@ class WaxGrid {
+     bool m_valid{};
+     int m_epoch{};
+     int m_jumps{};
++    int m_pushes{};
+     double m_eased{};
+     double m_period{1};      // frames a beat, as the DJ wants them
+     double m_faderPeriod{1}; // what it was when a move of the fader was last made up for
+@@ -195,6 +208,8 @@ class WaxGrid {
+     double m_watchedUntil{};        // and until then somebody knows of every move,
+     std::array<Move, 24> m_moves{}; // these are the latest
+     int m_move{};
++    double m_pushed{}; // so far a hand has moved it, and the tracker has not yet said so
++    double m_fasterSince{};
+     double m_placedAt{};    // then the beats were where the tracker first, or the DJ, had them
+     int m_pressed{};        // the DJ's latest count,
+     double m_pressedAt{};   // and where that beat was
+diff --git a/src/engine/wax/waxhand.cpp b/src/engine/wax/waxhand.cpp
+index 8bbba1e..076881e 100644
+--- a/src/engine/wax/waxhand.cpp
++++ b/src/engine/wax/waxhand.cpp
+@@ -48,7 +48,8 @@ void WaxHand::forget() {
+ void WaxHand::take(const WaxGrid& grid, std::int64_t oldest, std::int64_t now) {
+     const double beat = grid.framesPerBeat();
+     const std::int64_t length = std::llround(kBeats * beat);
+-    if (now - length < oldest) {
++    if (static_cast<double>(now - length) <
++            std::max(static_cast<double>(oldest), grid.fasterSince())) {
+         return;
+     }
+     // It was where it always is just now. Or, the first time, nobody knows.
+diff --git a/src/test/waxdeck_test.cpp b/src/test/waxdeck_test.cpp
+index 55a0ebd..6f543d3 100644
+--- a/src/test/waxdeck_test.cpp
++++ b/src/test/waxdeck_test.cpp
+@@ -463,12 +463,21 @@ TEST_F(WaxDeckTest, AHandOnTheRecordIsNoticedWithoutALoopToo) {
+         SCOPED_TRACE(by);
+         fresh();
+         const std::vector<CSAMPLE> sound = moved(TestRecord(24000, 50), 25, 25, by);
++        play(sound, 12);
++        double pushes = get("wax_pushed");
+         play(sound, 25);
+         expectOnTheBeat(static_cast<double>(at) / 24000);
++        EXPECT_EQ(pushes, get("wax_pushed"));
+         for (double t = 28.5; t < 50; t += 0.5) {
+             play(sound, t);
+             expectOnTheBeat(static_cast<double>(at) / 24000 - by);
++            if (t == 28.5) {
++                // Whoever goes by it is told that it was the record that has moved.
++                EXPECT_LT(pushes, get("wax_pushed"));
++                pushes = get("wax_pushed");
++            }
+         }
++        EXPECT_EQ(pushes, get("wax_pushed"));
+     }
+ }
+ 
+diff --git a/src/test/waxgrid_test.cpp b/src/test/waxgrid_test.cpp
+index 05a6887..13c5253 100644
+--- a/src/test/waxgrid_test.cpp
++++ b/src/test/waxgrid_test.cpp
+@@ -230,6 +230,121 @@ TEST(WaxGridTest, PushedByHandItIsThereAtOnceAndTheTrackerComesLater) {
+     }
+ }
+ 
++/// A tracker that has a beat every second, so many of them later than they were.
++class Tracker {
++  public:
++    explicit Tracker(WaxGrid* pGrid)
++            : m_pGrid(pGrid) {
++    }
++    void listen(int seconds, double beatsLater = 0) {
++        for (int i = 0; i < seconds; i++, m_second++) {
++            m_pGrid->update(heard(m_second * kRate + beatsLater * kBeat), m_second * kRate);
++        }
++    }
++    double now() const {
++        return m_second * kRate;
++    }
++    /// So often the record has been moved since the last time this was asked.
++    int pushes() {
++        const int before = std::exchange(m_pushes, m_pGrid->pushes());
++        return m_pushes - before;
++    }
++
++  private:
++    WaxGrid* const m_pGrid;
++    int m_second{};
++    int m_pushes{};
++};
++
++// Whoever keeps a track in time with the record goes after that, and not after a tracker that has
++// changed its mind, or a DJ who puts that right.
++TEST(WaxGridTest, AHandOnTheRecordIsCountedAndNothingElse) {
++    for (const bool isCounted : {false, true}) {
++        SCOPED_TRACE(isCounted);
++        WaxGrid grid(kRate);
++        Tracker tracker(&grid);
++        tracker.listen(30);
++        if (isCounted) {
++            grid.setCount(grid.nearest(tracker.now()), 1);
++        }
++        for (const double by : {0.05, -0.3}) {
++            tracker.listen(5);
++            grid.push(by * kBeat, tracker.now());
++            EXPECT_EQ(1, tracker.pushes());
++            tracker.listen(5);
++            tracker.listen(20, by);
++            EXPECT_EQ(0, tracker.pushes());
++            grid.push(-by * kBeat, tracker.now());
++            EXPECT_EQ(1, tracker.pushes());
++            tracker.listen(20);
++            EXPECT_EQ(0, tracker.pushes());
++        }
++        // A loop on a deck has noticed it, or nobody but the tracker.
++        grid.moved(0.2 * kBeat, tracker.now());
++        EXPECT_EQ(1, tracker.pushes());
++        tracker.listen(20, 0.2);
++        EXPECT_EQ(0, tracker.pushes());
++        tracker.listen(20);
++        EXPECT_NEAR(0, off(grid, 0), 0.01);
++        EXPECT_EQ(1, tracker.pushes());
++
++        for (const double quarters : {0.25, 0.5, -0.25}) {
++            tracker.listen(20, quarters);
++            tracker.listen(20);
++        }
++        tracker.listen(20, 0.05);
++        tracker.listen(20);
++        grid.shift(0.5 * kBeat, tracker.now());
++        grid.nudge(100);
++        grid.nudge(-100);
++        grid.doubleTempo();
++        grid.halveTempo();
++        EXPECT_EQ(0, tracker.pushes());
++    }
++}
++
++// There was no hand, only music that sounded like one: the tracker has not moved. Also if that is as
++// far as it errs itself.
++TEST(WaxGridTest, AHandThatWasNoneIsTakenBack) {
++    for (const bool isCounted : {false, true}) {
++        for (const double by : {0.16, -0.26, 0.5}) {
++            SCOPED_TRACE(testing::Message() << isCounted << " " << by);
++            WaxGrid grid(kRate);
++            Tracker tracker(&grid);
++            tracker.listen(30);
++            if (isCounted) {
++                grid.setCount(grid.nearest(tracker.now()), 1);
++            }
++            grid.push(by * kBeat, tracker.now());
++            EXPECT_EQ(1, tracker.pushes());
++            tracker.listen(20);
++            EXPECT_NEAR(0, off(grid, 0), 0.01);
++            EXPECT_EQ(1, tracker.pushes());
++            // And that is over and done with. What it says now is one of its mistakes.
++            tracker.listen(20, by == 0.5 ? by : std::copysign(0.25, -by));
++            tracker.listen(20);
++            EXPECT_EQ(0, tracker.pushes());
++        }
++    }
++}
++
++TEST(WaxGridTest, AHandThatWasOneStays) {
++    for (const double by : {-0.25, 0.25, 0.5}) {
++        SCOPED_TRACE(by);
++        WaxGrid grid(kRate);
++        Tracker tracker(&grid);
++        tracker.listen(30);
++        grid.setCount(grid.nearest(tracker.now()), 1);
++        grid.push(by * kBeat, tracker.now());
++        EXPECT_EQ(1, tracker.pushes());
++        tracker.listen(20, by);
++        // Later it is where it was before that, by mistake.
++        tracker.listen(20);
++        EXPECT_NEAR(0, off(grid, by * kBeat), 0.01);
++        EXPECT_EQ(0, tracker.pushes());
++    }
++}
++
+ // The pitch fader has moved far, and what was taken for a hand meanwhile was none.
+ TEST(WaxGridTest, AnotherTempoTakesBackWhatWasSaidSince) {
+     WaxGrid grid(kRate);
+diff --git a/src/test/waxhand_test.cpp b/src/test/waxhand_test.cpp
+index e44be2e..390a734 100644
+--- a/src/test/waxhand_test.cpp
++++ b/src/test/waxhand_test.cpp
+@@ -64,6 +64,9 @@ class WaxHandTest : public testing::Test {
+             }
+         }
+     }
++    void playABlock() {
++        play((static_cast<double>(end) + 1.5 * kBlock) / kRate);
++    }
+     void startAgain() {
+         match = {};
+         grid = {};
+@@ -211,6 +214,28 @@ TEST_F(WaxHandTest, ThePitchFaderIsNoHand) {
+ }
+ 
+ // The DJ says that the beats are half a beat over: that is no hand on the record.
++// What is compared has to be as fast from end to end. So after a big move of the fader, which is heard
++// some seconds later, it takes two bars that have been heard since.
++TEST_F(WaxHandTest, AfterAMoveOfTheFaderItTakesTwoNewBars) {
++    for (const double by : {0.94, 1.02, 1.06}) {
++        SCOPED_TRACE(by);
++        startAgain();
++        play(20);
++        speed = by;
++        const double before = grid.framesPerBeat();
++        while (grid.framesPerBeat() == before && end < 30 * kRate) {
++            playABlock();
++        }
++        const std::int64_t known = end;
++        ASSERT_NEAR(before / by, grid.framesPerBeat(), 1);
++        while (hand.loop().closed < 0 && end < 40 * kRate) {
++            playABlock();
++        }
++        EXPECT_GE(hand.loop().start, known);
++        EXPECT_LT(hand.loop().start, known + 2 * kBlock);
++    }
++}
++
+ TEST_F(WaxHandTest, WhatTheDjSaysHolds) {
+     play(12);
+     grid.shift(0.5 * kBeat, static_cast<double>(end));
+diff --git a/src/test/wwaxpad_test.cpp b/src/test/wwaxpad_test.cpp
+index 55411fb..14bcd29 100644
+--- a/src/test/wwaxpad_test.cpp
++++ b/src/test/wwaxpad_test.cpp
+@@ -239,8 +239,14 @@ TEST_F(WWaxPadTest, WhileItPlaysItSaysWhomItGoesBy) {
+         set(QStringLiteral("wax_goes_by"), -number);
+         EXPECT_QSTRING_EQ("with " + name, m_pWidget->about());
+     }
++    // By nobody: nobody else plays, or the one it went by has been pushed by hand.
+     set(QStringLiteral("wax_goes_by"), 0);
+     set(QStringLiteral("wax_leads"), 1);
++    for (const int lock : {0, 1, 2}) {
++        set(QStringLiteral("wax_lock"), lock);
++        EXPECT_QSTRING_EQ("alone", m_pWidget->about());
++    }
++    set(QStringLiteral("wax_lock"), 3);
+     EXPECT_QSTRING_EQ("leads", m_pWidget->about());
+     // Neither: its deck has it play in its own place, or whoever led has just been stopped.
+     set(QStringLiteral("wax_leads"), 0);
+diff --git a/src/widget/wwaxpad.cpp b/src/widget/wwaxpad.cpp
+index 5c9b32f..820d07c 100644
+--- a/src/widget/wwaxpad.cpp
++++ b/src/widget/wwaxpad.cpp
+@@ -405,7 +405,10 @@ QString WWaxPad::about() const {
+                     .arg(nameOfSampler(-other));
+         }
+         if (m_pLeads->toBool()) {
+-            return tr("leads", "the others go along with this loop");
++            return static_cast<WaxCompany::Standing>(static_cast<int>(m_pLock->get())) ==
++                            WaxCompany::Standing::Leads
++                    ? tr("leads", "the others go along with this loop")
++                    : tr("alone", "the loop goes along with nobody");
+         }
+     }
+     return length();
+diff --git a/src/widget/wwaxpad.h b/src/widget/wwaxpad.h
+index 671b9f9..a9cf912 100644
+--- a/src/widget/wwaxpad.h
++++ b/src/widget/wwaxpad.h
+@@ -23,7 +23,7 @@ class WaxListen;
+ ///
+ /// A loop that waits says how fast it is, and if it would go along with somebody who is not, how fast
+ /// it would be then: 138 to 126. While it plays it says how fast that is, and whom it goes by, or that it
+-/// leads. That tempo has the colour of a loop that is locked if its beats come with those of whoever
++/// leads, or is alone. That tempo has the colour of a loop that is locked if its beats come with those of whoever
+ /// leads, and another one if it is only as fast.
+ ///
+ /// Four lamps say how it is with the drums, the bass, the vocals and the other sounds of the loop, in
+-- 
+2.50.0
+

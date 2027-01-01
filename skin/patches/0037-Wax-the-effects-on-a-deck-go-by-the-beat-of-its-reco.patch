@@ -1,0 +1,209 @@
+From 21861b6a9c1cec7cdbc7ea10006093a77ffed30a Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Fri, 1 Jan 2027 10:28:19 -0600
+Subject: [PATCH 37/37] Wax: the effects on a deck go by the beat of its record
+
+On passthrough they were told of the track that waits on the deck, or of no beat at all: an echo of
+half a beat was then half a second, or half a beat of something that nobody hears. Now they get the
+beat of the record, or of its loop, as they get that of a track.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ src/engine/channels/enginedeck.cpp |  4 ++-
+ src/engine/wax/waxdeck.cpp         | 23 +++++++++++++++
+ src/engine/wax/waxdeck.h           |  6 ++++
+ src/engine/wax/waxdeckbeat.cpp     |  9 +-----
+ src/test/waxpads_test.cpp          | 46 ++++++++++++++++++++++++++++++
+ 5 files changed, 79 insertions(+), 9 deletions(-)
+
+diff --git a/src/engine/channels/enginedeck.cpp b/src/engine/channels/enginedeck.cpp
+index 5db178e..4b32293 100644
+--- a/src/engine/channels/enginedeck.cpp
++++ b/src/engine/channels/enginedeck.cpp
+@@ -307,7 +307,9 @@ void EngineDeck::process(CSAMPLE* pOut, const std::size_t bufferSize) {
+ }
+ 
+ void EngineDeck::collectFeatures(GroupFeatureState* pGroupFeatures) const {
+-    m_pBuffer->collectFeatures(pGroupFeatures);
++    if (!m_pWaxDeck || !m_pWaxDeck->collectFeatures(pGroupFeatures)) {
++        m_pBuffer->collectFeatures(pGroupFeatures);
++    }
+     m_vuMeter.collectFeatures(pGroupFeatures);
+     m_pPregain->collectFeatures(pGroupFeatures);
+ }
+diff --git a/src/engine/wax/waxdeck.cpp b/src/engine/wax/waxdeck.cpp
+index 9f47164..660a562 100644
+--- a/src/engine/wax/waxdeck.cpp
++++ b/src/engine/wax/waxdeck.cpp
+@@ -10,6 +10,7 @@
+ #include "control/controlobject.h"
+ #include "control/controlpushbutton.h"
+ #include "control/pollingcontrolproxy.h"
++#include "engine/effects/groupfeaturestate.h"
+ #include "engine/engine.h"
+ #include "engine/slipmodestate.h"
+ #include "engine/wax/waxcontrols.h"
+@@ -975,6 +976,28 @@ WaxPace::Beat WaxDeck::beat() const {
+             m_said};
+ }
+ 
++WaxPace::Beat WaxDeck::beatAsInTrack() const {
++    WaxPace::Beat beat = this->beat();
++    beat.part += WaxGrid::kLineEarlier * beat.bpm / 60;
++    if (beat.part >= 1) {
++        beat.part -= 1;
++        beat.count = beat.count % beat.bar + 1;
++    }
++    return beat;
++}
++
++bool WaxDeck::collectFeatures(GroupFeatureState* pGroupFeatures) const {
++    if (!m_running) {
++        return false;
++    }
++    const WaxPace::Beat beat = beatAsInTrack();
++    if (beat.bpm > 0) {
++        pGroupFeatures->beat_length = {60 / beat.bpm, 1};
++        pGroupFeatures->beat_fraction_buffer_end = beat.part;
++    }
++    return true;
++}
++
+ void WaxDeck::publish(int frames) {
+     const std::int64_t end = m_history.end();
+     const WaxLoop::View loop = m_loop.view();
+diff --git a/src/engine/wax/waxdeck.h b/src/engine/wax/waxdeck.h
+index 27a8dc0..18eba41 100644
+--- a/src/engine/wax/waxdeck.h
++++ b/src/engine/wax/waxdeck.h
+@@ -31,6 +31,7 @@ class ControlPushButton;
+ class PollingControlProxy;
+ class WaxCatcher;
+ class WaxLane;
++struct GroupFeatureState;
+ struct djmt1_needle;
+ 
+ /// The switches, one set for all decks: [Wax],enabled and the others.
+@@ -113,6 +114,11 @@ class WaxDeck : public QObject {
+ 
+     /// Of the record or its loop, whichever is heard, after the last buffer.
+     WaxPace::Beat beat() const;
++    /// The same as if it were a track's: there a beat is where Mixxx draws its line.
++    WaxPace::Beat beatAsInTrack() const;
++    /// What is heard is the record or its loop, and not the track that waits on the deck: whether
++    /// that is so, and if it is, what the effects have to know of its beat.
++    bool collectFeatures(GroupFeatureState* pGroupFeatures) const;
+     /// The audio thread: whether the loop with this id is of the record that is on.
+     bool isSourceOf(int id) const {
+         return m_given.isOfThisRecord(id);
+diff --git a/src/engine/wax/waxdeckbeat.cpp b/src/engine/wax/waxdeckbeat.cpp
+index 376d463..c711332 100644
+--- a/src/engine/wax/waxdeckbeat.cpp
++++ b/src/engine/wax/waxdeckbeat.cpp
+@@ -3,7 +3,6 @@
+ #include <cmath>
+ 
+ #include "engine/wax/waxdeck.h"
+-#include "engine/wax/waxgrid.h"
+ 
+ namespace {
+ 
+@@ -48,14 +47,8 @@ WaxPace::Beat WaxDeckBeat::findBeat() {
+     WaxPace::Beat beat;
+     int heard;
+     if (isThru) {
+-        beat = m_pWaxDeck->beat();
++        beat = m_pWaxDeck->beatAsInTrack();
+         heard = beat.said;
+-        // As a line in a track would be.
+-        beat.part += WaxGrid::kLineEarlier * beat.bpm / 60;
+-        if (beat.part >= 1) {
+-            beat.part -= 1;
+-            beat.count = beat.count % beat.bar + 1;
+-        }
+     } else {
+         // Whoever moves them says the count first, and then this.
+         heard = static_cast<int>(m_beatCountMoved.get());
+diff --git a/src/test/waxpads_test.cpp b/src/test/waxpads_test.cpp
+index c11656d..e84dbfa 100644
+--- a/src/test/waxpads_test.cpp
++++ b/src/test/waxpads_test.cpp
+@@ -16,6 +16,7 @@
+ #include "effects/backends/effectsbackendmanager.h"
+ #include "effects/chains/equalizereffectchain.h"
+ #include "effects/effectslot.h"
++#include "engine/effects/groupfeaturestate.h"
+ #include "engine/wax/waxlane.h"
+ #include "engine/wax/waxpad.h"
+ #include "engine/wax/waxparts.h"
+@@ -24,6 +25,7 @@
+ #include "mixer/playermanager.h"
+ #include "mixer/sampler.h"
+ #include "test/waxmixxxtest.h"
++#include "track/beats.h"
+ #include "track/track.h"
+ 
+ namespace {
+@@ -245,6 +247,12 @@ class WaxPadsTest : public WaxMixxxTest {
+         }
+         return lag;
+     }
++    /// What the effects on the deck are told of its beat.
++    GroupFeatureState features() const {
++        GroupFeatureState features;
++        m_pPlayerManager->getDeck(0)->getEngineDeck()->collectFeatures(&features);
++        return features;
++    }
+     int files() const {
+         return static_cast<int>(
+                 QDir(getTestDataDir().filePath(QStringLiteral("Mixxx/Loops")))
+@@ -1822,6 +1830,44 @@ TEST_F(WaxPadsTest, WhenTheLoopIsGoneThePadsAreWhatTheyWere) {
+     EXPECT_NE(State::Part, stateOf(1));
+ }
+ 
++// An echo is as long as a beat of what is heard, and that is not the track that waits on the deck.
++TEST_F(WaxPadsTest, TheEffectsGoByTheBeatOfTheRecord) {
++    const TrackPointer pTrack = song();
++    ASSERT_TRUE(pTrack->trySetBeats(mixxx::Beats::fromConstTempo(
++            pTrack->getSampleRate(), mixxx::audio::kStartFramePos, mixxx::Bpm(90))));
++    pTrack->setBpmLocked(true);
++    loadAndWait(m_pPlayerManager->getDeck(0), pTrack);
++    ASSERT_NEAR(90, get(kDeck, "file_bpm"), 1e-6);
++    EXPECT_FALSE(features().beat_length.has_value()) << "Nobody knows the record's yet.";
++    EXPECT_FALSE(features().beat_fraction_buffer_end.has_value());
++    beginBar();
++    const double seconds = m_record.beat / 48000;
++    for (const double at : {30.2, 31.0, 33.7}) {
++        SCOPED_TRACE(at);
++        playTo(at);
++        ASSERT_TRUE(features().beat_length.has_value());
++        EXPECT_NEAR(seconds, features().beat_length->seconds, 0.001 * seconds);
++        EXPECT_EQ(1, features().beat_length->scratch_rate);
++        ASSERT_TRUE(features().beat_fraction_buffer_end.has_value());
++        EXPECT_NEAR(0, std::remainder(beat() - *features().beat_fraction_buffer_end, 1), 0.03);
++    }
++    loop();
++    play(now() + 1);
++    ASSERT_TRUE(features().beat_length.has_value());
++    EXPECT_NEAR(seconds, features().beat_length->seconds, 0.001 * seconds);
++    // With the tools off it is as in any Mixxx, and so it is if the track itself is heard.
++    set(kDeck, "passthrough", 0);
++    play(now() + 0.1);
++    ASSERT_TRUE(features().beat_length.has_value());
++    EXPECT_NEAR(60 / 90.0, features().beat_length->seconds, 1e-6);
++    set(kDeck, "passthrough", 1);
++    set("[Wax]", "enabled", 0);
++    play(now() + 0.1);
++    ASSERT_TRUE(features().beat_length.has_value());
++    EXPECT_NEAR(60 / 90.0, features().beat_length->seconds, 1e-6);
++    set("[Wax]", "enabled", 1);
++}
++
+ TEST_F(WaxPadsTest, TheFifthBelongsToTheOtherDeck) {
+     beginBar();
+     EXPECT_EQ(0, get("[Channel2]", "wax_can_take"));
+-- 
+2.50.0
+

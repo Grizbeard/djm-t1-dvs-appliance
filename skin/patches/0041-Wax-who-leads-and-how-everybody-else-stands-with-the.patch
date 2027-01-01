@@ -1,0 +1,790 @@
+From 8918726808527441a35fcd91ff3a4cf90dd8ef8c Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Fri, 1 Jan 2027 11:05:43 -0600
+Subject: [PATCH 41/41] Wax: who leads, and how everybody else stands with them
+
+Two records go by nobody, and a hand on the pitch fader is all there is to match them. What is heard
+of both is known, and so is how far apart their beats are. Every deck and every sampler says now
+(wax_lock) whether its beats come with those of whoever leads, whether it is only as fast, or whether
+it leads itself, and a pad has its tempo in a colour for each. That is what is so, and not what some
+button was pressed for.
+
+Whoever Mixxx's SYNC keeps in time leads nobody, as long as there is somebody else.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ src/engine/wax/waxcompany.cpp  | 64 ++++++++++++++++++++++++---
+ src/engine/wax/waxcompany.h    | 40 ++++++++++++-----
+ src/engine/wax/waxdeckbeat.cpp | 11 ++++-
+ src/engine/wax/waxdeckbeat.h   |  4 ++
+ src/engine/wax/waxpace.cpp     | 24 ++++++++++
+ src/engine/wax/waxpace.h       | 10 +++++
+ src/engine/wax/waxsampler.cpp  |  2 +
+ src/engine/wax/waxsampler.h    |  1 +
+ src/test/waxcompany_test.cpp   | 80 ++++++++++++++++++++++++++++++++++
+ src/test/waxpace_test.cpp      | 54 +++++++++++++++++++++++
+ src/test/waxsampler_test.cpp   | 47 ++++++++++++++++++++
+ src/test/wwaxpad_test.cpp      | 39 ++++++++++++++++-
+ src/widget/wwaxpad.cpp         | 13 ++++++
+ src/widget/wwaxpad.h           |  8 +++-
+ 14 files changed, 377 insertions(+), 20 deletions(-)
+
+diff --git a/src/engine/wax/waxcompany.cpp b/src/engine/wax/waxcompany.cpp
+index 2544685..35c287f 100644
+--- a/src/engine/wax/waxcompany.cpp
++++ b/src/engine/wax/waxcompany.cpp
+@@ -2,6 +2,7 @@
+ 
+ #include <QString>
+ #include <algorithm>
++#include <utility>
+ 
+ #include "mixer/playermanager.h"
+ 
+@@ -11,6 +12,8 @@ namespace {
+ constexpr int kMostKeyLocks = 6;
+ // One may begin for so much of a buffer, in seconds.
+ constexpr double kPerBegin = 0.0026;
++// What has been so for so long is worth showing, seconds.
++constexpr double kWorthShowing = 0.15;
+ 
+ } // namespace
+ 
+@@ -46,6 +49,46 @@ bool WaxCompany::Member::goesBy(const Member& other) const {
+     return false;
+ }
+ 
++void WaxCompany::Member::standWith(const Member* pLeader, double seconds) {
++    Standing standing = Standing::Leads;
++    if (pLeader == this) {
++        m_fit = WaxPace::Fit::None;
++    } else {
++        m_fit = pLeader ? WaxPace::fitOf(m_beat,
++                                  pLeader->beat(),
++                                  m_fit,
++                                  isKeptInTime() || goesBy(*pLeader))
++                        : WaxPace::Fit::None;
++        standing = static_cast<Standing>(m_fit);
++    }
++    m_otherwise = standing == m_standing ? 0 : m_otherwise + seconds;
++    if (m_otherwise >= kWorthShowing) {
++        m_standing = standing;
++        m_otherwise = 0;
++    }
++}
++
++void WaxCompany::next(double seconds) {
++    m_seconds = seconds;
++    m_hadKeyLock = std::exchange(m_haveKeyLock, 0);
++    m_newKeyLocks = m_begunKeyLocks = 0;
++
++    // Everybody has said where they were before the last buffer.
++    std::array<Member*, kMostMembers> members;
++    std::transform(m_members.begin(), m_members.end(), members.begin(), [](const auto& place) {
++        return place.load(std::memory_order_acquire);
++    });
++    const auto playing = std::count_if(members.begin(), members.end(), [](const Member* pMember) {
++        return pMember && pMember->played() > 0;
++    });
++    const Member* const pLeader = playing > 1 ? longestPlaying(nullptr) : nullptr;
++    for (Member* const pMember : members) {
++        if (pMember) {
++            pMember->standWith(pLeader, seconds);
++        }
++    }
++}
++
+ bool WaxCompany::mayBeginKeyLock() {
+     if (m_hadKeyLock + m_newKeyLocks >= kMostKeyLocks || !mayJumpWithKeyLock()) {
+         return false;
+@@ -79,11 +122,11 @@ void WaxCompany::leave(Member* pMember) {
+ }
+ 
+ template<typename Condition>
+-WaxCompany::Member* WaxCompany::longest(const Member& forWhom, Condition isWanted) const {
++WaxCompany::Member* WaxCompany::longest(const Member* pForWhom, Condition isWanted) const {
+     Member* pLongest = nullptr;
+     for (const auto& place : m_members) {
+         Member* const pMember = place.load(std::memory_order_acquire);
+-        if (!pMember || pMember == &forWhom || pMember->isFollowing()) {
++        if (!pMember || pMember == pForWhom || pMember->isFollowing()) {
+             continue;
+         }
+         if (pMember->played() > 0 && isWanted(*pMember) &&
+@@ -94,15 +137,22 @@ WaxCompany::Member* WaxCompany::longest(const Member& forWhom, Condition isWante
+     return pLongest;
+ }
+ 
+-WaxCompany::Member* WaxCompany::longestPlaying(const Member& forWhom) const {
+-    Member* const pHeard = longest(
+-            forWhom, [](const Member& member) { return !member.isOnlyCued(); });
+-    return pHeard ? pHeard : longest(forWhom, [](const Member&) { return true; });
++WaxCompany::Member* WaxCompany::longestPlaying(const Member* pForWhom) const {
++    if (Member* const pMember = longest(pForWhom, [](const Member& member) {
++            return !member.isOnlyCued() && !member.isKeptInTime();
++        })) {
++        return pMember;
++    }
++    if (Member* const pMember = longest(
++                pForWhom, [](const Member& member) { return !member.isOnlyCued(); })) {
++        return pMember;
++    }
++    return longest(pForWhom, [](const Member&) { return true; });
+ }
+ 
+ WaxCompany::Member* WaxCompany::inTimeWith(
+         const WaxPace::Beat& beat, const Member& forWhom) const {
+-    return longest(forWhom, [&beat](const Member& member) {
++    return longest(&forWhom, [&beat](const Member& member) {
+         return !member.isOnlyCued() && WaxPace::areInTime(beat, member.beat());
+     });
+ }
+diff --git a/src/engine/wax/waxcompany.h b/src/engine/wax/waxcompany.h
+index 4f873ee..a8390e9 100644
+--- a/src/engine/wax/waxcompany.h
++++ b/src/engine/wax/waxcompany.h
+@@ -5,7 +5,6 @@
+ #include <cstddef>
+ #include <cstdint>
+ #include <memory>
+-#include <utility>
+ 
+ #include "engine/wax/waxpace.h"
+ 
+@@ -18,6 +17,15 @@ class WaxCompany {
+     // Mixxx has up to 64 samplers.
+     static constexpr int kMostMembers = 128;
+ 
++    /// How somebody is with whoever leads, and that is the one that the others would go by now. It is
++    /// for the DJ to see, and says what is so, whoever has seen to it.
++    enum class Standing {
++        None = 0,  // it has nothing to do with them, or there is nobody else
++        Tempo = 1, // WaxPace::Fit
++        Beats = 2,
++        Leads = 3,
++    };
++
+     /// One of them. All of this is for the audio thread.
+     class Member {
+       public:
+@@ -56,6 +64,10 @@ class WaxCompany {
+         virtual bool isFollowing() const {
+             return false;
+         }
++        /// Mixxx's SYNC has it go along with something, which may be none of these.
++        virtual bool isKeptInTime() const {
++            return false;
++        }
+         /// And that is them, if it is one of these.
+         virtual const Member* partner() const {
+             return nullptr;
+@@ -75,6 +87,12 @@ class WaxCompany {
+         }
+         /// It goes along with that one, or with somebody who does.
+         bool goesBy(const Member& other) const;
++        /// What is over in a moment is not said.
++        Standing standing() const {
++            return m_standing;
++        }
++        /// So long later: that one leads, or there is nobody else.
++        void standWith(const Member* pLeader, double seconds);
+ 
+       private:
+         virtual WaxPace::Beat findBeat() = 0;
+@@ -82,6 +100,9 @@ class WaxCompany {
+         const int m_number;
+         WaxPace::Beat m_beat;
+         std::int64_t m_played{};
++        WaxPace::Fit m_fit{};
++        Standing m_standing{};
++        double m_otherwise{}; // it has been for so long, seconds
+     };
+     /// Of the deck or the sampler with this group.
+     static int numberOf(const QString& group);
+@@ -89,11 +110,7 @@ class WaxCompany {
+     static std::shared_ptr<WaxCompany> get();
+ 
+     /// The audio thread, before every buffer and before anybody is asked anything: so long it is.
+-    void next(double seconds) {
+-        m_seconds = seconds;
+-        m_hadKeyLock = std::exchange(m_haveKeyLock, 0);
+-        m_newKeyLocks = m_begunKeyLocks = 0;
+-    }
++    void next(double seconds);
+     double seconds() const {
+         return m_seconds;
+     }
+@@ -117,17 +134,20 @@ class WaxCompany {
+     void leave(Member* pMember);
+ 
+     // The audio thread: of those who play and follow nobody the one that has played for the
+-    // longest. One that only the DJ hears is it only if there is nobody else: what is heard in the
+-    // room does not go by something that is not.
+-    Member* longestPlaying(const Member& forWhom) const;
++    // longest. One that is kept in time itself is it only if there is nobody else, and then one that
++    // only the DJ hears: what is heard in the room does not go by something that is not.
++    Member* longestPlaying(const Member& forWhom) const {
++        return longestPlaying(&forWhom);
++    }
+     /// ... that the room hears, and that is in time with this.
+     Member* inTimeWith(const WaxPace::Beat& beat, const Member& forWhom) const;
+     /// Whether somebody goes along with that one.
+     bool isFollowed(const Member& member) const;
+ 
+   private:
++    Member* longestPlaying(const Member* pForWhom) const;
+     template<typename Condition>
+-    Member* longest(const Member& forWhom, Condition isWanted) const;
++    Member* longest(const Member* pForWhom, Condition isWanted) const;
+ 
+     std::array<std::atomic<Member*>, kMostMembers> m_members{};
+     double m_seconds{};
+diff --git a/src/engine/wax/waxdeckbeat.cpp b/src/engine/wax/waxdeckbeat.cpp
+index 5ec1e05..a397a6b 100644
+--- a/src/engine/wax/waxdeckbeat.cpp
++++ b/src/engine/wax/waxdeckbeat.cpp
+@@ -2,6 +2,8 @@
+ 
+ #include <cmath>
+ 
++#include "engine/sync/syncable.h"
++#include "engine/wax/waxcontrols.h"
+ #include "engine/wax/waxdeck.h"
+ 
+ namespace {
+@@ -21,7 +23,9 @@ WaxDeckBeat::WaxDeckBeat(const QString& group, const WaxDeck* pWaxDeck)
+           m_beatDistance(group, QStringLiteral("beat_distance")),
+           m_beatCount(group, QStringLiteral("beat_count")),
+           m_beatCountMoved(group, QStringLiteral("beat_count_moved")),
+-          m_mixerFader(group, QStringLiteral("wax_mixer_fader")) {
++          m_mixerFader(group, QStringLiteral("wax_mixer_fader")),
++          m_syncMode(group, QStringLiteral("sync_mode")),
++          m_pLock(waxcontrols::makeReadOnly(group, QStringLiteral("wax_lock"))) {
+     m_pCompany->join(this); // the last thing: from now on it may be asked
+ }
+ 
+@@ -33,6 +37,10 @@ bool WaxDeckBeat::isOnlyCued() const {
+     return m_secondsDown >= kSecondsDown;
+ }
+ 
++bool WaxDeckBeat::isKeptInTime() const {
++    return static_cast<SyncMode>(static_cast<int>(m_syncMode.get())) == SyncMode::Follower;
++}
++
+ bool WaxDeckBeat::isSourceOf(int id) const {
+     return m_passthrough.toBool() && m_pWaxDeck->isSourceOf(id);
+ }
+@@ -42,6 +50,7 @@ WaxCompany::Member::Farther WaxDeckBeat::farther(int id) const {
+ }
+ 
+ WaxPace::Beat WaxDeckBeat::findBeat() {
++    waxcontrols::show(m_pLock, static_cast<int>(standing()));
+     // Less than 0 is: nobody knows.
+     m_secondsDown = m_mixerFader.get() == 0 ? m_secondsDown + m_pCompany->seconds() : 0;
+     const bool isThru = m_passthrough.toBool();
+diff --git a/src/engine/wax/waxdeckbeat.h b/src/engine/wax/waxdeckbeat.h
+index 518f8d5..44e0de8 100644
+--- a/src/engine/wax/waxdeckbeat.h
++++ b/src/engine/wax/waxdeckbeat.h
+@@ -3,6 +3,7 @@
+ #include <QString>
+ #include <memory>
+ 
++#include "control/controlobject.h"
+ #include "control/pollingcontrolproxy.h"
+ #include "engine/wax/waxcompany.h"
+ 
+@@ -17,6 +18,7 @@ class WaxDeckBeat final : public WaxCompany::Member {
+ 
+     /// The mixer has its fader all the way down, and not just for a moment.
+     bool isOnlyCued() const override;
++    bool isKeptInTime() const override;
+     bool isSourceOf(int id) const override;
+     Farther farther(int id) const override;
+ 
+@@ -32,6 +34,8 @@ class WaxDeckBeat final : public WaxCompany::Member {
+     PollingControlProxy m_beatCount;
+     PollingControlProxy m_beatCountMoved;
+     PollingControlProxy m_mixerFader;
++    PollingControlProxy m_syncMode;
++    const std::unique_ptr<ControlObject> m_pLock; // WaxCompany::Standing
+     double m_secondsDown{};
+     // How often something was said about the beats: of the record, or of the track, and of either.
+     bool m_wasThru{};
+diff --git a/src/engine/wax/waxpace.cpp b/src/engine/wax/waxpace.cpp
+index 91483cb..1e37a6c 100644
+--- a/src/engine/wax/waxpace.cpp
++++ b/src/engine/wax/waxpace.cpp
+@@ -20,6 +20,13 @@ constexpr double kRememberSeconds = 0.25;
+ // Nobody has another tempo by accident. And to take over from another one it takes both.
+ constexpr double kSameTempo = 0.01;
+ constexpr double kInTime = 0.05; // beats
++// What counts as matched, and once it does, for how long. At 0.3 % two records part by 20 ms in seven
++// seconds, and from 30 ms on one hit begins to sound like two.
++constexpr double kAsFast = 0.003;
++constexpr double kStillAsFast = 0.005;
++constexpr double kAsFastToCatchUp = 0.035;
++constexpr double kBeatOnBeat = 0.020; // seconds
++constexpr double kStillBeatOnBeat = 0.030;
+ 
+ double wrap(double x, double period) {
+     return x - period * std::round(x / period);
+@@ -123,3 +130,20 @@ bool WaxPace::areInTime(const Beat& one, const Beat& other) {
+     return std::abs(beats * other.bpm / one.bpm - 1) < kSameTempo &&
+             std::abs(apart(beats, one.part, other.part)) < kInTime;
+ }
++
++// static
++WaxPace::Fit WaxPace::fitOf(const Beat& one, const Beat& other, Fit before, bool isKeptInTime) {
++    if (!(one.bpm > 0) || !(other.bpm > 0)) {
++        return Fit::None;
++    }
++    const double beats = beatsTo(one.bpm, other.bpm);
++    const double asFast = isKeptInTime ? kAsFastToCatchUp
++            : before == Fit::None      ? kAsFast
++                                       : kStillAsFast;
++    if (std::abs(beats * other.bpm / one.bpm - 1) > asFast) {
++        return Fit::None;
++    }
++    const double late = apart(beats, one.part, other.part) * 60 / one.bpm;
++    return std::abs(late) <= (before == Fit::Beats ? kStillBeatOnBeat : kBeatOnBeat) ? Fit::Beats
++                                                                                     : Fit::Tempo;
++}
+diff --git a/src/engine/wax/waxpace.h b/src/engine/wax/waxpace.h
+index a6c3b8a..f457046 100644
+--- a/src/engine/wax/waxpace.h
++++ b/src/engine/wax/waxpace.h
+@@ -64,6 +64,16 @@ class WaxPace {
+ 
+     static bool areInTime(const Beat& one, const Beat& other);
+ 
++    /// How one goes with another, whoever sees to that: a hand, for two records.
++    enum class Fit {
++        None = 0,
++        Tempo = 1, // as fast, or half or twice as fast. But it has its beats elsewhere
++        Beats = 2, // beat on beat
++    };
++    /// It takes more to lose that than to get it, so that it does not come and go: so it was before.
++    /// Somebody who is kept in time may be a little faster or slower, to catch up.
++    static Fit fitOf(const Beat& one, const Beat& other, Fit before, bool isKeptInTime = false);
++
+   private:
+     void remember(double seconds);
+ 
+diff --git a/src/engine/wax/waxsampler.cpp b/src/engine/wax/waxsampler.cpp
+index 089239a..2d71596 100644
+--- a/src/engine/wax/waxsampler.cpp
++++ b/src/engine/wax/waxsampler.cpp
+@@ -54,6 +54,7 @@ WaxSampler::WaxSampler(const QString& group, EngineBuffer* pBuffer)
+           m_pLoopBpm(waxcontrols::makeReadOnly(group, QStringLiteral("wax_loop_bpm"))),
+           m_pBpm(waxcontrols::makeReadOnly(group, QStringLiteral("wax_bpm"))),
+           m_pGoesBy(waxcontrols::makeReadOnly(group, QStringLiteral("wax_goes_by"))),
++          m_pLock(waxcontrols::makeReadOnly(group, QStringLiteral("wax_lock"))),
+           m_pBeatsHalf(std::make_unique<ControlPushButton>(
+                   ConfigKey(group, QStringLiteral("wax_beats_half")))),
+           m_pPad(std::make_unique<WaxSamplerPad>(group, this)) {
+@@ -139,6 +140,7 @@ void WaxSampler::showTempo() {
+         m_pBpm->forceSet(bpm);
+     }
+     waxcontrols::show(m_pGoesBy, pOther ? pOther->number() : 0);
++    waxcontrols::show(m_pLock, static_cast<int>(standing()));
+ }
+ 
+ void WaxSampler::beforeNext(int frames, double sampleRate) {
+diff --git a/src/engine/wax/waxsampler.h b/src/engine/wax/waxsampler.h
+index ee62106..13eecc0 100644
+--- a/src/engine/wax/waxsampler.h
++++ b/src/engine/wax/waxsampler.h
+@@ -155,6 +155,7 @@ class WaxSampler final : public WaxCatcher, public WaxCompany::Member {
+     std::unique_ptr<ControlObject> m_pLoopBpm;
+     std::unique_ptr<ControlObject> m_pBpm;
+     std::unique_ptr<ControlObject> m_pGoesBy;
++    std::unique_ptr<ControlObject> m_pLock; // and how it is with whoever leads (WaxCompany::Standing)
+     // Its beats are half way between its lines, or whoever it goes along with has theirs there. The
+     // DJ hears that, and with the next buffer it is half a beat over to everybody else.
+     std::unique_ptr<ControlPushButton> m_pBeatsHalf;
+diff --git a/src/test/waxcompany_test.cpp b/src/test/waxcompany_test.cpp
+index f2e02e2..b989c65 100644
+--- a/src/test/waxcompany_test.cpp
++++ b/src/test/waxcompany_test.cpp
+@@ -14,8 +14,12 @@ class Player : public WaxCompany::Member {
+     bool isOnlyCued() const override {
+         return isCued;
+     }
++    bool isKeptInTime() const override {
++        return isSynced;
++    }
+ 
+     bool plays{};
++    bool isSynced{};
+     bool isCued{};
+     bool follows{};
+     double bpm{120};
+@@ -42,6 +46,15 @@ class WaxCompanyTest : public testing::Test {
+         }
+     }
+ 
++    /// So long, with everybody where they are.
++    void play(double seconds) {
++        constexpr double kBuffer = 0.005;
++        for (double played = 0; played < seconds; played += kBuffer) {
++            pCompany->next(kBuffer);
++            next();
++        }
++    }
++
+     const std::shared_ptr<WaxCompany> pCompany = WaxCompany::get();
+     Player one;
+     Player two;
+@@ -132,6 +145,73 @@ TEST_F(WaxCompanyTest, SomebodyInTime) {
+     EXPECT_EQ(nullptr, pCompany->inTimeWith({120, 0.9}, me));
+ }
+ 
++// A track with SYNC on goes by the record on the other deck, and is not what the others should go by.
++TEST_F(WaxCompanyTest, OneThatIsKeptInTimeOnlyIfThereIsNobodyElse) {
++    one.plays = one.isSynced = true;
++    next(10);
++    EXPECT_EQ(&one, pCompany->longestPlaying(me));
++    two.plays = true;
++    next(5);
++    EXPECT_EQ(&two, pCompany->longestPlaying(me));
++    two.isCued = true;
++    EXPECT_EQ(&one, pCompany->longestPlaying(me));
++    two.isCued = false;
++    two.plays = false;
++    next();
++    EXPECT_EQ(&one, pCompany->longestPlaying(me));
++}
++
++TEST_F(WaxCompanyTest, HowEverybodyStandsWithWhoeverLeads) {
++    using Standing = WaxCompany::Standing;
++    EXPECT_EQ(Standing::None, one.standing());
++    one.plays = true;
++    play(1);
++    EXPECT_EQ(Standing::None, one.standing()) << "There is nobody else.";
++    two.plays = true;
++    two.part = 0.5;
++    play(1);
++    EXPECT_EQ(Standing::Leads, one.standing());
++    EXPECT_EQ(Standing::Tempo, two.standing());
++    EXPECT_EQ(Standing::None, three.standing());
++    two.part = 0.01;
++    play(1);
++    EXPECT_EQ(Standing::Beats, two.standing());
++    two.bpm = 125;
++    play(1);
++    EXPECT_EQ(Standing::Leads, one.standing());
++    EXPECT_EQ(Standing::None, two.standing());
++    two.bpm = 120;
++    play(1);
++    // The first one is over, and the other one is alone.
++    one.plays = false;
++    play(1);
++    EXPECT_EQ(Standing::None, one.standing());
++    EXPECT_EQ(Standing::None, two.standing());
++}
++
++// It is for somebody to look at.
++TEST_F(WaxCompanyTest, WhatIsOverInAMomentIsNotSaid) {
++    using Standing = WaxCompany::Standing;
++    one.plays = two.plays = true;
++    next(2);
++    two.plays = false;
++    next();
++    two.plays = true;
++    play(1);
++    ASSERT_EQ(Standing::Beats, two.standing());
++    for (int i = 0; i < 20; i++) {
++        two.part = 0.5;
++        play(0.05);
++        EXPECT_EQ(Standing::Beats, two.standing());
++        two.part = 0;
++        play(0.05);
++        EXPECT_EQ(Standing::Beats, two.standing());
++    }
++    two.part = 0.5;
++    play(0.3);
++    EXPECT_EQ(Standing::Tempo, two.standing());
++}
++
+ TEST_F(WaxCompanyTest, ThereIsOneOfItAndEverybodyMayLeave) {
+     EXPECT_EQ(pCompany, WaxCompany::get());
+     one.plays = two.plays = true;
+diff --git a/src/test/waxpace_test.cpp b/src/test/waxpace_test.cpp
+index 7e52612..967698b 100644
+--- a/src/test/waxpace_test.cpp
++++ b/src/test/waxpace_test.cpp
+@@ -307,4 +307,58 @@ TEST_F(WaxPaceTest, SomebodyElseTakesOver) {
+     EXPECT_NEAR(1.05, pace.speed(), 0.0005);
+ }
+ 
++// Two records, and only a hand on the pitch fader of one of them.
++TEST(WaxPaceFitTest, AsFastOrBeatOnBeat) {
++    using Fit = WaxPace::Fit;
++    constexpr double kBeatMs = 60000.0 / 128;
++    const auto after = [](Fit before, double bpm, double ms, bool isKeptInTime = false) {
++        const double part = 0.25 + ms / kBeatMs;
++        return WaxPace::fitOf({bpm, part - std::floor(part)}, {128, 0.25}, before, isKeptInTime);
++    };
++    EXPECT_EQ(Fit::Beats, after(Fit::None, 128, 0));
++    // One hit begins to sound like two from 30 ms on.
++    EXPECT_EQ(Fit::Beats, after(Fit::None, 128, 18));
++    EXPECT_EQ(Fit::Beats, after(Fit::None, 128, -18));
++    EXPECT_EQ(Fit::Tempo, after(Fit::None, 128, 24));
++    EXPECT_EQ(Fit::Tempo, after(Fit::Tempo, 128, 24));
++    EXPECT_EQ(Fit::Beats, after(Fit::Beats, 128, 24));
++    EXPECT_EQ(Fit::Tempo, after(Fit::Beats, 128, 33));
++    EXPECT_EQ(Fit::Tempo, after(Fit::Beats, 128, -33));
++    EXPECT_EQ(Fit::Tempo, after(Fit::None, 128, kBeatMs / 2));
++    // At 0.3 % they part by 20 ms in seven seconds.
++    EXPECT_EQ(Fit::Tempo, after(Fit::None, 128.3, 100));
++    EXPECT_EQ(Fit::Beats, after(Fit::None, 127.7, 0));
++    EXPECT_EQ(Fit::None, after(Fit::None, 128.5, 0));
++    EXPECT_EQ(Fit::Tempo, after(Fit::Tempo, 128.5, 100));
++    EXPECT_EQ(Fit::None, after(Fit::Beats, 128.8, 0));
++    EXPECT_EQ(Fit::None, after(Fit::Beats, 127.2, 0));
++}
++
++TEST(WaxPaceFitTest, AlsoHalfAsFastOrTwiceAsFast) {
++    using Fit = WaxPace::Fit;
++    // A beat of the slower one goes to either of two of the other's.
++    EXPECT_EQ(Fit::Beats, WaxPace::fitOf({64, 0.5}, {128, 0.0}, Fit::None));
++    EXPECT_EQ(Fit::Beats, WaxPace::fitOf({64, 0.0}, {128, 0.0}, Fit::None));
++    EXPECT_EQ(Fit::Tempo, WaxPace::fitOf({64, 0.25}, {128, 0.0}, Fit::None));
++    EXPECT_EQ(Fit::Beats, WaxPace::fitOf({174, 0.4}, {87, 0.2}, Fit::None));
++    EXPECT_EQ(Fit::Beats, WaxPace::fitOf({174, 0.4}, {87, 0.7}, Fit::None));
++    EXPECT_EQ(Fit::Tempo, WaxPace::fitOf({174, 0.4}, {87, 0.45}, Fit::None));
++    EXPECT_EQ(Fit::None, WaxPace::fitOf({100, 0.0}, {150, 0.0}, Fit::None));
++}
++
++// To catch up it runs up to 3 % faster for a while, and that is not another tempo.
++TEST(WaxPaceFitTest, WhoeverIsKeptInTimeMayCatchUp) {
++    using Fit = WaxPace::Fit;
++    EXPECT_EQ(Fit::None, WaxPace::fitOf({131.8, 0.5}, {128, 0.0}, Fit::None));
++    EXPECT_EQ(Fit::Tempo, WaxPace::fitOf({131.8, 0.5}, {128, 0.0}, Fit::None, true));
++    EXPECT_EQ(Fit::Beats, WaxPace::fitOf({131.8, 0.01}, {128, 0.0}, Fit::None, true));
++    EXPECT_EQ(Fit::None, WaxPace::fitOf({134, 0.0}, {128, 0.0}, Fit::None, true));
++}
++
++TEST(WaxPaceFitTest, WithoutABeatThereIsNothingToFit) {
++    using Fit = WaxPace::Fit;
++    EXPECT_EQ(Fit::None, WaxPace::fitOf({}, {128, 0.0}, Fit::Beats));
++    EXPECT_EQ(Fit::None, WaxPace::fitOf({128, 0.0}, {}, Fit::Beats, true));
++}
++
+ } // namespace
+diff --git a/src/test/waxsampler_test.cpp b/src/test/waxsampler_test.cpp
+index 941f0fd..65ec89b 100644
+--- a/src/test/waxsampler_test.cpp
++++ b/src/test/waxsampler_test.cpp
+@@ -735,10 +735,15 @@ TEST_F(WaxSamplerTest, ItSaysHowFastItGoesAndByWhom) {
+         EXPECT_NEAR(1.05 * bpm, get(group, "wax_bpm"), 0.05);
+         EXPECT_EQ(2, get(group, "wax_goes_by")) << "the second deck";
+     }
++    EXPECT_EQ(0, get(kDeck, "wax_lock")) << "There is nobody else.";
++    EXPECT_EQ(0, get(kSampler, "wax_lock"));
+     press();
+     next(100);
+     EXPECT_NEAR(1.05 * bpm, get(kSampler, "wax_bpm"), 0.05);
+     EXPECT_EQ(2, get(kSampler, "wax_goes_by"));
++    EXPECT_EQ(3, get(kDeck, "wax_lock"));
++    EXPECT_EQ(2, get(kSampler, "wax_lock"));
++    EXPECT_EQ(0, get(other, "wax_lock")) << "It does not play.";
+     set(kDeck, "rate_ratio", 1.02);
+     next(600); // for longer than a hand would hold it
+     EXPECT_NEAR(1.02 * 1.05 * bpm, get(kSampler, "wax_bpm"), 0.06);
+@@ -763,6 +768,48 @@ TEST_F(WaxSamplerTest, ItSaysHowFastItGoesAndByWhom) {
+     EXPECT_EQ(0, get(kSampler, "wax_bpm"));
+ }
+ 
++// Two songs, and nothing but a hand that matches them: that is not in any button.
++TEST_F(WaxSamplerTest, TwoDecksSayWhetherTheyAreTogether) {
++    const QString first = QStringLiteral("[Channel1]");
++    const double bpm = m_round.bpm();
++    playSong(bpm, 40);
++    const TestRecord song(60 * 48000 / (0.97 * bpm), 40);
++    const QString path = m_dir.filePath(QStringLiteral("second.wav"));
++    ASSERT_TRUE(song.save(QFile::encodeName(path)));
++    load(m_pMixerDeck1.get(), Track::newTemporary(path), 0, 0.97 * bpm);
++    next(40);
++    EXPECT_EQ(0, get(kDeck, "wax_lock"));
++    set(first, "playposition", 0.01);
++    set(first, "play", 1);
++    next(40);
++    EXPECT_EQ(3, get(kDeck, "wax_lock"));
++    EXPECT_EQ(0, get(first, "wax_lock")) << "It is slower.";
++    set(first, "rate_ratio", 1 / 0.97);
++    const double framesPerBeat = 60 * 48000 / (0.97 * bpm);
++    const double frames = get(first, "track_samples") / 2;
++    const auto moveTo = [&](double ahead) {
++        const double by = wrapHalf(
++                get(kDeck, "beat_distance") + ahead - get(first, "beat_distance"));
++        // The control for that lags behind.
++        const double at = m_pChannel1->getEngineBuffer()->getExactPlayPos().value();
++        set(first, "playposition", (at + by * framesPerBeat) / frames);
++        next(60);
++        EXPECT_NEAR(ahead,
++                wrapHalf(get(first, "beat_distance") - get(kDeck, "beat_distance")),
++                0.005);
++    };
++    set(first, "quantize", 0);
++    moveTo(0.3);
++    EXPECT_EQ(1, get(first, "wax_lock")) << "As fast, and its beats elsewhere.";
++    moveTo(0);
++    EXPECT_EQ(2, get(first, "wax_lock"));
++    EXPECT_EQ(3, get(kDeck, "wax_lock"));
++    set(kDeck, "play", 0);
++    next(60);
++    EXPECT_EQ(0, get(first, "wax_lock"));
++    EXPECT_EQ(0, get(kDeck, "wax_lock"));
++}
++
+ TEST_F(WaxSamplerTest, WithASongHalfAsFastItGoesTwiceAsFastAsThat) {
+     playSong(0.52 * m_round.bpm(), 20);
+     EXPECT_NEAR(1.04 * m_round.bpm(), get(kSampler, "wax_bpm"), 0.05);
+diff --git a/src/test/wwaxpad_test.cpp b/src/test/wwaxpad_test.cpp
+index 698418b..55411fb 100644
+--- a/src/test/wwaxpad_test.cpp
++++ b/src/test/wwaxpad_test.cpp
+@@ -30,10 +30,13 @@ const QColor kDim(40, 40, 40);
+ const QColor kReady(200, 200, 200);
+ const QColor kTaking(200, 200, 0);
+ const QColor kPlaying(0, 200, 0);
++const QColor kLocked(0, 0, 200);
++const QColor kAsFast(200, 100, 0);
+ const QString kColors = QStringLiteral(
+         "WWaxPad { font-size: 14px; qproperty-groundColor: #000000; qproperty-dimColor: #282828; "
+         "qproperty-readyColor: #c8c8c8; qproperty-takingColor: #c8c800; "
+-        "qproperty-playingColor: #00c800; }");
++        "qproperty-playingColor: #00c800; qproperty-lockedColor: #0000c8; "
++        "qproperty-asFastColor: #c86400; }");
+ constexpr double kSampleRate = 48000;
+ constexpr int kLoop = 96000;
+ 
+@@ -69,6 +72,7 @@ class WWaxPadTest : public MixxxTest {
+                      QStringLiteral("wax_bpm"),
+                      QStringLiteral("wax_goes_by"),
+                      QStringLiteral("wax_leads"),
++                     QStringLiteral("wax_lock"),
+                      QStringLiteral("wax_parts"),
+                      QStringLiteral("wax_part_1"),
+                      QStringLiteral("wax_part_2"),
+@@ -893,4 +897,37 @@ TEST_F(WWaxPadTest, IsReadableIfThereIsLittleRoom) {
+     EXPECT_GT(600, count(image, kReady, QRect(0, 0, 130, 24)));
+ }
+ 
++// Its tempo is blue if its beats come with those of whoever leads, and orange if it is only as fast.
++TEST_F(WWaxPadTest, ItsTempoSaysWhetherItIsLocked) {
++    set("wax_loop_bpm", 128);
++    set("wax_bpm", 128);
++    set("wax_loop", 4);
++    const auto colors = [this] {
++        const QImage image = picture();
++        const QRect words(40, 3, 80, 14); // inside its frame, and beside its name
++        std::vector<int> found;
++        for (const QColor& color : {kPlaying, kLocked, kAsFast, kReady}) {
++            found.push_back(count(image, color, words) > 10 ? 1 : 0);
++        }
++        return found;
++    };
++    setState(State::Playing);
++    set("wax_pad_lamp", 1);
++    EXPECT_EQ((std::vector{1, 0, 0, 0}), colors());
++    set("wax_lock", 2);
++    EXPECT_EQ((std::vector{0, 1, 0, 0}), colors());
++    set("wax_lock", 1);
++    EXPECT_EQ((std::vector{0, 0, 1, 0}), colors());
++    // It leads, and its word for that is beside it.
++    set("wax_lock", 3);
++    EXPECT_EQ((std::vector{1, 0, 0, 0}), colors());
++    // What it says then is no tempo.
++    set("wax_lock", 2);
++    set("wax_pad_in", 3);
++    setState(State::Stopping);
++    EXPECT_EQ((std::vector{1, 0, 0, 0}), colors());
++    setState(State::Ready);
++    EXPECT_EQ((std::vector{0, 0, 0, 1}), colors());
++}
++
+ } // namespace
+diff --git a/src/widget/wwaxpad.cpp b/src/widget/wwaxpad.cpp
+index 09754ea..5c9b32f 100644
+--- a/src/widget/wwaxpad.cpp
++++ b/src/widget/wwaxpad.cpp
+@@ -11,6 +11,7 @@
+ #include "control/controlproxy.h"
+ #include "effects/chains/quickeffectchain.h"
+ #include "engine/engine.h"
++#include "engine/wax/waxcompany.h"
+ #include "engine/wax/waxlane.h"
+ #include "engine/wax/waxlisten.h"
+ #include "engine/wax/waxround.h"
+@@ -96,6 +97,7 @@ WWaxPad::WWaxPad(const QString& group,
+           m_pBpm(follow(group, QStringLiteral("wax_bpm"), &WWaxPad::changed)),
+           m_pGoesBy(follow(group, QStringLiteral("wax_goes_by"), &WWaxPad::changed)),
+           m_pLeads(follow(group, QStringLiteral("wax_leads"), &WWaxPad::changed)),
++          m_pLock(follow(group, QStringLiteral("wax_lock"), &WWaxPad::changed)),
+           m_pPlay(follow(group, QStringLiteral("play"), &WWaxPad::changed)),
+           m_pPlace(follow(group, QStringLiteral("playposition"), &WWaxPad::placeChanged)),
+           m_pTrackSamples(follow(group, QStringLiteral("track_samples"), &WWaxPad::trackChanged)),
+@@ -255,6 +257,17 @@ QColor WWaxPad::colorOfWords() const {
+     if (const auto why = whyNotToListen()) {
+         return *why == Why::None ? m_playingColor : m_takingColor;
+     }
++    if (state() == State::Playing && !tempo().isEmpty()) {
++        switch (static_cast<WaxCompany::Standing>(static_cast<int>(m_pLock->get()))) {
++        case WaxCompany::Standing::Beats:
++            return m_lockedColor;
++        case WaxCompany::Standing::Tempo:
++            return m_asFastColor;
++        case WaxCompany::Standing::None:
++        case WaxCompany::Standing::Leads:
++            break;
++        }
++    }
+     return color();
+ }
+ 
+diff --git a/src/widget/wwaxpad.h b/src/widget/wwaxpad.h
+index abf9dd3..671b9f9 100644
+--- a/src/widget/wwaxpad.h
++++ b/src/widget/wwaxpad.h
+@@ -23,7 +23,8 @@ class WaxListen;
+ ///
+ /// A loop that waits says how fast it is, and if it would go along with somebody who is not, how fast
+ /// it would be then: 138 to 126. While it plays it says how fast that is, and whom it goes by, or that it
+-/// leads.
++/// leads. That tempo has the colour of a loop that is locked if its beats come with those of whoever
++/// leads, and another one if it is only as fast.
+ ///
+ /// Four lamps say how it is with the drums, the bass, the vocals and the other sounds of the loop, in
+ /// the order of the pads that stand for them: while a light goes round somebody is at work on them,
+@@ -55,6 +56,8 @@ class WWaxPad : public WWidget {
+     Q_PROPERTY(QColor readyColor MEMBER m_readyColor)
+     Q_PROPERTY(QColor takingColor MEMBER m_takingColor)
+     Q_PROPERTY(QColor playingColor MEMBER m_playingColor)
++    Q_PROPERTY(QColor lockedColor MEMBER m_lockedColor)
++    Q_PROPERTY(QColor asFastColor MEMBER m_asFastColor)
+ 
+     QString words() const;
+     /// Beside that: how long the loop is, or whom it goes by.
+@@ -160,6 +163,7 @@ class WWaxPad : public WWidget {
+     std::unique_ptr<ControlProxy> m_pBpm;
+     std::unique_ptr<ControlProxy> m_pGoesBy;
+     std::unique_ptr<ControlProxy> m_pLeads;
++    std::unique_ptr<ControlProxy> m_pLock;
+     std::unique_ptr<ControlProxy> m_pPlay;
+     std::unique_ptr<ControlProxy> m_pPlace;
+     std::unique_ptr<ControlProxy> m_pTrackSamples;
+@@ -179,4 +183,6 @@ class WWaxPad : public WWidget {
+     QColor m_readyColor{Qt::white};
+     QColor m_takingColor{Qt::yellow};
+     QColor m_playingColor{Qt::green};
++    QColor m_lockedColor{Qt::blue};
++    QColor m_asFastColor{Qt::darkYellow};
+ };
+-- 
+2.50.0
+

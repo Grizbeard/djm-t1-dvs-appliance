@@ -1,0 +1,360 @@
+From ba9e7ae7aeec4deb52a1b0f21561231964602428 Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Fri, 1 Jan 2027 14:59:25 -0600
+Subject: [PATCH 46/46] Wax: a pad goes along when its record is moved a little
+
+A loop that plays over the record it is from is kept where the two sound as one.
+If the deck's beats were suddenly somewhere else by less than a tenth of one,
+that was taken for an error of theirs, and the loop stayed where it was. Since a
+push by hand is noticed without a loop, it is mostly that: after one of 35 ms
+the pad was 25 to 33 ms off for more than ten seconds. WaxGrid says now how far
+the record itself has been moved, and the loop goes along with that, within
+about a second of its being known. What only corrects where the beats are still
+moves no loop.
+
+The test of a pad's filter measured across the moment when that is turned, and
+so it failed now and then. It compares whole bars now.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ src/engine/wax/waxdeck.cpp  |  3 +-
+ src/engine/wax/waxdeck.h    |  1 +
+ src/engine/wax/waxgrid.cpp  | 23 +++++++++----
+ src/engine/wax/waxgrid.h    |  7 ++++
+ src/engine/wax/waxtwins.cpp |  7 ++--
+ src/engine/wax/waxtwins.h   |  1 +
+ src/test/waxgrid_test.cpp   | 65 +++++++++++++++++++++++++++++++++++++
+ src/test/waxpads_test.cpp   |  7 ++--
+ src/test/waxtwins_test.cpp  | 19 +++++++++--
+ 9 files changed, 116 insertions(+), 17 deletions(-)
+
+diff --git a/src/engine/wax/waxdeck.cpp b/src/engine/wax/waxdeck.cpp
+index d0c1a9b..e31d9e1 100644
+--- a/src/engine/wax/waxdeck.cpp
++++ b/src/engine/wax/waxdeck.cpp
+@@ -1038,7 +1038,8 @@ void WaxDeck::publish(int frames) {
+         framesPerBeat = m_grid.framesPerBeat();
+         fromOne = m_grid.indexAt(static_cast<double>(end)) - static_cast<double>(m_grid.one());
+     }
+-    m_beat = {fromOne, framesPerBeat};
++    const double before = std::exchange(m_displaced, m_grid.displaced());
++    m_beat = {fromOne, framesPerBeat, looping ? 0 : m_displaced - before};
+     const bool beat = framesPerBeat > 0;
+     const std::int64_t playing = static_cast<std::int64_t>(std::floor(fromOne));
+     const std::int64_t bar = std::max<std::int64_t>(WaxGrid::barOf(playing), 0);
+diff --git a/src/engine/wax/waxdeck.h b/src/engine/wax/waxdeck.h
+index b56eeeb..aa2deb3 100644
+--- a/src/engine/wax/waxdeck.h
++++ b/src/engine/wax/waxdeck.h
+@@ -300,6 +300,7 @@ class WaxDeck : public QObject {
+     bool m_running{};
+     int m_frames{};        // of the last buffer
+     WaxTwins::Beat m_beat; // of what is heard, at its end
++    double m_displaced{};  // the record, by then
+     int m_listening{};
+     int m_tapped{}; // the tracker knows of so many: what it says without that is out of date
+     int m_news{};
+diff --git a/src/engine/wax/waxgrid.cpp b/src/engine/wax/waxgrid.cpp
+index 2b2d1eb..9dbfa62 100644
+--- a/src/engine/wax/waxgrid.cpp
++++ b/src/engine/wax/waxgrid.cpp
+@@ -186,14 +186,14 @@ void WaxGrid::update(const WaxBeats& beats, double now) {
+         if (now < m_watchedUntil && std::abs(m_faderPeriod / period - 1) < kFaderHeard) {
+             since = std::max(since, m_moves[m_move].at); // they have gone along with it
+         } else {
+-            m_anchor -= movedSince(since);
++            displace(-movedSince(since));
+             m_moves.fill({});
+             m_pushed = 0;
+             m_watchedUntil = 0;
+             m_fasterSince = now;
+             m_jumps++;
+         }
+-        ease((m_anchor - since) * (period / m_faderPeriod - 1));
++        displace((m_anchor - since) * (period / m_faderPeriod - 1));
+         m_faderPeriod = period;
+         m_elsewhere = 0;
+         m_settled = now + kSettleSeconds * m_sampleRate;
+@@ -229,9 +229,13 @@ void WaxGrid::update(const WaxBeats& beats, double now) {
+         m_elsewhereAt = off;
+     }
+     if (++m_elsewhere >= (trusted ? kInsistTrusted : kInsist)) {
+-        m_anchor += off * beats.framesPerBeat;
++        if (isBack || std::abs(off - quarter) > kNearQuarter) {
++            displace(off * beats.framesPerBeat);
++            m_pushes++;
++        } else {
++            m_anchor += off * beats.framesPerBeat;
++        }
+         m_jumps++;
+-        m_pushes += isBack || std::abs(off - quarter) > kNearQuarter ? 1 : 0;
+         m_elsewhere = 0;
+         m_said = 0;
+         m_pushed = 0;
+@@ -387,6 +391,11 @@ void WaxGrid::ease(double frames) {
+     m_eased += frames;
+ }
+ 
++void WaxGrid::displace(double frames) {
++    m_anchor += frames;
++    m_displaced += frames;
++}
++
+ void WaxGrid::move(double frames) {
+     m_anchor += frames;
+     m_pressedAt += frames;
+@@ -412,7 +421,7 @@ void WaxGrid::moved(double frames, double now) {
+     if (!m_valid) {
+         return;
+     }
+-    m_anchor += frames;
++    displace(frames);
+     m_placedAt = now;
+     pushed(frames, now);
+ }
+@@ -436,7 +445,7 @@ double WaxGrid::movedSince(double frame) const {
+ }
+ 
+ void WaxGrid::goAlong(double frames, double now) {
+-    m_anchor += frames;
++    displace(frames);
+     m_move = (m_move + 1) % static_cast<int>(m_moves.size());
+     m_moves[m_move] = {now, frames};
+     m_watchedUntil = now + kWatchedSeconds * m_sampleRate;
+@@ -458,7 +467,7 @@ void WaxGrid::push(double frames, double now) {
+ 
+ void WaxGrid::found(double frames, double now) {
+     if (m_valid) {
+-        m_anchor += frames;
++        displace(frames);
+         m_placedAt = now;
+         m_elsewhere = 0;
+         m_pushes++;
+diff --git a/src/engine/wax/waxgrid.h b/src/engine/wax/waxgrid.h
+index 88f5359..53ed625 100644
+--- a/src/engine/wax/waxgrid.h
++++ b/src/engine/wax/waxgrid.h
+@@ -70,6 +70,11 @@ class WaxGrid {
+     double eased() const {
+         return m_eased;
+     }
++    /// And so many frames later the record itself is, in all: moved by hand, or because the fader was
++    /// noticed late. Nothing of this was a mistake about where its beats are, as far as anybody knows.
++    double displaced() const {
++        return m_displaced;
++    }
+     double framesPerBeat() const {
+         return m_period;
+     }
+@@ -170,6 +175,7 @@ class WaxGrid {
+     void lose();
+     void waitForTempo(double now);
+     void ease(double frames);
++    void displace(double frames);
+     void goAlong(double frames, double now);
+     void pushed(double frames, double now);
+     double movedSince(double frame) const;
+@@ -192,6 +198,7 @@ class WaxGrid {
+     int m_jumps{};
+     int m_pushes{};
+     double m_eased{};
++    double m_displaced{};
+     double m_period{1};      // frames a beat, as the DJ wants them
+     double m_faderPeriod{1}; // what it was when a move of the fader was last made up for
+     double m_factor{1};      // beats of the tracker's to one of ours: 0.5, 1 or 2
+diff --git a/src/engine/wax/waxtwins.cpp b/src/engine/wax/waxtwins.cpp
+index 40e4b8d..3808ea9 100644
+--- a/src/engine/wax/waxtwins.cpp
++++ b/src/engine/wax/waxtwins.cpp
+@@ -9,8 +9,8 @@ namespace {
+ 
+ // So many frames are kept of what was heard: more than two seconds, and the last one is compared.
+ constexpr int kPlayed = 1 << 17;
+-// If the deck's beats are somewhere else all at once, by less than this, that was an error of
+-// theirs. If it is more, it was a hand.
++// If the deck's beats are somewhere else all at once, by less than this, and nobody has moved the
++// record, that was an error of theirs. If it is more, somebody has, and did not say so.
+ constexpr double kCorrection = 0.1;
+ // Whoever does not know any better any more is back where the beats are after about so many frames.
+ constexpr double kForgets = 10 * 48000;
+@@ -41,7 +41,8 @@ void WaxTwins::hear(
+             continue;
+         }
+         if (place.perFrame > 0) {
+-            const double over = std::remainder(*isAt - place.beat - frames * place.perFrame, 1);
++            const double over = std::remainder(
++                    *isAt - place.beat - (frames - beat.moved) * place.perFrame, 1);
+             place.farther -= std::abs(over) < kCorrection ? over : 0;
+         }
+         const Answer& answer = answers[i];
+diff --git a/src/engine/wax/waxtwins.h b/src/engine/wax/waxtwins.h
+index a9ab3b8..935c444 100644
+--- a/src/engine/wax/waxtwins.h
++++ b/src/engine/wax/waxtwins.h
+@@ -22,6 +22,7 @@ class WaxTwins {
+     struct Beat {
+         double sinceOne{};      // beats, since one that is the first of its bar
+         double framesPerBeat{}; // 0: it has none
++        double moved{};         // so many frames back it is since the last time, by hand or the like
+     };
+ 
+     WaxTwins();
+diff --git a/src/test/waxgrid_test.cpp b/src/test/waxgrid_test.cpp
+index 13c5253..4a8d147 100644
+--- a/src/test/waxgrid_test.cpp
++++ b/src/test/waxgrid_test.cpp
+@@ -256,6 +256,71 @@ class Tracker {
+     int m_pushes{};
+ };
+ 
++// Who plays something along with the record goes with it when it is moved, by hand or by the fader.
++// When only its beats were a little wrong, they stay where they are.
++TEST(WaxGridTest, HowFarTheRecordItselfHasBeenMoved) {
++    for (const bool isCounted : {false, true}) {
++        SCOPED_TRACE(isCounted);
++        WaxGrid grid(kRate);
++        Tracker tracker(&grid);
++        tracker.listen(30);
++        if (isCounted) {
++            grid.countNow(grid.beatAt(grid.nearest(tracker.now())), 1);
++        }
++        double before = grid.displaced();
++        const auto displaced = [&] { return grid.displaced() - std::exchange(before, grid.displaced()); };
++        // By nobody: the tracker has them a little later than before.
++        tracker.listen(20, 0.05);
++        EXPECT_NEAR(0, off(grid, 0.05 * kBeat), 0.002 * kBeat);
++        EXPECT_EQ(0, displaced());
++        // The DJ says that they are half a beat over, and back.
++        grid.shift(kBeat / 2, tracker.now());
++        grid.shift(-kBeat / 2, tracker.now());
++        EXPECT_EQ(0, displaced());
++        // Little by little, at once, or where they were found.
++        grid.glide(100, tracker.now());
++        EXPECT_NEAR(100, displaced(), 1e-6);
++        grid.push(-0.2 * kBeat, tracker.now());
++        EXPECT_NEAR(-0.2 * kBeat, displaced(), 1e-6);
++        grid.found(300, tracker.now());
++        EXPECT_NEAR(300, displaced(), 1e-6);
++        grid.moved(0.3 * kBeat, tracker.now());
++        EXPECT_NEAR(0.3 * kBeat, displaced(), 1e-6);
++    }
++}
++
++TEST(WaxGridTest, AMoveThatOnlyTheTrackerNoticesDisplacesItToo) {
++    for (const bool isCounted : {false, true}) {
++        SCOPED_TRACE(isCounted);
++        WaxGrid grid(kRate);
++        Tracker tracker(&grid);
++        tracker.listen(30);
++        if (isCounted) {
++            grid.countNow(grid.beatAt(grid.nearest(tracker.now())), 1);
++        }
++        const double before = grid.displaced();
++        tracker.listen(20, 0.16);
++        EXPECT_NEAR(0.16 * kBeat, grid.displaced() - before, 0.01 * kBeat);
++        // A quarter of a beat is a mistake of its own, if the DJ has counted. If nobody has, who knows.
++        const double now = grid.displaced();
++        tracker.listen(20, 0.16 + 0.25);
++        EXPECT_EQ(now, grid.displaced());
++    }
++}
++
++// The tracker hears of it late, and by then they have been counted at the wrong tempo for a while.
++TEST(WaxGridTest, TheFaderDisplacesTheBeatsToo) {
++    WaxGrid grid(kRate);
++    Tracker tracker(&grid);
++    tracker.listen(30);
++    const double before = grid.displaced();
++    const double index = grid.indexAt(tracker.now());
++    const double period = kBeat / 1.04;
++    grid.update({true, true, period, tracker.now()}, tracker.now());
++    EXPECT_GT(std::abs(grid.displaced() - before), 0.1 * kBeat);
++    EXPECT_NEAR(index - (grid.displaced() - before) / period, grid.indexAt(tracker.now()), 1e-6);
++}
++
+ // Whoever keeps a track in time with the record goes after that, and not after a tracker that has
+ // changed its mind, or a DJ who puts that right.
+ TEST(WaxGridTest, AHandOnTheRecordIsCountedAndNothingElse) {
+diff --git a/src/test/waxpads_test.cpp b/src/test/waxpads_test.cpp
+index e84dbfa..8dcb2b5 100644
+--- a/src/test/waxpads_test.cpp
++++ b/src/test/waxpads_test.cpp
+@@ -2345,19 +2345,18 @@ TEST_F(WaxPadsListenTest, ItGoesThroughItsFilter) {
+     closeFader();
+     holdCue();
+     tap(1);
+-    play(now() + 1.5);
++    // A bar, for no two kicks in it are alike, but not what is heard while the filter is turned.
+     const auto loudness = [this] {
+-        return loudest(m_phones, beat() - 1.5, beat(), m_record.beat);
++        play(now() + 4.5);
++        return loudest(m_phones, beat() - 4, beat(), m_record.beat);
+     };
+     const float whole = loudness();
+     EXPECT_LT(0.1, whole);
+     const QString filter = QStringLiteral("[QuickEffectRack1_[Sampler1]]");
+     set(filter, "enabled", 1);
+     set(filter, "super1", 1); // only the click is left that the kicks begin with
+-    play(now() + 1.5);
+     EXPECT_LT(loudness(), 0.5 * whole);
+     set(filter, "super1", 0.5);
+-    play(now() + 1.5);
+     EXPECT_NEAR(loudness(), whole, 0.1 * whole);
+     expectQuiet(m_room, 0);
+ }
+diff --git a/src/test/waxtwins_test.cpp b/src/test/waxtwins_test.cpp
+index 85940dd..6cd3208 100644
+--- a/src/test/waxtwins_test.cpp
++++ b/src/test/waxtwins_test.cpp
+@@ -3,6 +3,7 @@
+ #include <gtest/gtest.h>
+ 
+ #include <cmath>
++#include <utility>
+ #include <vector>
+ 
+ #include "engine/wax/waxgrid.h"
+@@ -50,7 +51,7 @@ class WaxTwinsTest : public testing::Test {
+             const double beats = at / kBeat + off;
+             twins.hear((isOther ? other : record.sound).data() + 2 * (at - kFrames),
+                     kFrames,
+-                    {beats, hasBeat ? kBeat : 0},
++                    {beats, hasBeat ? kBeat : 0, std::exchange(moved, 0)},
+                     given);
+             twins.look();
+             everyTime();
+@@ -72,7 +73,8 @@ class WaxTwinsTest : public testing::Test {
+     WaxGiven given;
+     WaxTwins twins;
+     int at{static_cast<int>(9 * kBeat)};
+-    double off{}; // beats
++    double off{};   // beats
++    double moved{}; // frames
+     bool hasBeat{true};
+     bool isOther{};
+ };
+@@ -111,6 +113,19 @@ TEST_F(WaxTwinsTest, WhenTheRecordHasMovedItIsAsItWas) {
+     EXPECT_NEAR(-kLate, farther(), 5);
+ }
+ 
++// A small push is no correction either, if somebody knows that it was one. Then the loop has to go
++// along with it, and does not wait until the sound says so: that only reaches 12 ms.
++TEST_F(WaxTwinsTest, WhenTheRecordHasMovedALittleItIsAsItWas) {
++    play(6);
++    for (const double by : {0.02, -0.06, 0.09}) {
++        SCOPED_TRACE(by);
++        off += by;
++        moved = -by * kBeat;
++        play(1.0 / 48);
++        EXPECT_NEAR(-kLate, farther(), 5);
++    }
++}
++
+ TEST_F(WaxTwinsTest, WhenItCannotTellAnyMoreItGoesBackToTheBeats) {
+     play(6);
+     isOther = true;
+-- 
+2.50.0
+

@@ -1,0 +1,654 @@
+From 4aa0d26d0976d426c45d1123a4615aa2ecd2be1f Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Fri, 1 Jan 2027 10:28:19 -0600
+Subject: [PATCH 38/38] Wax: a pad says how fast its loop is, and whom it goes
+ by
+
+It was never to be seen that a loop in a sampler goes along with whoever plays, and that it may be
+made faster or slower for that. While it waits its field says its tempo, and if it would be another
+one now, that too: 138 to 126. While it plays it says the tempo and "with deck 2", "with A1", or that
+it leads.
+
+[SamplerN],wax_loop_bpm, wax_bpm and wax_goes_by (a deck, or less than 0, a sampler) say the same.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ src/engine/wax/waxcompany.cpp  | 12 ++++++
+ src/engine/wax/waxcompany.h    | 12 ++++++
+ src/engine/wax/waxdeckbeat.cpp |  3 +-
+ src/engine/wax/waxencore.cpp   |  5 +--
+ src/engine/wax/waxencore.h     |  8 ++++
+ src/engine/wax/waxpace.cpp     |  7 +++-
+ src/engine/wax/waxpace.h       |  2 +
+ src/engine/wax/waxsampler.cpp  | 32 +++++++++++++++-
+ src/engine/wax/waxsampler.h    |  6 +++
+ src/test/waxsampler_test.cpp   | 69 ++++++++++++++++++++++++++++++++++
+ src/test/wwaxpad_test.cpp      | 66 +++++++++++++++++++++++++++++---
+ src/widget/wwaxpad.cpp         | 63 +++++++++++++++++++++++++++----
+ src/widget/wwaxpad.h           | 16 +++++++-
+ 13 files changed, 281 insertions(+), 20 deletions(-)
+
+diff --git a/src/engine/wax/waxcompany.cpp b/src/engine/wax/waxcompany.cpp
+index 5237a23..2544685 100644
+--- a/src/engine/wax/waxcompany.cpp
++++ b/src/engine/wax/waxcompany.cpp
+@@ -1,7 +1,10 @@
+ #include "engine/wax/waxcompany.h"
+ 
++#include <QString>
+ #include <algorithm>
+ 
++#include "mixer/playermanager.h"
++
+ namespace {
+ 
+ // Of the time that there is six take less than a third, and leave enough for the decks.
+@@ -22,6 +25,15 @@ std::shared_ptr<WaxCompany> WaxCompany::get() {
+     return pCompany;
+ }
+ 
++// static
++int WaxCompany::numberOf(const QString& group) {
++    int number = 0;
++    if (PlayerManager::isSamplerGroup(group, &number)) {
++        return -number;
++    }
++    return PlayerManager::isDeckGroup(group, &number) ? number : 0;
++}
++
+ bool WaxCompany::Member::goesBy(const Member& other) const {
+     const Member* pMember = partner();
+     // They never go round in a circle. If they did, this would end all the same.
+diff --git a/src/engine/wax/waxcompany.h b/src/engine/wax/waxcompany.h
+index 6eaf2d4..4f873ee 100644
+--- a/src/engine/wax/waxcompany.h
++++ b/src/engine/wax/waxcompany.h
+@@ -9,6 +9,8 @@
+ 
+ #include "engine/wax/waxpace.h"
+ 
++class QString;
++
+ /// Everybody in the engine who may play something with a beat: what a loop in a sampler can go
+ /// along with. There is one of it.
+ class WaxCompany {
+@@ -19,8 +21,15 @@ class WaxCompany {
+     /// One of them. All of this is for the audio thread.
+     class Member {
+       public:
++        explicit Member(int number = 0)
++                : m_number(number) {
++        }
+         virtual ~Member() = default;
+ 
++        /// What a person calls it: this deck, or if that is less than 0, this sampler. 0: nothing.
++        int number() const {
++            return m_number;
++        }
+         /// Before anybody plays the next buffer. Everybody is asked, for some of them are done with
+         /// it already when others need to know where they were.
+         void next() {
+@@ -70,9 +79,12 @@ class WaxCompany {
+       private:
+         virtual WaxPace::Beat findBeat() = 0;
+ 
++        const int m_number;
+         WaxPace::Beat m_beat;
+         std::int64_t m_played{};
+     };
++    /// Of the deck or the sampler with this group.
++    static int numberOf(const QString& group);
+ 
+     static std::shared_ptr<WaxCompany> get();
+ 
+diff --git a/src/engine/wax/waxdeckbeat.cpp b/src/engine/wax/waxdeckbeat.cpp
+index c711332..5ec1e05 100644
+--- a/src/engine/wax/waxdeckbeat.cpp
++++ b/src/engine/wax/waxdeckbeat.cpp
+@@ -12,7 +12,8 @@ constexpr double kSecondsDown = 1;
+ } // namespace
+ 
+ WaxDeckBeat::WaxDeckBeat(const QString& group, const WaxDeck* pWaxDeck)
+-        : m_pWaxDeck(pWaxDeck),
++        : Member(WaxCompany::numberOf(group)),
++          m_pWaxDeck(pWaxDeck),
+           m_pCompany(WaxCompany::get()),
+           m_passthrough(group, QStringLiteral("passthrough")),
+           m_play(group, QStringLiteral("play")),
+diff --git a/src/engine/wax/waxencore.cpp b/src/engine/wax/waxencore.cpp
+index 3f1873b..4412c23 100644
+--- a/src/engine/wax/waxencore.cpp
++++ b/src/engine/wax/waxencore.cpp
+@@ -195,10 +195,7 @@ double WaxEncore::placeInBar(const Loop& loop, bool isGlued) const {
+     double tempo = 1;
+     if (isGlued) {
+         line += pOther->farther(loop.id).beats * loop.framesPerBeat();
+-        const WaxPace::Beat own = loop.beatAt(line, 1);
+-        WaxPace pace;
+-        pace.begin(own.bpm, own.part, beat);
+-        tempo = pace.tempo();
++        tempo = WaxPace::tempoWith(loop.beatAt(line, 1).bpm, beat);
+     }
+     return line + beat.beatsSinceOne() * loop.sampleRate * tempo * 60 / beat.bpm;
+ }
+diff --git a/src/engine/wax/waxencore.h b/src/engine/wax/waxencore.h
+index 17498df..475d2f3 100644
+--- a/src/engine/wax/waxencore.h
++++ b/src/engine/wax/waxencore.h
+@@ -24,6 +24,10 @@ class WaxEncore {
+         double framesPerBeat() const {
+             return length / beats;
+         }
++        /// 0: there is none.
++        double bpm() const {
++            return beats > 0 ? 60 * sampleRate / framesPerBeat() : 0;
++        }
+         WaxPace::Beat beatAt(double at, double speed) const;
+         /// The line that is closest to the quiet before its one.
+         double lineOfOne() const;
+@@ -91,6 +95,10 @@ class WaxEncore {
+         // Whoever has just stopped leads nobody any more, also before this has noticed.
+         return m_pPartner && m_pPartner->played() > 0 && m_pace.isWithIt() ? m_pPartner : nullptr;
+     }
++    /// How fast that makes it, 1 being as it was made, without what it catches up.
++    double tempo() const {
++        return m_tempo;
++    }
+ 
+   private:
+     void begin(const Loop& loop, bool isGlued, Playing* pPlaying);
+diff --git a/src/engine/wax/waxpace.cpp b/src/engine/wax/waxpace.cpp
+index fb1ebb7..91483cb 100644
+--- a/src/engine/wax/waxpace.cpp
++++ b/src/engine/wax/waxpace.cpp
+@@ -54,10 +54,15 @@ WaxPace::Beat WaxPace::Beat::after(double seconds) const {
+     return then;
+ }
+ 
++// static
++double WaxPace::tempoWith(double bpm, const Beat& other) {
++    return beatsTo(bpm, other.bpm) * other.bpm / bpm;
++}
++
+ double WaxPace::begin(double bpm, double part, const Beat& other) {
+     m_bpm = bpm;
+     m_beats = beatsTo(bpm, other.bpm);
+-    m_tempo = m_speed = m_beats * other.bpm / bpm;
++    m_tempo = m_speed = tempoWith(bpm, other);
+     m_bend = 0;
+     m_isWithIt = true;
+     m_before.fill(m_tempo);
+diff --git a/src/engine/wax/waxpace.h b/src/engine/wax/waxpace.h
+index 32aea0f..a6c3b8a 100644
+--- a/src/engine/wax/waxpace.h
++++ b/src/engine/wax/waxpace.h
+@@ -35,6 +35,8 @@ class WaxPace {
+     /// To be in time with the other one it has to do that so many beats farther
+     /// on, at most half a one either way.
+     double begin(double bpm, double part, const Beat& other);
++    /// How fast a loop of this tempo would go along with that one, 1 being as it was made.
++    static double tempoWith(double bpm, const Beat& other);
+     /// It plays, and from now on goes along with this one, which is in time with it.
+     void join(const Beat& other);
+     /// So many seconds later, before the next buffer: the loop is so much of a beat after its last.
+diff --git a/src/engine/wax/waxsampler.cpp b/src/engine/wax/waxsampler.cpp
+index d18dfaa..089239a 100644
+--- a/src/engine/wax/waxsampler.cpp
++++ b/src/engine/wax/waxsampler.cpp
+@@ -1,6 +1,7 @@
+ #include "engine/wax/waxsampler.h"
+ 
+ #include <array>
++#include <cmath>
+ #include <utility>
+ 
+ #include "audio/frame.h"
+@@ -8,6 +9,7 @@
+ #include "control/controlpushbutton.h"
+ #include "engine/engine.h"
+ #include "engine/enginebuffer.h"
++#include "engine/wax/waxcontrols.h"
+ #include "engine/wax/waxdeck.h"
+ #include "engine/wax/waxround.h"
+ #include "engine/wax/waxsamplerpad.h"
+@@ -22,6 +24,8 @@ constexpr std::array kWays{0.5, -0.5, 1.0, -1.0, 1.5, -1.5, 2.0, -2.0};
+ // Where the volume knob is as good as closed, of 1: -40 dB.
+ constexpr double kNothing = 1 / 64.0;
+ constexpr double kNowhere = -1;
++// Less of a change in its tempo is not worth showing, bpm.
++constexpr double kSameBpm = 0.05;
+ 
+ mixxx::audio::FramePos framePosAt(double at) {
+     return mixxx::audio::FramePos(WaxRound::kBefore + at);
+@@ -30,7 +34,8 @@ mixxx::audio::FramePos framePosAt(double at) {
+ } // namespace
+ 
+ WaxSampler::WaxSampler(const QString& group, EngineBuffer* pBuffer)
+-        : m_pBuffer(pBuffer),
++        : Member(WaxCompany::numberOf(group)),
++          m_pBuffer(pBuffer),
+           m_pSwitches(WaxSwitches::get()),
+           m_pCompany(WaxCompany::get()),
+           m_encore(m_pCompany.get(), *this),
+@@ -46,6 +51,9 @@ WaxSampler::WaxSampler(const QString& group, EngineBuffer* pBuffer)
+           m_pregain(group, QStringLiteral("pregain")),
+           m_pBeats(std::make_unique<ControlObject>(ConfigKey(group, QStringLiteral("wax_loop")))),
+           m_pLeads(std::make_unique<ControlObject>(ConfigKey(group, QStringLiteral("wax_leads")))),
++          m_pLoopBpm(waxcontrols::makeReadOnly(group, QStringLiteral("wax_loop_bpm"))),
++          m_pBpm(waxcontrols::makeReadOnly(group, QStringLiteral("wax_bpm"))),
++          m_pGoesBy(waxcontrols::makeReadOnly(group, QStringLiteral("wax_goes_by"))),
+           m_pBeatsHalf(std::make_unique<ControlPushButton>(
+                   ConfigKey(group, QStringLiteral("wax_beats_half")))),
+           m_pPad(std::make_unique<WaxSamplerPad>(group, this)) {
+@@ -65,6 +73,7 @@ void WaxSampler::setLoop(const WaxEncore::Loop& loop) {
+     m_pBeatsHalf->set(0);
+     m_loop.setValue(loop);
+     m_pBeats->forceSet(loop.beats);
++    m_pLoopBpm->forceSet(loop.bpm());
+ }
+ 
+ void WaxSampler::nameBeat(double beat) {
+@@ -109,6 +118,27 @@ void WaxSampler::goOn() {
+             m_pSwitches->partsChange(),
+             isPlaying());
+     m_pPad->goOn();
++    showTempo();
++}
++
++void WaxSampler::showTempo() {
++    const double own = m_loop.getValue().bpm();
++    double tempo = 1;
++    const WaxCompany::Member* pOther = nullptr;
++    if (own == 0) {
++        // There is no loop.
++    } else if (isPlaying()) {
++        pOther = m_encore.partner();
++        tempo = pOther ? m_encore.tempo() : m_rateRatio.get();
++    } else if (m_pSwitches->pFollow->toBool()) {
++        pOther = m_pCompany->longestPlaying(*this);
++        tempo = pOther ? WaxPace::tempoWith(own, pOther->beat()) : 1;
++    }
++    const double bpm = own * tempo;
++    if (std::abs(bpm - m_pBpm->get()) > kSameBpm) {
++        m_pBpm->forceSet(bpm);
++    }
++    waxcontrols::show(m_pGoesBy, pOther ? pOther->number() : 0);
+ }
+ 
+ void WaxSampler::beforeNext(int frames, double sampleRate) {
+diff --git a/src/engine/wax/waxsampler.h b/src/engine/wax/waxsampler.h
+index 1da752b..ee62106 100644
+--- a/src/engine/wax/waxsampler.h
++++ b/src/engine/wax/waxsampler.h
+@@ -119,6 +119,7 @@ class WaxSampler final : public WaxCatcher, public WaxCompany::Member {
+     void play(const WaxEncore::Playing& now, const WaxEncore::Playing& playing, bool isMoved);
+     double position() const;
+     void keepReady(const WaxEncore::Loop& loop, int frames);
++    void showTempo();
+ 
+     EngineBuffer* const m_pBuffer;
+     const std::shared_ptr<WaxSwitches> m_pSwitches;
+@@ -149,6 +150,11 @@ class WaxSampler final : public WaxCatcher, public WaxCompany::Member {
+     // it, and nobody leads it. Nor does it go along with somebody.
+     std::unique_ptr<ControlObject> m_pBeats;
+     std::unique_ptr<ControlObject> m_pLeads;
++    // For the DJ: its tempo as it was taken, as it plays, and by whom it goes (WaxCompany::Member),
++    // or 0. While it waits that is how it would be if it began now.
++    std::unique_ptr<ControlObject> m_pLoopBpm;
++    std::unique_ptr<ControlObject> m_pBpm;
++    std::unique_ptr<ControlObject> m_pGoesBy;
+     // Its beats are half way between its lines, or whoever it goes along with has theirs there. The
+     // DJ hears that, and with the next buffer it is half a beat over to everybody else.
+     std::unique_ptr<ControlPushButton> m_pBeatsHalf;
+diff --git a/src/test/waxsampler_test.cpp b/src/test/waxsampler_test.cpp
+index 6d7d9c8..941f0fd 100644
+--- a/src/test/waxsampler_test.cpp
++++ b/src/test/waxsampler_test.cpp
+@@ -718,6 +718,75 @@ TEST_F(WaxSamplerTest, WhenTheSongStopsItGoesOnAndIsWhatOthersGoBy) {
+     EXPECT_NEAR(1.05, get(kSampler, "rate_ratio"), 1e-4);
+ }
+ 
++// For the DJ to see: as it was taken, as it plays, and whom it goes by. While it waits, what that
++// would be if it began now.
++TEST_F(WaxSamplerTest, ItSaysHowFastItGoesAndByWhom) {
++    const QString other = QStringLiteral("[Sampler2]");
++    const std::unique_ptr<Sampler> pOther = sampler(other);
++    loadLoop(pOther.get());
++    const double bpm = m_round.bpm();
++    next(2);
++    EXPECT_NEAR(bpm, get(kSampler, "wax_loop_bpm"), 1e-6);
++    EXPECT_NEAR(bpm, get(kSampler, "wax_bpm"), 0.05);
++    EXPECT_EQ(0, get(kSampler, "wax_goes_by"));
++    playSong(1.05 * bpm, 40);
++    for (const QString& group : {kSampler, other}) {
++        EXPECT_NEAR(bpm, get(group, "wax_loop_bpm"), 1e-6);
++        EXPECT_NEAR(1.05 * bpm, get(group, "wax_bpm"), 0.05);
++        EXPECT_EQ(2, get(group, "wax_goes_by")) << "the second deck";
++    }
++    press();
++    next(100);
++    EXPECT_NEAR(1.05 * bpm, get(kSampler, "wax_bpm"), 0.05);
++    EXPECT_EQ(2, get(kSampler, "wax_goes_by"));
++    set(kDeck, "rate_ratio", 1.02);
++    next(600); // for longer than a hand would hold it
++    EXPECT_NEAR(1.02 * 1.05 * bpm, get(kSampler, "wax_bpm"), 0.06);
++    // The song ends. This one goes on as fast, and the other one would go by it.
++    set(kDeck, "play", 0);
++    next(4);
++    EXPECT_NEAR(1.02 * 1.05 * bpm, get(kSampler, "wax_bpm"), 0.06);
++    EXPECT_EQ(0, get(kSampler, "wax_goes_by"));
++    EXPECT_EQ(1, get(kSampler, "wax_leads"));
++    EXPECT_NEAR(1.02 * 1.05 * bpm, get(other, "wax_bpm"), 0.06);
++    EXPECT_EQ(-1, get(other, "wax_goes_by")) << "the first sampler";
++    set(kSampler, "rate_ratio", 0.97);
++    next(4);
++    EXPECT_NEAR(0.97 * bpm, get(kSampler, "wax_bpm"), 0.05);
++    stop();
++    next(4);
++    EXPECT_NEAR(bpm, get(other, "wax_bpm"), 0.05);
++    EXPECT_EQ(0, get(other, "wax_goes_by"));
++    m_pCatcher->setLoop({});
++    next(2);
++    EXPECT_EQ(0, get(kSampler, "wax_loop_bpm"));
++    EXPECT_EQ(0, get(kSampler, "wax_bpm"));
++}
++
++TEST_F(WaxSamplerTest, WithASongHalfAsFastItGoesTwiceAsFastAsThat) {
++    playSong(0.52 * m_round.bpm(), 20);
++    EXPECT_NEAR(1.04 * m_round.bpm(), get(kSampler, "wax_bpm"), 0.05);
++}
++
++TEST_F(WaxSamplerTest, WithoutTheGlueItGoesByNobody) {
++    playSong(1.05 * m_round.bpm(), 20);
++    set("[Wax]", "follow", 0);
++    next(4);
++    EXPECT_NEAR(m_round.bpm(), get(kSampler, "wax_bpm"), 0.05);
++    EXPECT_EQ(0, get(kSampler, "wax_goes_by"));
++    set("[Wax]", "follow", 1);
++}
++
++// Then it is in the place of the deck's own sound, and the deck says where that is.
++TEST_F(WaxSamplerTest, LedByADeckItSaysOnlyHowFast) {
++    waitUntilItIsReadyAt(1000);
++    m_pCatcher->start(1000, 1.01);
++    next(4);
++    EXPECT_NEAR(1.01 * m_round.bpm(), get(kSampler, "wax_bpm"), 0.05);
++    EXPECT_EQ(0, get(kSampler, "wax_goes_by"));
++    EXPECT_EQ(0, get(kSampler, "wax_leads"));
++}
++
+ // The volume knob is how a loop is faded out. After that it plays on, and nobody knows of it.
+ TEST_F(WaxSamplerTest, TurnedDownToNothingNobodyGoesByIt) {
+     const QString other = QStringLiteral("[Sampler2]");
+diff --git a/src/test/wwaxpad_test.cpp b/src/test/wwaxpad_test.cpp
+index d7c025f..698418b 100644
+--- a/src/test/wwaxpad_test.cpp
++++ b/src/test/wwaxpad_test.cpp
+@@ -65,6 +65,10 @@ class WWaxPadTest : public MixxxTest {
+                      QStringLiteral("wax_pad_held"),
+                      QStringLiteral("wax_pad_last"),
+                      QStringLiteral("wax_loop"),
++                     QStringLiteral("wax_loop_bpm"),
++                     QStringLiteral("wax_bpm"),
++                     QStringLiteral("wax_goes_by"),
++                     QStringLiteral("wax_leads"),
+                      QStringLiteral("wax_parts"),
+                      QStringLiteral("wax_part_1"),
+                      QStringLiteral("wax_part_2"),
+@@ -192,16 +196,68 @@ TEST_F(WWaxPadTest, SaysWhatThePadDoes) {
+     for (const auto& [state, expected] : words) {
+         setState(state);
+         EXPECT_QSTRING_EQ(expected, m_pWidget->words());
+-        EXPECT_QSTRING_EQ(state == State::Empty ? "" : "4 bars", m_pWidget->length());
++        EXPECT_QSTRING_EQ(state == State::Empty ? "" : "4 bars", m_pWidget->about());
+     }
+     const std::vector<std::pair<int, QString>> lengths{
+             {1, "1 beat"}, {2, "2 beats"}, {4, "1 bar"}, {8, "2 bars"}, {0, ""}};
+     for (const auto& [beats, expected] : lengths) {
+         set(QStringLiteral("wax_pad_beats"), beats);
+-        EXPECT_QSTRING_EQ(expected, m_pWidget->length());
++        EXPECT_QSTRING_EQ(expected, m_pWidget->about());
+     }
+ }
+ 
++TEST_F(WWaxPadTest, SaysHowFastTheLoopIsAndHowFastItWouldBe) {
++    setState(State::Ready);
++    set(QStringLiteral("wax_pad_beats"), 8);
++    set(QStringLiteral("wax_loop_bpm"), 137.96);
++    set(QStringLiteral("wax_bpm"), 137.96);
++    EXPECT_QSTRING_EQ("138.0", m_pWidget->words());
++    EXPECT_QSTRING_EQ("2 bars", m_pWidget->about());
++    // Somebody plays whom it would go by.
++    set(QStringLiteral("wax_goes_by"), 2);
++    set(QStringLiteral("wax_bpm"), 138.3);
++    EXPECT_QSTRING_EQ("138.0", m_pWidget->words()) << "that is not worth a word";
++    set(QStringLiteral("wax_bpm"), 126.2);
++    EXPECT_QSTRING_EQ("138\u2192126", m_pWidget->words());
++    EXPECT_QSTRING_EQ("2 bars", m_pWidget->about());
++}
++
++TEST_F(WWaxPadTest, WhileItPlaysItSaysWhomItGoesBy) {
++    set(QStringLiteral("wax_pad_beats"), 8);
++    set(QStringLiteral("wax_loop_bpm"), 138);
++    set(QStringLiteral("wax_bpm"), 126.24);
++    set(QStringLiteral("wax_goes_by"), 2);
++    setState(State::Playing);
++    EXPECT_QSTRING_EQ("126.2", m_pWidget->words());
++    EXPECT_QSTRING_EQ("with deck 2", m_pWidget->about());
++    const std::vector<std::pair<int, QString>> samplers{{1, "A1"}, {4, "A4"}, {5, "B1"}, {8, "B4"}};
++    for (const auto& [number, name] : samplers) {
++        set(QStringLiteral("wax_goes_by"), -number);
++        EXPECT_QSTRING_EQ("with " + name, m_pWidget->about());
++    }
++    set(QStringLiteral("wax_goes_by"), 0);
++    set(QStringLiteral("wax_leads"), 1);
++    EXPECT_QSTRING_EQ("leads", m_pWidget->about());
++    // Neither: its deck has it play in its own place, or whoever led has just been stopped.
++    set(QStringLiteral("wax_leads"), 0);
++    EXPECT_QSTRING_EQ("2 bars", m_pWidget->about());
++    // In the headphones it goes by somebody too.
++    set(QStringLiteral("wax_goes_by"), 1);
++    setState(State::Listening);
++    EXPECT_QSTRING_EQ("listening", m_pWidget->words());
++    EXPECT_QSTRING_EQ("with deck 1", m_pWidget->about());
++    setState(State::Stopping);
++    EXPECT_QSTRING_EQ("2 bars", m_pWidget->about());
++}
++
++// In as little room as there is over a track.
++TEST_F(WWaxPadTest, WhereItIsNarrowItLeavesOutWhatCanBeLeftOut) {
++    EXPECT_QSTRING_EQ("2", WWaxPad::shorter(QStringLiteral("2 bars")));
++    EXPECT_QSTRING_EQ("deck 2", WWaxPad::shorter(QStringLiteral("with deck 2")));
++    EXPECT_QSTRING_EQ("A1", WWaxPad::shorter(QStringLiteral("with A1")));
++    EXPECT_QSTRING_EQ("leads", WWaxPad::shorter(QStringLiteral("leads")));
++}
++
+ TEST_F(WWaxPadTest, SaysWhyThereIsNothing) {
+     setState(State::Refused);
+     const std::vector<std::pair<int, QString>> words{{1, "no beat"},
+@@ -216,7 +272,7 @@ TEST_F(WWaxPadTest, SaysWhyThereIsNothing) {
+     for (const auto& [why, expected] : words) {
+         set(QStringLiteral("wax_pad_why"), why);
+         EXPECT_QSTRING_EQ(expected, m_pWidget->words());
+-        EXPECT_QSTRING_EQ("", m_pWidget->length());
++        EXPECT_QSTRING_EQ("", m_pWidget->about());
+     }
+     // Empty it is, and something can come back.
+     set(QStringLiteral("wax_pad_last"), 1);
+@@ -494,7 +550,7 @@ TEST_F(WWaxPadTest, WhileTheHeadphoneCueIsHeldItSaysWhatAPressWouldDo) {
+     EXPECT_QSTRING_EQ("ready", m_pWidget->words()); // that may be for the mixer only
+     EXPECT_TRUE(QTest::qWaitFor([this] { return m_pWidget->words() != QStringLiteral("ready"); }, 1000));
+     EXPECT_QSTRING_EQ("fader?", m_pWidget->words());
+-    EXPECT_QSTRING_EQ("2 bars", m_pWidget->length());
++    EXPECT_QSTRING_EQ("2 bars", m_pWidget->about());
+     const QRect words(30, 2, 100, 16);
+     EXPECT_LT(20, count(picture(), kTaking, words));
+     const auto& pFader = m_faders[QStringLiteral("[Channel1]")];
+@@ -626,7 +682,7 @@ TEST_F(WWaxPadTest, StandsForAPartOfALoop) {
+         }
+         const WWaxPad pad(group, kDeck, QStringLiteral("B1"));
+         EXPECT_QSTRING_EQ(expected, pad.words());
+-        EXPECT_QSTRING_EQ("", pad.length());
++        EXPECT_QSTRING_EQ("", pad.about());
+     }
+     // Also with nothing in the pad itself, and no record on.
+     m_pCanTake->set(0);
+diff --git a/src/widget/wwaxpad.cpp b/src/widget/wwaxpad.cpp
+index 50286ae..09754ea 100644
+--- a/src/widget/wwaxpad.cpp
++++ b/src/widget/wwaxpad.cpp
+@@ -52,6 +52,12 @@ int indexOf(const QString& group) {
+     return (numberOf(group) - 1) % WaxParts::kParts;
+ }
+ 
++/// As the skin calls them: A1 to A4 are the first deck's, and then come B1 to B4.
++QString nameOfSampler(int number) {
++    return QChar('A' + (number - 1) / WaxParts::kParts) +
++            QString::number((number - 1) % WaxParts::kParts + 1);
++}
++
+ /// Of those from there to there, and at least of one.
+ template<typename LoudnessAt>
+ float loudest(double from, double to, LoudnessAt loudnessAt) {
+@@ -86,6 +92,10 @@ WWaxPad::WWaxPad(const QString& group,
+           m_pHeld(follow(group, QStringLiteral("wax_pad_held"), &WWaxPad::changed)),
+           m_pLast(follow(group, QStringLiteral("wax_pad_last"), &WWaxPad::changed)),
+           m_pLoop(follow(group, QStringLiteral("wax_loop"), &WWaxPad::trackChanged)),
++          m_pLoopBpm(follow(group, QStringLiteral("wax_loop_bpm"), &WWaxPad::changed)),
++          m_pBpm(follow(group, QStringLiteral("wax_bpm"), &WWaxPad::changed)),
++          m_pGoesBy(follow(group, QStringLiteral("wax_goes_by"), &WWaxPad::changed)),
++          m_pLeads(follow(group, QStringLiteral("wax_leads"), &WWaxPad::changed)),
+           m_pPlay(follow(group, QStringLiteral("play"), &WWaxPad::changed)),
+           m_pPlace(follow(group, QStringLiteral("playposition"), &WWaxPad::placeChanged)),
+           m_pTrackSamples(follow(group, QStringLiteral("track_samples"), &WWaxPad::trackChanged)),
+@@ -309,11 +319,11 @@ QString WWaxPad::words() const {
+     case State::Taking:
+         return tr("taking");
+     case State::Ready:
+-        return tr("ready");
++        return tempo().isEmpty() ? tr("ready") : tempo();
+     case State::Starting:
+         return tr("in %1", "so many beats").arg(in);
+     case State::Playing:
+-        return tr("playing");
++        return tempo().isEmpty() ? tr("playing") : tempo();
+     case State::Stopping:
+         return tr("ends in %1", "so many beats").arg(in);
+     case State::Listening:
+@@ -357,6 +367,45 @@ QString WWaxPad::wordsOf(Why why) const {
+     return {};
+ }
+ 
++QString WWaxPad::tempo() const {
++    const double own = m_pLoopBpm->get();
++    const double now = m_pBpm->get();
++    if (own <= 0 || now <= 0) {
++        return {};
++    }
++    const auto from = std::lround(own);
++    const auto to = std::lround(now);
++    if (isPlaying() || from == to) {
++        return QString::number(isPlaying() ? now : own, 'f', 1);
++    }
++    return QStringLiteral("%1\u2192%2").arg(from).arg(to);
++}
++
++QString WWaxPad::about() const {
++    if (state() == State::Playing || state() == State::Listening) {
++        const int other = static_cast<int>(m_pGoesBy->get());
++        if (other > 0) {
++            return tr("with deck %1", "the loop goes along with it").arg(other);
++        }
++        if (other < 0) {
++            return tr("with %1", "the loop goes along with that other loop")
++                    .arg(nameOfSampler(-other));
++        }
++        if (m_pLeads->toBool()) {
++            return tr("leads", "the others go along with this loop");
++        }
++    }
++    return length();
++}
++
++// static
++QString WWaxPad::shorter(const QString& about) {
++    if (about.isEmpty() || !about.contains(QChar(' '))) {
++        return about;
++    }
++    return about[0].isDigit() ? about.section(QChar(' '), 0, 0) : about.section(QChar(' '), 1);
++}
++
+ QString WWaxPad::length() const {
+     const int beats = static_cast<int>(m_pBeats->get());
+     if (beats <= 0 || state() == State::Empty || state() == State::Refused ||
+@@ -678,12 +727,12 @@ void WWaxPad::paintEvent(QPaintEvent* pEvent) {
+     // What it does, and how long it is: in words, if there is room for them.
+     painter.setPen(state() == State::Empty ? m_dimColor : m_readyColor);
+     QRect rest = header.adjusted(tag.width(), 0, 0, 0);
+-    QString length = this->length();
+-    if (metrics.horizontalAdvance(words() + QChar(' ') + length) > rest.width()) {
+-        length = length.section(QChar(' '), 0, 0);
++    QString about = this->about();
++    if (metrics.horizontalAdvance(words() + QChar(' ') + about) > rest.width()) {
++        about = shorter(about);
+     }
+-    painter.drawText(rest, Qt::AlignRight | Qt::AlignVCenter, length);
+-    rest.adjust(0, 0, -metrics.horizontalAdvance(length + QChar(' ')), 0);
++    painter.drawText(rest, Qt::AlignRight | Qt::AlignVCenter, about);
++    rest.adjust(0, 0, -metrics.horizontalAdvance(about + QChar(' ')), 0);
+     painter.setPen(colorOfWords());
+     painter.drawText(rest,
+             Qt::AlignLeft | Qt::AlignVCenter,
+diff --git a/src/widget/wwaxpad.h b/src/widget/wwaxpad.h
+index 18da982..abf9dd3 100644
+--- a/src/widget/wwaxpad.h
++++ b/src/widget/wwaxpad.h
+@@ -21,6 +21,10 @@ class WaxListen;
+ /// What is in a pad of the sampler, and what happens to that (docs/live-loop.md): its name, a word or
+ /// two, how long the loop is, and what it looks like. To touch it is to press the pad.
+ ///
++/// A loop that waits says how fast it is, and if it would go along with somebody who is not, how fast
++/// it would be then: 138 to 126. While it plays it says how fast that is, and whom it goes by, or that it
++/// leads.
++///
+ /// Four lamps say how it is with the drums, the bass, the vocals and the other sounds of the loop, in
+ /// the order of the pads that stand for them: while a light goes round somebody is at work on them,
+ /// and then those are lit that are on. While the pads of a deck stand for those four, so do these,
+@@ -53,7 +57,10 @@ class WWaxPad : public WWidget {
+     Q_PROPERTY(QColor playingColor MEMBER m_playingColor)
+ 
+     QString words() const;
+-    QString length() const;
++    /// Beside that: how long the loop is, or whom it goes by.
++    QString about() const;
++    /// The same where there is little room.
++    static QString shorter(const QString& about);
+     /// Where the one for this part of the loop is.
+     QRect lamp(int part) const;
+ 
+@@ -99,6 +106,9 @@ class WWaxPad : public WWidget {
+     QString wordsWithShift() const;
+     QString wordsOf(WaxTake::Why why) const;
+     QString nameOfPart() const;
++    /// Nothing, if nobody has said how fast it is.
++    QString tempo() const;
++    QString length() const;
+     /// It stands for a part of a loop, or will do so.
+     bool isPart() const;
+     /// So many frames of its track come before the loop.
+@@ -146,6 +156,10 @@ class WWaxPad : public WWidget {
+     std::unique_ptr<ControlProxy> m_pHeld;
+     std::unique_ptr<ControlProxy> m_pLast;
+     std::unique_ptr<ControlProxy> m_pLoop;
++    std::unique_ptr<ControlProxy> m_pLoopBpm;
++    std::unique_ptr<ControlProxy> m_pBpm;
++    std::unique_ptr<ControlProxy> m_pGoesBy;
++    std::unique_ptr<ControlProxy> m_pLeads;
+     std::unique_ptr<ControlProxy> m_pPlay;
+     std::unique_ptr<ControlProxy> m_pPlace;
+     std::unique_ptr<ControlProxy> m_pTrackSamples;
+-- 
+2.50.0
+

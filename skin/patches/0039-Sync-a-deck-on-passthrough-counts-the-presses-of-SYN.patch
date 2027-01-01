@@ -1,0 +1,221 @@
+From d6bc3a213403f0d0006365fdfbcbf50bd142c3f6 Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Fri, 1 Jan 2027 10:31:08 -0600
+Subject: [PATCH 39/39] Sync: a deck on passthrough counts the presses of SYNC
+ that it refuses
+
+It cannot follow, for what is heard of it is not its track, and its controls stay as they were. Nobody
+could see that the button had been pressed, and so a skin or a mapping could not say why nothing
+happened. [ChannelN],sync_refused goes up by one each time.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ src/engine/sync/synccontrol.cpp | 22 +++++++++++-----
+ src/engine/sync/synccontrol.h   |  6 +++++
+ src/test/enginesynctest.cpp     | 45 ++++++++++++++++++++++++++-------
+ 3 files changed, 57 insertions(+), 16 deletions(-)
+
+diff --git a/src/engine/sync/synccontrol.cpp b/src/engine/sync/synccontrol.cpp
+index 67949fd..34cdfb6 100644
+--- a/src/engine/sync/synccontrol.cpp
++++ b/src/engine/sync/synccontrol.cpp
+@@ -90,6 +90,9 @@ SyncControl::SyncControl(const QString& group,
+     m_pBeatDistance.reset(
+             new ControlObject(ConfigKey(group, "beat_distance")));
+ 
++    m_pRefused.reset(new ControlObject(ConfigKey(group, "sync_refused")));
++    m_pRefused->setReadOnly();
++
+     m_pPassthroughEnabled = new ControlProxy(group, "passthrough", this);
+     m_pPassthroughEnabled->connectValueChanged(this,
+             &SyncControl::slotPassthroughChanged,
+@@ -469,14 +472,21 @@ void SyncControl::slotPassthroughChanged(double enabled) {
+     }
+ }
+ 
++bool SyncControl::refuses() {
++    if (!m_pPassthroughEnabled->toBool()) {
++        return false;
++    }
++    qDebug() << "Disallowing enabling of sync mode when passthrough active";
++    m_pRefused->forceSet(m_pRefused->get() + 1);
++    return true;
++}
++
+ void SyncControl::slotSyncModeChangeRequest(double state) {
+     if (kLogger.traceEnabled()) {
+         kLogger.trace() << "slotSyncModeChangeRequest" << getGroup();
+     }
+     SyncMode mode = syncModeFromDouble(state);
+-    if (m_pPassthroughEnabled->toBool() && mode != SyncMode::None) {
+-        qDebug() << "Disallowing enabling of sync mode when passthrough active";
+-    } else {
++    if (mode == SyncMode::None || !refuses()) {
+         m_pChannel->getEngineBuffer()->requestSyncMode(mode);
+     }
+ }
+@@ -487,8 +497,7 @@ void SyncControl::slotSyncLeaderEnabledChangeRequest(double state) {
+     }
+     SyncMode mode = getSyncMode();
+     if (state > 0.0) {
+-        if (m_pPassthroughEnabled->toBool()) {
+-            qDebug() << "Disallowing enabling of sync mode when passthrough active";
++        if (refuses()) {
+             return;
+         }
+         // NOTE: This branch would normally activate Explicit Leader mode. Due to the large number
+@@ -519,8 +528,7 @@ void SyncControl::slotSyncEnabledChangeRequest(double enabled) {
+ 
+     // Allow a request for state change even if it's the same as the current
+     // state.  We might have toggled on and off in the space of one buffer.
+-    if (bEnabled && m_pPassthroughEnabled->toBool()) {
+-        qDebug() << "Disallowing enabling of sync mode when passthrough active";
++    if (bEnabled && refuses()) {
+         return;
+     }
+     m_pChannel->getEngineBuffer()->requestEnableSync(bEnabled);
+diff --git a/src/engine/sync/synccontrol.h b/src/engine/sync/synccontrol.h
+index f741bef..95840e0 100644
+--- a/src/engine/sync/synccontrol.h
++++ b/src/engine/sync/synccontrol.h
+@@ -104,6 +104,10 @@ class SyncControl : public EngineControl, public Syncable {
+     void slotSyncLeaderEnabledChangeRequest(double state);
+ 
+   private:
++    /// Whether this cannot follow or lead now: what is heard of it is not its track. The controls stay
++    /// as they are then, so that somebody has asked is to be seen only here.
++    bool refuses();
++
+     FRIEND_TEST(SyncControlTest, TestDetermineBpmMultiplier);
+     // Sometimes it's best to match bpms based on half or double the target
+     // bpm.  e.g. 70 matches better with 140/2.  This function returns the
+@@ -140,6 +144,8 @@ class SyncControl : public EngineControl, public Syncable {
+     QScopedPointer<ControlPushButton> m_pSyncLeaderEnabled;
+     QScopedPointer<ControlPushButton> m_pSyncEnabled;
+     QScopedPointer<ControlObject> m_pBeatDistance;
++    // How often that was, for a skin or a mapping that wants to say why.
++    QScopedPointer<ControlObject> m_pRefused;
+ 
+     // Button for sync'ing with the other EngineBuffer
+     ControlPushButton* m_pButtonSync;
+diff --git a/src/test/enginesynctest.cpp b/src/test/enginesynctest.cpp
+index 6a0ea2e..ff2a0c9 100644
+--- a/src/test/enginesynctest.cpp
++++ b/src/test/enginesynctest.cpp
+@@ -49,7 +49,7 @@ class EngineSyncTest : public MockedEngineBackendTest {
+                             ->toBool();
+         }
+         if (auto mode = ControlObject::getControl(ConfigKey(group, "sync_mode"))
+-                                ->get();
++                        ->get();
+                 static_cast<SyncMode>(mode) != SyncMode::Follower) {
+             qWarning() << "expected mode Follower, got" << mode;
+             return false;
+@@ -60,7 +60,7 @@ class EngineSyncTest : public MockedEngineBackendTest {
+         }
+         if (double leader = ControlObject::getControl(
+                     ConfigKey(group, "sync_leader"))
+-                                    ->get();
++                        ->get();
+                 leader != 0.0) {
+             qWarning() << "sync_leader should be 0.0, is" << leader;
+             return false;
+@@ -77,7 +77,7 @@ class EngineSyncTest : public MockedEngineBackendTest {
+         } else {
+             EXPECT_EQ(SyncMode::None,
+                     static_cast<SyncMode>(ControlObject::getControl(ConfigKey(group, "sync_mode"))
+-                                                  ->get()));
++                                    ->get()));
+             EXPECT_EQ(0,
+                     ControlObject::getControl(ConfigKey(group, "sync_enabled"))
+                             ->get());
+@@ -149,7 +149,7 @@ class EngineSyncTest : public MockedEngineBackendTest {
+         }
+ 
+         if (auto mode = ControlObject::getControl(ConfigKey(group, "sync_mode"))
+-                                ->get();
++                        ->get();
+                 static_cast<SyncMode>(mode) != leaderType) {
+             qWarning() << "mode should be" << leaderType << ", is" << mode;
+             return false;
+@@ -162,7 +162,7 @@ class EngineSyncTest : public MockedEngineBackendTest {
+         case SyncMode::LeaderSoft: {
+             if (double leader = ControlObject::getControl(
+                         ConfigKey(group, "sync_leader"))
+-                                        ->get();
++                            ->get();
+                     leader != 1.0) {
+                 qWarning() << "leader should be 1.0, is" << leader;
+                 return false;
+@@ -172,7 +172,7 @@ class EngineSyncTest : public MockedEngineBackendTest {
+         case SyncMode::LeaderExplicit: {
+             if (double leader = ControlObject::getControl(
+                         ConfigKey(group, "sync_leader"))
+-                                        ->get();
++                            ->get();
+                     leader != 2.0) {
+                 qWarning() << "leader should be 2.0, is" << leader;
+                 return false;
+@@ -880,7 +880,7 @@ TEST_F(EngineSyncTest, LeaderStopSliderCheck) {
+     pButtonLeaderSync1->set(static_cast<double>(SyncMode::LeaderExplicit));
+     ProcessBuffer();
+ 
+-    //EXPECT_TRUE(isExplicitLeader(m_sGroup1));
++    // EXPECT_TRUE(isExplicitLeader(m_sGroup1));
+     EXPECT_TRUE(isFollower(m_sGroup2));
+ 
+     auto pChannel1Play = std::make_unique<ControlProxy>(m_sGroup1, "play");
+@@ -2577,7 +2577,7 @@ TEST_F(EngineSyncTest, LeaderBpmNeverZero) {
+     m_pTrack1->trySetBeats(mixxx::BeatsPointer());
+     ProcessBuffer();
+     EXPECT_EQ(128.0,
+-              ControlObject::getControl(ConfigKey(m_sInternalClockGroup, "bpm"))->get());
++            ControlObject::getControl(ConfigKey(m_sInternalClockGroup, "bpm"))->get());
+ }
+ 
+ TEST_F(EngineSyncTest, ZeroBpmNaturalRate) {
+@@ -2594,7 +2594,7 @@ TEST_F(EngineSyncTest, ZeroBpmNaturalRate) {
+     // 0 bpm is what we want, the sync code will play the track back at rate
+     // 1.0.
+     EXPECT_EQ(0.0,
+-              ControlObject::getControl(ConfigKey(m_sGroup1, "local_bpm"))->get());
++            ControlObject::getControl(ConfigKey(m_sGroup1, "local_bpm"))->get());
+ }
+ 
+ TEST_F(EngineSyncTest, QuantizeImpliesSyncPhase) {
+@@ -3186,3 +3186,30 @@ TEST_F(EngineSyncTest, DISABLED_KeepCorrectFactorOnLoad) {
+             ControlObject::get(ConfigKey(m_sGroup2, "rate")),
+             0.005);
+ }
++
++// Nothing happens then, and whoever has pressed the button may want to know why.
++TEST_F(EngineSyncTest, WhatCannotFollowSaysThatItWasAsked) {
++    const auto refused = [this](const QString& group) {
++        return ControlObject::get(ConfigKey(group, "sync_refused"));
++    };
++    m_pChannel1->onInputConfigured(AudioInput(AudioPathType::VinylControl,
++            0,
++            mixxx::audio::ChannelCount::stereo(),
++            0));
++    ControlObject::set(ConfigKey(m_sGroup1, "passthrough"), 1);
++    ProcessBuffer();
++    ASSERT_EQ(1, ControlObject::get(ConfigKey(m_sGroup1, "passthrough")));
++    EXPECT_EQ(0, refused(m_sGroup1));
++    ControlObject::set(ConfigKey(m_sGroup1, "sync_enabled"), 1);
++    ProcessBuffer();
++    EXPECT_EQ(0, ControlObject::get(ConfigKey(m_sGroup1, "sync_enabled")));
++    EXPECT_EQ(1, refused(m_sGroup1));
++    ControlObject::set(ConfigKey(m_sGroup1, "sync_enabled"), 0); // the button is let go of
++    EXPECT_EQ(1, refused(m_sGroup1));
++    ControlObject::set(ConfigKey(m_sGroup1, "sync_leader"), 1);
++    EXPECT_EQ(2, refused(m_sGroup1));
++    ControlObject::set(ConfigKey(m_sGroup2, "sync_enabled"), 1);
++    ProcessBuffer();
++    EXPECT_EQ(1, ControlObject::get(ConfigKey(m_sGroup2, "sync_enabled")));
++    EXPECT_EQ(0, refused(m_sGroup2));
++}
+-- 
+2.50.0
+

@@ -26,8 +26,8 @@ All but 0024, 0029, 0032 and 0035 are small, and they touch quiet corners, so
 they usually rebase onto a newer `main` without trouble. (0024 is 22,000 lines,
 0029 14,500, 0032 3,700 and 0035 2,200, nearly all of them in files of their
 own.) Nothing here is required to *build*: drop any patch you do not want and
-the rest still apply, but for 0026 to 0029 and 0031 to 0036, which go on from
-0024 and from each other (0033 from 0025 as well).
+the rest still apply, but for 0026 to 0029, 0031 to 0044 and 0046, which go on
+from 0024 and from each other (0033 from 0025 as well).
 
 ## What each one is for
 
@@ -68,8 +68,18 @@ the rest still apply, but for 0026 to 0029 and 0031 to 0036, which go on from
 | 0034 every sampler has a quick effect of its own | there is no filter for one loop: *filter knob, in the stems* on the options page does nothing |
 | 0035 live stems, an experiment | there are no [live stems](../../docs/live-stems.md): no row for them on the options page, and no buttons on the deck for a record without its vocals or its drums. With it, but without the file of its network, it is the same |
 | 0036 a loop that starts at once has its sound at once | with *at once* for the start of a loop on the options page, one that starts in the middle of a bar for the first time can be silent for a moment. And a tick is heard when *record tools* is switched off while the vocals or the drums are left out |
+| 0037 effects go by the record's beat | on *thru* an echo or a flanger goes by the beat of the track that is loaded under the record |
+| 0038 a pad says how fast its loop is, and whom it goes by | no pad shows a tempo |
+| 0039 a SYNC that does nothing is counted | on *thru* the deck does not say why SYNC does nothing |
+| 0040 nobody goes by a track that is not heard | SYNC on one deck takes its tempo from the track that is loaded under the record on the other |
+| 0041 who leads, and how the others go with them | nothing says what is locked: no blue, no orange, no *lead* |
+| 0042 a hand on a record is noticed without a loop, too | after a push by hand the beat is off for 6 to 15 seconds: too long to put two records in time by looking at it |
+| 0043 whoever goes by a record is told that a hand has moved it | a track on SYNC stays a quarter of a beat beside the record after a bigger push. And a pad that goes along with nobody says that it leads |
+| 0044 the beats are found again after a move of the pitch fader | after a big one they are off by up to a fifth, for up to 18 seconds once somebody has counted |
+| 0045 a loop that ends where its file does goes on | about once in half an hour a pad that plays stops all by itself. It needs none of the others |
+| 0046 a pad goes along when its record is moved a little | a loop over its own record is 30 ms off for ten seconds after a small push |
 
-0007, 0013 to 0036 cost features. The rest are cosmetic, and the skin is built to
+0007, 0013 to 0046 cost features. The rest are cosmetic, and the skin is built to
 degrade quietly without them.
 
 There is no 0012 here. It was wet-only effect units, for post-fader effects

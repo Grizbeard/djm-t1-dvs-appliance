@@ -1,0 +1,67 @@
+From 48e30bcf44d1ddf6a7003b974271991a1cc61513 Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Fri, 1 Jan 2027 14:59:24 -0600
+Subject: [PATCH 45/45] Wax: a loop that ends with its file does not stop there
+
+A loop in a pad is all there is in its file, so it ends where the track does. If
+a buffer happened to end on that very frame, which it does once in so many
+rounds as a buffer has frames, the track was taken to be over, and the pad was
+silent: with buffers of 1024 frames about once in half an hour of playing. But
+the reader has gone back to the loop's start by then, and there is more to come.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ src/engine/enginebuffer.cpp   | 7 ++++++-
+ src/engine/readaheadmanager.h | 1 -
+ src/test/waxsampler_test.cpp  | 3 ++-
+ 3 files changed, 8 insertions(+), 3 deletions(-)
+
+diff --git a/src/engine/enginebuffer.cpp b/src/engine/enginebuffer.cpp
+index 2e7b070..14e89f3 100644
+--- a/src/engine/enginebuffer.cpp
++++ b/src/engine/enginebuffer.cpp
+@@ -1109,7 +1109,12 @@ void EngineBuffer::processTrackLocked(
+     bool backwards = rate < 0;
+     const mixxx::audio::FramePos trackEndPosition = getTrackEndPosition();
+     if (trackEndPosition.isValid()) {
+-        atEnd = m_playPos >= trackEndPosition;
++        // A loop can end where the track does, and a buffer there as well. The
++        // reader has gone back to its start by then, and there is more to come.
++        const bool hasMore = !m_bScalerOverride &&
++                m_pReadAheadManager->getPlaypos() <
++                        trackEndPosition.toSamplePos(m_channelCount);
++        atEnd = m_playPos >= trackEndPosition && !hasMore;
+         if (atEnd && !backwards) {
+             // do not play past end
+             bCurBufferPaused = true;
+diff --git a/src/engine/readaheadmanager.h b/src/engine/readaheadmanager.h
+index 36db442..be19b1d 100644
+--- a/src/engine/readaheadmanager.h
++++ b/src/engine/readaheadmanager.h
+@@ -45,7 +45,6 @@ class ReadAheadManager {
+     void addRateControl(RateControl* pRateControl);
+ 
+     /// Get the current read-ahead position in samples.
+-    /// unused in Mixxx, but needed for testing
+     virtual inline double getPlaypos() const {
+         return m_currentPosition;
+     }
+diff --git a/src/test/waxsampler_test.cpp b/src/test/waxsampler_test.cpp
+index 65ec89b..cd462f9 100644
+--- a/src/test/waxsampler_test.cpp
++++ b/src/test/waxsampler_test.cpp
+@@ -271,7 +271,8 @@ TEST_F(WaxSamplerTest, ItGoesOnFromAnyFrameAsTheLoopWouldHave) {
+     for (int at = 0; at < length; at += 4096) {
+         waitUntilItIsReadyAt(at);
+     }
+-    for (const int from : {0, 12345, length - 300, length - 100}) {
++    // The last one: a buffer ends just where the file does, and that is not the end of it.
++    for (const int from : {0, 12345, length - 300, length - 100, length - 4 * kFrames}) {
+         SCOPED_TRACE(from);
+         waitUntilItIsReadyAt(from);
+         EXPECT_FALSE(m_pCatcher->isPlaying());
+-- 
+2.50.0
+

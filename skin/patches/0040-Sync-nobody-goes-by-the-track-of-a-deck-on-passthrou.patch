@@ -1,0 +1,130 @@
+From a8bb6f2e26c858010e630f80e00d6a3d95e25a28 Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Fri, 1 Jan 2027 10:44:38 -0600
+Subject: [PATCH 40/40] Sync: nobody goes by the track of a deck on passthrough
+
+It stays loaded there while a record is heard, and SYNC on the other deck took its tempo: a track jumped
+to one that nobody could hear, in front of everybody. Both ways of looking for a deck to follow leave
+such a deck out now.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ src/engine/sync/enginesync.cpp  |  4 ++--
+ src/engine/sync/syncable.h      |  4 ++++
+ src/engine/sync/synccontrol.cpp |  6 +++++-
+ src/engine/sync/synccontrol.h   |  1 +
+ src/test/enginesynctest.cpp     | 26 ++++++++++++++++++++++++++
+ 5 files changed, 38 insertions(+), 3 deletions(-)
+
+diff --git a/src/engine/sync/enginesync.cpp b/src/engine/sync/enginesync.cpp
+index 19e37c1..63b9e7a 100644
+--- a/src/engine/sync/enginesync.cpp
++++ b/src/engine/sync/enginesync.cpp
+@@ -348,7 +348,7 @@ Syncable* EngineSync::findBpmMatchTarget(Syncable* requester) {
+         if (!pOtherSyncable->getChannel()->isPrimaryDeck()) {
+             continue;
+         }
+-        if (!pOtherSyncable->getBaseBpm().isValid()) {
++        if (!pOtherSyncable->getBaseBpm().isValid() || !pOtherSyncable->isTrackHeard()) {
+             continue;
+         }
+ 
+@@ -545,7 +545,7 @@ Syncable* EngineSync::pickNonSyncSyncTarget(EngineChannel* pDontPick) const {
+     foreach (Syncable* pSyncable, m_syncables) {
+         EngineChannel* pChannel = pSyncable->getChannel();
+         // Exclude non-decks
+-        if (pChannel == nullptr || pChannel == pDontPick) {
++        if (pChannel == nullptr || pChannel == pDontPick || !pSyncable->isTrackHeard()) {
+             continue;
+         }
+ 
+diff --git a/src/engine/sync/syncable.h b/src/engine/sync/syncable.h
+index ea3bd19..e47e133 100644
+--- a/src/engine/sync/syncable.h
++++ b/src/engine/sync/syncable.h
+@@ -114,6 +114,10 @@ class Syncable {
+     virtual bool isPlaying() const = 0;
+     virtual bool isAudible() const = 0;
+     virtual bool isQuantized() const = 0;
++    // Whether what is heard of it is its track. Otherwise nobody should be made to go by that.
++    virtual bool isTrackHeard() const {
++        return true;
++    }
+ 
+     // Gets the current speed of the syncable in bpm (bpm * rate slider), doesn't
+     // include scratch or FF/REW values.
+diff --git a/src/engine/sync/synccontrol.cpp b/src/engine/sync/synccontrol.cpp
+index 34cdfb6..5aa5d66 100644
+--- a/src/engine/sync/synccontrol.cpp
++++ b/src/engine/sync/synccontrol.cpp
+@@ -233,6 +233,10 @@ double SyncControl::getBeatDistance() const {
+     return adjustSyncBeatDistance(beatDistance);
+ }
+ 
++bool SyncControl::isTrackHeard() const {
++    return !m_pPassthroughEnabled->toBool();
++}
++
+ mixxx::Bpm SyncControl::getBaseBpm() const {
+     const mixxx::Bpm bpm = getLocalBpm();
+     if (!bpm.isValid()) {
+@@ -473,7 +477,7 @@ void SyncControl::slotPassthroughChanged(double enabled) {
+ }
+ 
+ bool SyncControl::refuses() {
+-    if (!m_pPassthroughEnabled->toBool()) {
++    if (isTrackHeard()) {
+         return false;
+     }
+     qDebug() << "Disallowing enabling of sync mode when passthrough active";
+diff --git a/src/engine/sync/synccontrol.h b/src/engine/sync/synccontrol.h
+index 95840e0..3c0335d 100644
+--- a/src/engine/sync/synccontrol.h
++++ b/src/engine/sync/synccontrol.h
+@@ -43,6 +43,7 @@ class SyncControl : public EngineControl, public Syncable {
+     bool isPlaying() const override;
+     bool isAudible() const override;
+     bool isQuantized() const override;
++    bool isTrackHeard() const override;
+ 
+     double adjustSyncBeatDistance(double beatDistance) const;
+     double getBeatDistance() const override;
+diff --git a/src/test/enginesynctest.cpp b/src/test/enginesynctest.cpp
+index ff2a0c9..22ddba5 100644
+--- a/src/test/enginesynctest.cpp
++++ b/src/test/enginesynctest.cpp
+@@ -3213,3 +3213,29 @@ TEST_F(EngineSyncTest, WhatCannotFollowSaysThatItWasAsked) {
+     EXPECT_EQ(1, ControlObject::get(ConfigKey(m_sGroup2, "sync_enabled")));
+     EXPECT_EQ(0, refused(m_sGroup2));
+ }
++
++// The track stays loaded there, and nobody hears it.
++TEST_F(EngineSyncTest, NobodyGoesByTheTrackOfADeckOnPassthrough) {
++    m_pMixerDeck1->loadFakeTrack(false, 120.0);
++    m_pMixerDeck2->loadFakeTrack(false, 100.0);
++    ProcessBuffer();
++    m_pChannel1->onInputConfigured(AudioInput(AudioPathType::VinylControl,
++            0,
++            mixxx::audio::ChannelCount::stereo(),
++            0));
++    ControlObject::set(ConfigKey(m_sGroup1, "passthrough"), 1);
++    ProcessBuffer();
++    const auto press = [this](const QString& button) {
++        ControlObject::set(ConfigKey(m_sGroup2, button), 1);
++        ProcessBuffer();
++        ControlObject::set(ConfigKey(m_sGroup2, button), 0);
++        ProcessBuffer();
++        return ControlObject::get(ConfigKey(m_sGroup2, "bpm"));
++    };
++    EXPECT_NEAR(100, press("sync_enabled"), 1e-6);
++    EXPECT_NEAR(100, press("beatsync"), 1e-6);
++    EXPECT_NEAR(100, press("beatsync_tempo"), 1e-6);
++    ControlObject::set(ConfigKey(m_sGroup1, "passthrough"), 0);
++    ProcessBuffer();
++    EXPECT_NEAR(120, press("beatsync_tempo"), 1e-6);
++}
+-- 
+2.50.0
+
