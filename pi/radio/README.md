@@ -10,8 +10,10 @@ and so does a reboot.
 
 Nothing is done to the sound: a quiet intro is as quiet as on the record, and its hum too. The
 decks are as loud as they come in; the mix is 10 dB louder than the mixer sends it out, all the
-time, because it does that so much softer than the decks. (Until 31 December 2026 the level was
-evened out, by up to 36 dB. The owner chooses records by ear with this.) Other players can open
+time, because it does that so much softer than the decks. Only a peak that has no room is held down,
+for as long as it lasts; without a boost that can be the mix, if the mixer is driven very hard. (Until
+31 December 2026 the level was evened out, by up to 36 dB. The owner chooses records by ear with this.)
+Other players can open
 `/mix.mp3`, `/deck1.mp3` and `/deck2.mp3` directly (256 kb/s MP3). It runs two to three seconds
 behind the needle in a browser, so it is for listening, not for mixing.
 

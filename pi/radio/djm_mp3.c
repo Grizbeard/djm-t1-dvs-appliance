@@ -47,7 +47,7 @@ int main(int argc, char **argv)
 	int first = argc > 1 ? atoi(argv[1]) - 1 : -1, kbps = argc > 2 ? atoi(argv[2]) : 256;
 	static unsigned char in[BLOCK * FRAME], out[16384];
 	static float now[2][BLOCK], held[2][BLOCK];     /* one block of look-ahead */
-	double gain = pow(10, (argc > 3 ? atof(argv[3]) : 0) / 20), limit = 1;
+	double gain = pow(10, (argc > 3 ? atof(argv[3]) : 0) / 20), limit = 1, before = 1;
 	int have = 0, i, c, n;
 	lame_t *g;
 
@@ -70,7 +70,7 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	while (fread(in, FRAME, BLOCK, stdin) == BLOCK) {
-		double peak = 0, next;
+		double peak = 0, room, next;
 		float pair[2][BLOCK];
 
 		for (i = 0; i < BLOCK; i++)
@@ -78,9 +78,10 @@ int main(int argc, char **argv)
 				now[c][i] = (float)(gain * s24(in + i * FRAME + 3 * (first + c)));
 				peak = fmax(peak, fabs(now[c][i]));
 			}
-		/* Limit: be down before the peak arrives, come back over 0.2 s. */
-		next = peak > CEILING ? CEILING / peak : 1;
-		next = fmin(next, limit + (1 - limit) * BLOCK / RATE / 0.2);
+		/* Limit: be down before the peak arrives, stay down until it is over, and come
+		   back over 0.2 s. What goes out now is the block before, with a peak of its own. */
+		room = peak > CEILING ? CEILING / peak : 1;
+		next = fmin(fmin(room, before), limit + (1 - limit) * BLOCK / RATE / 0.2);
 		if (have) {
 			for (c = 0; c < 2; c++)
 				for (i = 0; i < BLOCK; i++) {
@@ -94,6 +95,7 @@ int main(int argc, char **argv)
 				return 1;
 		}
 		limit = next;
+		before = room;
 		memcpy(held, now, sizeof(held));
 		have = 1;
 	}

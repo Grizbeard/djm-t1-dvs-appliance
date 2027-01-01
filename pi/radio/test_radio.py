@@ -185,5 +185,74 @@ class Radio(unittest.TestCase):
         self.assertGreater(max(map(abs, x)), 0.9)
 
 
+# In place of LAME: what djm-mp3 would have it encode, as it is.
+PLAIN = """
+#include <string.h>
+typedef struct lame_global_struct { int x; } lame_t;
+static lame_t it;
+lame_t *lame_init(void) { return &it; }
+#define SET(name) int name(lame_t *g, int v) { (void)g; (void)v; return 0; }
+SET(lame_set_in_samplerate) SET(lame_set_num_channels) SET(lame_set_brate) SET(lame_set_mode)
+SET(lame_set_quality) SET(lame_set_bWriteVbrTag) SET(lame_set_disable_reservoir)
+int lame_init_params(lame_t *g) { (void)g; return 0; }
+int lame_encode_flush(lame_t *g, unsigned char *o, int n) { (void)g; (void)o; (void)n; return 0; }
+int lame_encode_buffer_ieee_float(lame_t *g, const float *l, const float *r, int n, unsigned char *o, int size)
+{
+	(void)g; (void)r; (void)size;
+	memcpy(o, l, n * sizeof(*l));
+	return n * sizeof(*l);
+}
+"""
+
+
+@unittest.skipUnless(shutil.which("cc"), "needs cc")
+class Limiter(unittest.TestCase):
+    """What the encoder gets to hear of a drummer."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = tempfile.mkdtemp(prefix="radio.")
+        cls.plain = os.path.join(cls.dir, "plain")
+        with open(cls.plain + ".c", "w") as f:
+            f.write(PLAIN)
+        subprocess.run(["cc", "-O2", "-o", cls.plain, os.path.join(HERE, "djm_mp3.c"), cls.plain + ".c", "-lm"], check=True)
+        beat = 23500                                                    # frames: 122.6 bpm
+        cls.drums = []
+        for i in range(8 * beat):
+            kick, snare = i % beat / 48000, (i + beat) % (2 * beat) / 48000
+            cls.drums.append(0.7 * math.exp(-kick * 9) * math.sin(2 * math.pi * 52 * kick + 3 * (1 - math.exp(-kick * 40)))
+                             + 0.25 * math.exp(-snare * 25) * math.sin(2 * math.pi * 1900 * snare * (1 + snare))
+                             + 0.05 * math.sin(2 * math.pi * 110 * i / 48000))
+        peak = max(map(abs, cls.drums))
+        cls.drums = [0.95 * v / peak for v in cls.drums]
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.dir)
+
+    def play(self, db):
+        raw = b"".join(struct.pack("<i", int(v * 8388607))[:3] + bytes(15) for v in self.drums)
+        pcm = subprocess.run([self.plain, "1", "256", str(db)], input=raw, capture_output=True, check=True).stdout
+        return struct.unpack(f"<{len(pcm) // 4}f", pcm)
+
+    def test_as_it_comes_in_nothing_is_done_to_it(self):
+        x = self.play(0)
+        self.assertGreater(len(x), 7 * 23500)
+        self.assertLess(max(abs(a - b) for a, b in zip(x, self.drums)), 1e-6)
+
+    def test_louder_no_peak_is_cut_off(self):
+        for db in (6, 10, 12, 18):
+            x = self.play(db)
+            gain = 10 ** (db / 20)
+            cut = sum(1 for v in x if abs(v) >= 0.98999)
+            self.assertLess(cut, 3 * 8, f"{db} dB: so many samples are at the limit")
+            self.assertGreater(max(map(abs, x)), 0.97, f"{db} dB")
+            # Never louder than asked for, and between the hits as loud as that, or nearly.
+            self.assertLess(max(abs(a) - abs(b) * gain for a, b in zip(x, self.drums)), 1e-5)
+            if db == 6:
+                i = 7 * 23500 - 2400                                    # 50 ms before the next one
+                self.assertAlmostEqual(x[i] / self.drums[i] / gain, 1, delta=0.15)
+
+
 if __name__ == "__main__":
     unittest.main()
