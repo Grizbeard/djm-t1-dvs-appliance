@@ -1,0 +1,2258 @@
+From 8b12076f0e537309c4657004ecf437c638e6c2ff Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Thu, 31 Dec 2026 19:48:46 -0600
+Subject: [PATCH] Wax: a sampler in the headphones only, while a headphone CUE
+ is held
+
+Hold the headphone CUE of a channel whose fader is all the way down
+([ChannelN],wax_listen, which the mapping writes) and press a sampler's
+button: what is in it is heard at once, as far into its bar as what plays,
+in the place of that deck, which is where the mixer takes its headphones
+from. The room does not hear it. Another button, and it is that one
+instead; the same one again, CUE let go of or the fader opened, and it is
+over. What the room hears already it goes on hearing.
+
+WaxListen knows which sampler that is and on which deck, and whether the
+fader is down (only the mixer's word counts for that). WaxSamplerPad asks
+it before every buffer and starts and stops the sampler. EngineMixer keeps
+a sampler that only the DJ hears out of every bus, from its first buffer
+to the end of its fade, and WaxSplit puts it in the deck's place, as loud
+as the room would hear it. Nobody goes along with it meanwhile.
+
+The button's state is 9 then, and it says why if it cannot be (6: that
+fader is up, 7: nobody knows where it is). [Wax],listen turns all of it
+off.
+
+A test that plays longer than its record is long now fails, instead of
+reading what is behind it in the memory.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ CMakeLists.txt                   |   2 +
+ src/engine/enginemixer.cpp       |  18 +-
+ src/engine/enginemixer.h         |   2 +
+ src/engine/wax/waxdeck.cpp       |   7 +-
+ src/engine/wax/waxdeck.h         |   3 +
+ src/engine/wax/waxencore.cpp     |  16 +-
+ src/engine/wax/waxencore.h       |   7 +
+ src/engine/wax/waxlisten.cpp     |  87 +++++
+ src/engine/wax/waxlisten.h       |  60 ++++
+ src/engine/wax/waxpad.cpp        |  17 +-
+ src/engine/wax/waxpad.h          |  22 +-
+ src/engine/wax/waxsampler.cpp    |  23 +-
+ src/engine/wax/waxsampler.h      |  22 +-
+ src/engine/wax/waxsamplerpad.cpp | 123 ++++++-
+ src/engine/wax/waxsamplerpad.h   |  32 +-
+ src/engine/wax/waxsplit.cpp      |  38 +++
+ src/engine/wax/waxsplit.h        |  11 +-
+ src/engine/wax/waxtake.h         |   2 +
+ src/test/waxencore_test.cpp      |  68 +++-
+ src/test/waxlisten_test.cpp      | 145 ++++++++
+ src/test/waxmixxxtest.h          |   3 +-
+ src/test/waxpad_test.cpp         |  45 +++
+ src/test/waxpads_test.cpp        | 568 +++++++++++++++++++++++++++++++
+ src/test/waxsplit_test.cpp       |  88 +++++
+ src/test/wwaxpad_test.cpp        |  24 +-
+ src/widget/wwaxpad.cpp           |  14 +-
+ 26 files changed, 1392 insertions(+), 55 deletions(-)
+ create mode 100644 src/engine/wax/waxlisten.cpp
+ create mode 100644 src/engine/wax/waxlisten.h
+ create mode 100644 src/test/waxlisten_test.cpp
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 6a83ca7..777c444 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1379,6 +1379,7 @@ add_library(
+   src/engine/wax/waxgrid.cpp
+   src/engine/wax/waxhistory.cpp
+   src/engine/wax/waxlane.cpp
++  src/engine/wax/waxlisten.cpp
+   src/engine/wax/waxloop.cpp
+   src/engine/wax/waxmatch.cpp
+   src/engine/wax/waxpace.cpp
+@@ -3028,6 +3029,7 @@ if(BUILD_TESTING)
+     src/test/waxencore_test.cpp
+     src/test/waxgiven_test.cpp
+     src/test/waxgrid_test.cpp
++    src/test/waxlisten_test.cpp
+     src/test/waxloop_test.cpp
+     src/test/waxloopslice_test.cpp
+     src/test/waxlooploader_test.cpp
+diff --git a/src/engine/enginemixer.cpp b/src/engine/enginemixer.cpp
+index 08f2ed3..990bdac 100644
+--- a/src/engine/enginemixer.cpp
++++ b/src/engine/enginemixer.cpp
+@@ -11,6 +11,7 @@
+ #include "effects/effectsmanager.h"
+ #include "engine/channelmixer.h"
+ #include "engine/channels/enginechannel.h"
++#include "engine/channels/enginedeck.h"
+ #include "engine/effects/engineeffectsmanager.h"
+ #include "engine/enginebuffer.h"
+ #include "engine/enginedelay.h"
+@@ -21,6 +22,7 @@
+ #include "engine/sidechain/enginesidechain.h"
+ #include "engine/sync/enginesync.h"
+ #include "engine/wax/waxcompany.h"
++#include "engine/wax/waxsampler.h"
+ #include "mixer/playermanager.h"
+ #include "moc_enginemixer.cpp"
+ #include "preferences/configobject.h"
+@@ -286,7 +288,10 @@ void EngineMixer::processChannels(std::size_t bufferSize) {
+                 gainCache.m_fadeout = true;
+                 m_activeTalkoverChannels.append(pChannelInfo);
+             }
+-            if (pChannel->isMainMixEnabled() &&
++            if (pChannelInfo->m_pWaxSampler && pChannelInfo->m_pWaxSampler->isOnlyCued()) {
++                // The DJ listens to it alone. The room has not heard it before either, so there is
++                // nothing to fade out.
++            } else if (pChannel->isMainMixEnabled() &&
+                     !pChannelInfo->m_pMuteControl->toBool()) {
+                 // the xFader-Mix
+                 m_activeBusChannels[pChannel->getOrientation()].append(pChannelInfo);
+@@ -795,6 +800,14 @@ void EngineMixer::process(const std::size_t bufferSize) {
+             return WaxSplit::Output{pChannelInfo->m_pBuffer.span().first(bufferSize),
+                     m_activeChannels.contains(pChannelInfo)};
+         };
++        for (ChannelInfo* pChannelInfo : std::as_const(m_activeChannels)) {
++            // The first place is empty if nobody leads.
++            const WaxSampler* const pSampler = pChannelInfo ? pChannelInfo->m_pWaxSampler : nullptr;
++            if (pSampler && pSampler->listenedAt() != WaxListen::kNowhere) {
++                m_pWaxSplit->listen(pSampler->listenedAt(),
++                        pChannelInfo->m_pBuffer.span().first(bufferSize));
++            }
++        }
+         m_pWaxSplit->process({output(0), output(1)},
+                 m_outputBusBuffers[EngineChannel::CENTER].span().first(bufferSize),
+                 iFrames / m_sampleRate.toDouble());
+@@ -874,6 +887,9 @@ void EngineMixer::addChannel(std::unique_ptr<EngineChannel> pChannel) {
+     pChannelInfo->m_pBuffer = mixxx::SampleBuffer(kMaxEngineSamples);
+     pChannelInfo->m_pBuffer.clear();
+     EngineBuffer* pBuffer = pChannelInfo->m_pChannel->getEngineBuffer();
++    if (const auto* pDeck = dynamic_cast<EngineDeck*>(pChannelInfo->m_pChannel.get())) {
++        pChannelInfo->m_pWaxSampler = pDeck->waxSampler();
++    }
+     for (int deck = 0; deck < WaxSplit::kDecks; deck++) {
+         if (group == PlayerManager::groupForDeck(deck)) {
+             m_waxSplitDecks[deck] = pChannelInfo.get();
+diff --git a/src/engine/enginemixer.h b/src/engine/enginemixer.h
+index 661ef6d..1901239 100644
+--- a/src/engine/enginemixer.h
++++ b/src/engine/enginemixer.h
+@@ -34,6 +34,7 @@ class EngineSync;
+ class EngineTalkoverDucking;
+ class EngineDelay;
+ class WaxCompany;
++class WaxSampler;
+ 
+ // The number of channels to pre-allocate in various structures in the
+ // engine. Prevents memory allocation in EngineMixer::addChannel.
+@@ -128,6 +129,7 @@ class EngineMixer : public QObject, public AudioSource {
+         std::unique_ptr<ControlPushButton> m_pMuteControl;
+         GroupFeatureState m_features;
+         int m_index;
++        WaxSampler* m_pWaxSampler{}; // if it is a sampler
+     };
+ 
+     struct GainCache {
+diff --git a/src/engine/wax/waxdeck.cpp b/src/engine/wax/waxdeck.cpp
+index 5297399..88bb5af 100644
+--- a/src/engine/wax/waxdeck.cpp
++++ b/src/engine/wax/waxdeck.cpp
+@@ -85,7 +85,8 @@ WaxSwitches::WaxSwitches()
+           pTake(makeSwitch(QStringLiteral("take"), 2, 1)),
+           pParts(makeSwitch(QStringLiteral("parts"), 2, 1)),
+           // The only one of them that changes by itself what the mixer gets.
+-          pSplit(makeSwitch(QStringLiteral("split"), 2, 0)) {
++          pSplit(makeSwitch(QStringLiteral("split"), 2, 0)),
++          pListen(makeSwitch(QStringLiteral("listen"), 2, 1)) {
+     show(pPresent, 1);
+ }
+ 
+@@ -99,6 +100,10 @@ bool WaxSwitches::haveParts() const {
+     return pParts->toBool() && areTaking();
+ }
+ 
++bool WaxSwitches::canListen() const {
++    return pListen->toBool() && areTaking();
++}
++
+ bool WaxSwitches::isSplitting() const {
+     return pSplit->toBool() && pEnabled->toBool();
+ }
+diff --git a/src/engine/wax/waxdeck.h b/src/engine/wax/waxdeck.h
+index 5230401..ae93a21 100644
+--- a/src/engine/wax/waxdeck.h
++++ b/src/engine/wax/waxdeck.h
+@@ -42,6 +42,8 @@ class WaxSwitches {
+     bool areTaking() const;
+     /// ... and whether those are taken apart.
+     bool haveParts() const;
++    /// ... and whether the DJ can listen to what is in them without the room hearing that.
++    bool canListen() const;
+     /// Whether a deck with its fader down is on the DJ's left ear, and the room on the right one.
+     bool isSplitting() const;
+ 
+@@ -59,6 +61,7 @@ class WaxSwitches {
+     const std::unique_ptr<ControlPushButton> pTake;
+     const std::unique_ptr<ControlPushButton> pParts;
+     const std::unique_ptr<ControlPushButton> pSplit;
++    const std::unique_ptr<ControlPushButton> pListen;
+ };
+ 
+ /// What a deck on passthrough can do with the record on it: count its beats, loop it, play the
+diff --git a/src/engine/wax/waxencore.cpp b/src/engine/wax/waxencore.cpp
+index 0413166..aca5556 100644
+--- a/src/engine/wax/waxencore.cpp
++++ b/src/engine/wax/waxencore.cpp
+@@ -177,6 +177,20 @@ bool WaxEncore::goAlong(const Loop& loop, double seconds, Playing* pPlaying) {
+ 
+ bool WaxEncore::startOnOne(
+         const Loop& loop, double seconds, bool isGlued, Playing* pPlaying) {
++    return startInTime(loop, seconds, isGlued, kLate, pPlaying);
++}
++
++void WaxEncore::startInBar(
++        const Loop& loop, double seconds, bool isGlued, Playing* pPlaying) {
++    startInTime(loop, seconds, isGlued, WaxGrid::kBeatsPerBar, pPlaying);
++}
++
++// It is not too late if they are not more than so many beats into their bar.
++bool WaxEncore::startInTime(const Loop& loop,
++        double seconds,
++        bool isGlued,
++        double latest,
++        Playing* pPlaying) {
+     if (m_plays) {
+         stop(); // until now it did
+     }
+@@ -195,7 +209,7 @@ bool WaxEncore::startOnOne(
+             tempo = m_pace.tempo();
+         }
+         const double framesPerBeat = loop.sampleRate * tempo * 60 / beat.bpm; // of the other's
+-        if (beat.beatsSinceOne() <= kLate) {
++        if (beat.beatsSinceOne() <= latest) {
+             at = line + beat.beatsSinceOne() * framesPerBeat;
+         } else {
+             at = line - beat.beatsToOne() * framesPerBeat;
+diff --git a/src/engine/wax/waxencore.h b/src/engine/wax/waxencore.h
+index adc505e..a7a94c0 100644
+--- a/src/engine/wax/waxencore.h
++++ b/src/engine/wax/waxencore.h
+@@ -57,6 +57,8 @@ class WaxEncore {
+     /// in the middle of its first beat. If they stop in the last moment, to make room for this, it
+     /// is as if they had not. If they stop before that, or nobody is there, it is at once.
+     bool startOnOne(const Loop& loop, double seconds, bool isGlued, Playing* pPlaying);
++    /// The same at once, and as far into its first bar as they are into theirs.
++    void startInBar(const Loop& loop, double seconds, bool isGlued, Playing* pPlaying);
+     /// It is to stop at the end of a bar, the other's or its own. After next(), before every buffer
+     /// until it does: true if this is the last, for a player to fade out.
+     bool endsBar(const Loop& loop, double seconds, const Playing& playing);
+@@ -85,6 +87,11 @@ class WaxEncore {
+ 
+   private:
+     void begin(const Loop& loop, bool isGlued, Playing* pPlaying);
++    bool startInTime(const Loop& loop,
++            double seconds,
++            bool isGlued,
++            double latest,
++            Playing* pPlaying);
+     void start(const Loop& loop, double at, double tempo, Playing* pPlaying);
+     void goOver(const Loop& loop, Playing* pPlaying);
+     bool goAlong(const Loop& loop, double seconds, Playing* pPlaying);
+diff --git a/src/engine/wax/waxlisten.cpp b/src/engine/wax/waxlisten.cpp
+new file mode 100644
+index 0000000..38be558
+--- /dev/null
++++ b/src/engine/wax/waxlisten.cpp
+@@ -0,0 +1,87 @@
++#include "engine/wax/waxlisten.h"
++
++#include <QString>
++
++#include "control/controlpushbutton.h"
++#include "engine/wax/waxdeck.h"
++
++namespace {
++
++const QString kGroup = QStringLiteral("[Channel%1]");
++
++} // namespace
++
++WaxListen::Channel::Channel(const QString& group)
++        : pCue(std::make_unique<ControlPushButton>(
++                  ConfigKey(group, QStringLiteral("wax_listen")))),
++          fader(group,
++                  QStringLiteral("wax_mixer_fader"),
++                  ControlFlag::AllowMissingOrInvalid) {
++}
++
++// Only the mixer's word for it counts. Less than 0 is: nobody knows.
++WaxListen::Why WaxListen::Channel::whyNot() const {
++    if (!fader.valid() || fader.get() < 0) {
++        return Why::FaderUnknown;
++    }
++    return fader.get() > 0 ? Why::FaderUp : Why::None;
++}
++
++WaxListen::WaxListen()
++        : m_pSwitches(WaxSwitches::get()),
++          m_channels{Channel(kGroup.arg(1)), Channel(kGroup.arg(2))} {
++}
++
++WaxListen::~WaxListen() = default;
++
++// static
++std::shared_ptr<WaxListen> WaxListen::get() {
++    static std::weak_ptr<WaxListen> s_pListen;
++    auto pListen = s_pListen.lock();
++    if (!pListen) {
++        pListen = std::make_shared<WaxListen>();
++        s_pListen = pListen;
++    }
++    return pListen;
++}
++
++bool WaxListen::isHeld(int deck) const {
++    return m_channels[deck].pCue->toBool() && m_pSwitches->canListen();
++}
++
++bool WaxListen::isOn() const {
++    return isHeld(0) || isHeld(1);
++}
++
++WaxListen::Why WaxListen::press(int sampler) {
++    Why why = Why::None; // or it was let go of meanwhile
++    for (int deck = kDecks - 1; deck >= 0; deck--) {
++        if (!isHeld(deck)) {
++            continue;
++        }
++        why = m_channels[deck].whyNot();
++        if (why == Why::None) {
++            m_sampler = sampler;
++            m_deck = deck;
++            break;
++        }
++    }
++    return why;
++}
++
++void WaxListen::leave(int sampler) {
++    if (m_sampler == sampler) {
++        m_sampler = 0;
++    }
++}
++
++int WaxListen::placeOf(int sampler) {
++    if (sampler == 0 || sampler != m_sampler) {
++        return kNowhere;
++    }
++    if (!isHeld(m_deck) || m_channels[m_deck].whyNot() != Why::None) {
++        m_sampler = 0;
++        return kNowhere;
++    }
++    return m_deck;
++}
+diff --git a/src/engine/wax/waxlisten.h b/src/engine/wax/waxlisten.h
+new file mode 100644
+index 0000000..40feca1
+--- /dev/null
++++ b/src/engine/wax/waxlisten.h
+@@ -0,0 +1,60 @@
++#pragma once
++
++#include <QString>
++#include <array>
++#include <memory>
++
++#include "control/pollingcontrolproxy.h"
++#include "engine/wax/waxtake.h"
++
++class ControlPushButton;
++class WaxSwitches;
++
++/// The DJ listens to what is in a sampler, and the room does not hear that (docs/live-loop.md of
++/// the appliance). There is one of this for all of them.
++///
++/// The mixer's headphones can have one of its channels alone, and take it before its fader. So as
++/// long as somebody holds the headphone CUE of a channel ([ChannelN],wax_listen), and its fader is
++/// all the way down, the samplers' buttons are for listening: what is in one of them is heard there
++/// in the place of the channel's deck.
++class WaxListen {
++  public:
++    static constexpr int kDecks = 2;
++    static constexpr int kNowhere = -1;
++    using Why = WaxTake::Why;
++
++    WaxListen();
++    ~WaxListen();
++    static std::shared_ptr<WaxListen> get();
++
++    /// Any thread: whether that is what the buttons are for now.
++    bool isOn() const;
++
++    // The audio thread.
++
++    /// The button of that sampler, which has something in it, was pressed. From now on it is this
++    /// one, or there is something that keeps the DJ from it. With both held it is heard where that
++    /// can be.
++    Why press(int sampler);
++    /// Not any more, if it is this one.
++    void leave(int sampler);
++    /// The deck in the place of which it is to be heard with the next buffer, 0 or 1, or kNowhere.
++    /// That is asked before every one of them: once it is nowhere, that was it.
++    int placeOf(int sampler);
++
++  private:
++    struct Channel {
++        explicit Channel(const QString& group);
++        Why whyNot() const;
++
++        std::unique_ptr<ControlPushButton> pCue;
++        PollingControlProxy fader;
++    };
++
++    bool isHeld(int deck) const;
++
++    const std::shared_ptr<WaxSwitches> m_pSwitches;
++    std::array<Channel, kDecks> m_channels;
++    int m_sampler{}; // 0: nobody listens to any
++    int m_deck{};
++};
+diff --git a/src/engine/wax/waxpad.cpp b/src/engine/wax/waxpad.cpp
+index fccfa64..0ea324f 100644
+--- a/src/engine/wax/waxpad.cpp
++++ b/src/engine/wax/waxpad.cpp
+@@ -6,8 +6,10 @@ namespace {
+ 
+ constexpr double kBlinkSeconds = 0.12; // it is on, and then off for as long
+ constexpr double kRefusedSeconds = 6 * kBlinkSeconds;
+-// While it plays it is off for so much of every beat.
+-constexpr double kOffOnTheBeat = 0.2;
++// While it plays it is off for so much of every beat. And if only the DJ hears it, it is on for as
++// much. A sample has no beats, and then a beat is so long.
++constexpr double kOnTheBeat = 0.2;
++constexpr double kBeatSeconds = 0.5;
+ 
+ } // namespace
+ 
+@@ -16,6 +18,9 @@ WaxPad::State WaxPad::stateOf(const Slot& slot) {
+     if (!slot.isFull) {
+         return slot.isComing ? State::Taking : State::Empty;
+     }
++    if (slot.isOnlyCued) {
++        return State::Listening;
++    }
+     if (!slot.isLoop) {
+         return State::Sample;
+     }
+@@ -29,7 +34,7 @@ void WaxPad::next(const Slot& slot, double seconds) {
+     m_slot = slot;
+     m_since += seconds;
+     const State state = stateOf(slot);
+-    if (m_state == State::Refused && state == State::Empty && m_since < kRefusedSeconds) {
++    if (m_state == State::Refused && state == m_refusedAs && m_since < kRefusedSeconds) {
+         return;
+     }
+     m_why = 0;
+@@ -40,6 +45,7 @@ void WaxPad::next(const Slot& slot, double seconds) {
+ }
+ 
+ void WaxPad::refuse(int why) {
++    m_refusedAs = stateOf(m_slot);
+     m_state = State::Refused;
+     m_since = 0;
+     m_why = why;
+@@ -68,7 +74,10 @@ bool WaxPad::isLit() const {
+     case State::Part:
+         return true;
+     case State::Playing:
+-        return m_slot.beat >= kOffOnTheBeat;
++        return m_slot.beat >= kOnTheBeat;
++    case State::Listening:
++        return (m_slot.isLoop ? m_slot.beat : std::fmod(m_since, kBeatSeconds) / kBeatSeconds) <
++                kOnTheBeat;
+     case State::Taking:
+     case State::Refused:
+         return isFirst;
+diff --git a/src/engine/wax/waxpad.h b/src/engine/wax/waxpad.h
+index 00878bf..56c68ce 100644
+--- a/src/engine/wax/waxpad.h
++++ b/src/engine/wax/waxpad.h
+@@ -13,10 +13,11 @@ class WaxPad {
+         Ready = 2,
+         Starting = 3, // with the next bar
+         Playing = 4,
+-        Stopping = 5, // with the end of the bar
+-        Refused = 6,  // for a moment
+-        Sample = 7,   // no loop, but something
+-        Part = 8,     // it stands for a part of another one's loop
++        Stopping = 5,  // with the end of the bar
++        Refused = 6,   // for a moment
++        Sample = 7,    // no loop, but something
++        Part = 8,      // it stands for a part of another one's loop
++        Listening = 9, // it plays, and only the DJ hears that
+     };
+     struct Slot {
+         bool isComing{};
+@@ -25,14 +26,16 @@ class WaxPad {
+         bool isFull{};
+         bool isLoop{};
+         bool isPlaying{};
+-        double beat{};    // so far it is into the present one, 0 to 1
+-        bool isWaiting{}; // to start or to stop,
+-        int beatsLeft{};  // so many beats from now
++        double beat{};     // so far it is into the present one, 0 to 1
++        bool isWaiting{};  // to start or to stop,
++        int beatsLeft{};   // so many beats from now
++        bool isOnlyCued{}; // it plays in the headphones, and not in the room
+     };
+ 
+     /// Before every buffer, so long.
+     void next(const Slot& slot, double seconds);
+-    /// Nothing comes, for that reason (WaxTake::Why).
++    /// What was asked for cannot be, for that reason (WaxTake::Why). It says so for a moment, or
++    /// until something else happens to it.
+     void refuse(int why);
+ 
+     State state() const {
+@@ -51,6 +54,7 @@ class WaxPad {
+   private:
+     Slot m_slot;
+     State m_state{State::Empty};
+-    double m_since{}; // it has been in this state for so long, seconds
++    State m_refusedAs{State::Empty}; // what it was then, and still is
++    double m_since{};                // it has been in this state for so long, seconds
+     int m_why{};
+ };
+diff --git a/src/engine/wax/waxsampler.cpp b/src/engine/wax/waxsampler.cpp
+index 42da514..f09b10e 100644
+--- a/src/engine/wax/waxsampler.cpp
++++ b/src/engine/wax/waxsampler.cpp
+@@ -116,7 +116,13 @@ void WaxSampler::beforeNext(int frames, double sampleRate) {
+     const bool isMine = loop.beats > 0 && m_pSwitches->pEnabled->toBool() &&
+             m_pSwitches->pThrow->toBool();
+     const bool isToStopNow = m_wants == Wants::StopNow && isPlaying();
+-    if (!isMine || m_wants == Wants::StopNow || (m_wants == Wants::Start) == isPlaying()) {
++    const bool isToStartNow = m_wants == Wants::StartNow && !isPlaying();
++    const auto cue = mixxx::audio::FramePos::fromEngineSamplePosMaybeInvalid(m_cuePoint.get());
++    const auto start = isMine ? mixxx::audio::FramePos(loop.one)
++            : cue.isValid()   ? cue
++                              : mixxx::audio::kStartFramePos;
++    if (!isMine || m_wants == Wants::StartNow || m_wants == Wants::StopNow ||
++            (m_wants == Wants::Start) == isPlaying()) {
+         m_wants = Wants::Nothing;
+     }
+     const WaxEncore::Playing now{position(),
+@@ -126,6 +132,11 @@ void WaxSampler::beforeNext(int frames, double sampleRate) {
+     WaxEncore::Playing playing = now;
+     if (isMine && isPlaying() && isHeard()) {
+         play(now, playing, m_encore.next(loop, seconds, isGlued, &playing));
++    } else if (isToStartNow && isMine) {
++        m_encore.startInBar(loop, seconds, isGlued, &playing);
++        play(now, playing, true);
++    } else if (isToStartNow) {
++        m_pBuffer->playExactlyFrom(start);
+     } else if (m_wants != Wants::Start) {
+         m_encore.stop();
+     } else if (m_encore.startOnOne(loop, seconds, isGlued, &playing)) {
+@@ -133,15 +144,15 @@ void WaxSampler::beforeNext(int frames, double sampleRate) {
+         m_wants = Wants::Nothing;
+     }
+     if (m_isFadingOut && !isPlaying()) {
+-        m_pBuffer->queueNewPlaypos(mixxx::audio::FramePos(loop.one), EngineBuffer::SEEK_EXACT);
++        m_pBuffer->queueNewPlaypos(start, EngineBuffer::SEEK_EXACT);
+     }
+     m_isFadingOut = false;
+     if (isToStopNow || (m_wants == Wants::Stop && m_encore.endsBar(loop, seconds, playing))) {
+         m_play.set(0);
+         m_wants = Wants::Nothing;
+-        m_isFadingOut = isMine;
++        m_isFadingOut = true;
+     }
+-    const bool leads = isMine && isPlaying() && isHeard() && !m_encore.isAlong();
++    const bool leads = isMine && isPlaying() && isHeard() && !m_isOnlyCued && !m_encore.isAlong();
+     if (m_pLeads->toBool() != leads) {
+         m_pLeads->forceSet(leads);
+     }
+@@ -240,6 +251,10 @@ bool WaxSampler::isPlaying() const {
+     return m_play.toBool() && m_pBuffer->isTrackLoaded();
+ }
+ 
++bool WaxSampler::hasLoop() const {
++    return m_pBeats->toBool();
++}
++
+ bool WaxSampler::isLoud() const {
+     return m_pregain.getParameter() >= kNothing;
+ }
+diff --git a/src/engine/wax/waxsampler.h b/src/engine/wax/waxsampler.h
+index 65b159b..721d431 100644
+--- a/src/engine/wax/waxsampler.h
++++ b/src/engine/wax/waxsampler.h
+@@ -9,6 +9,7 @@
+ #include "engine/wax/waxcatcher.h"
+ #include "engine/wax/waxcompany.h"
+ #include "engine/wax/waxencore.h"
++#include "engine/wax/waxlisten.h"
+ #include "engine/wax/waxparts.h"
+ 
+ class ControlObject;
+@@ -45,6 +46,8 @@ class WaxSampler final : public WaxCatcher, public WaxCompany::Member {
+         return &m_parts;
+     }
+ 
++    /// Any thread: whether there is a loop in it.
++    bool hasLoop() const;
+     /// Any thread: whether its volume knob is not as good as closed.
+     bool isLoud() const;
+     /// ... and if it is, open it.
+@@ -62,6 +65,7 @@ class WaxSampler final : public WaxCatcher, public WaxCompany::Member {
+     enum class Wants {
+         Nothing,
+         Start,
++        StartNow, // whatever is in it, and a loop as far into its bar as whoever plays
+         Stop,
+         StopNow, // whatever is in it
+     };
+@@ -73,6 +77,18 @@ class WaxSampler final : public WaxCatcher, public WaxCompany::Member {
+     }
+     /// It plays, but nobody hears it: then there is nothing to fade out.
+     void stopUnheard();
++    /// From the next buffer on the DJ listens to it, in the place of this deck or WaxListen's
++    /// kNowhere. If they do that alone, the room does not hear it.
++    void letListen(int place, bool isAlone) {
++        m_listenedAt = place;
++        m_isOnlyCued = isAlone;
++    }
++    int listenedAt() const {
++        return m_listenedAt;
++    }
++    bool isOnlyCued() const override {
++        return m_isOnlyCued;
++    }
+     WaxEncore::Loop loop() const;
+     /// So many beats until it does, counted down to one.
+     int beatsLeft() const {
+@@ -106,6 +122,8 @@ class WaxSampler final : public WaxCatcher, public WaxCompany::Member {
+     ControlValueAtomic<WaxEncore::Loop> m_loop;
+     WaxParts m_parts;
+     Wants m_wants{Wants::Nothing};
++    int m_listenedAt{WaxListen::kNowhere};
++    bool m_isOnlyCued{};
+     bool m_isFadingOut{};
+     bool m_isHalfOver{};
+     int m_turn{};
+@@ -121,8 +139,8 @@ class WaxSampler final : public WaxCatcher, public WaxCompany::Member {
+     PollingControlProxy m_loopEnabled;
+     PollingControlProxy m_cuePoint;
+     PollingControlProxy m_pregain;
+-    // The beats of the loop in it, or 0. And whether others can go by it: it plays, is heard, and
+-    // nobody leads it. Nor does it go along with somebody.
++    // The beats of the loop in it, or 0. And whether others can go by it: it plays, the room hears
++    // it, and nobody leads it. Nor does it go along with somebody.
+     std::unique_ptr<ControlObject> m_pBeats;
+     std::unique_ptr<ControlObject> m_pLeads;
+     // Its beats are half way between its lines, or whoever it goes along with has theirs there. The
+diff --git a/src/engine/wax/waxsamplerpad.cpp b/src/engine/wax/waxsamplerpad.cpp
+index 26356b5..d671857 100644
+--- a/src/engine/wax/waxsamplerpad.cpp
++++ b/src/engine/wax/waxsamplerpad.cpp
+@@ -8,6 +8,7 @@
+ #include "engine/wax/waxcompany.h"
+ #include "engine/wax/waxcontrols.h"
+ #include "engine/wax/waxdeck.h"
++#include "engine/wax/waxlisten.h"
+ #include "engine/wax/waxsampler.h"
+ #include "moc_waxsamplerpad.cpp"
+ 
+@@ -18,7 +19,8 @@ using State = WaxPad::State;
+ 
+ static_assert(WaxDeck::kPads == WaxParts::kParts); // a button for each
+ 
+-constexpr int kEventBits = 2;
++constexpr int kEventBits = 3;
++constexpr int kEvents = 64 / kEventBits; // that fit in between two buffers
+ // Nobody sees a bar grow by less.
+ constexpr double kFillSteps = 128;
+ 
+@@ -30,6 +32,7 @@ WaxSamplerPad::WaxSamplerPad(
+           m_pSampler(pSampler),
+           m_pSwitches(WaxSwitches::get()),
+           m_pCompany(WaxCompany::get()),
++          m_pListen(WaxListen::get()),
+           m_pDeck(nullptr),
+           m_holdsSample(false),
+           m_isToBeEmpty(false),
+@@ -107,9 +110,12 @@ void WaxSamplerPad::slotPad(double value) {
+     const auto state = static_cast<State>(static_cast<int>(m_pState->get()));
+     if (shownParts(*pDeck)) {
+         queue(Press);
++    } else if (m_pListen->isOn()) {
++        queue(Listen); // also if CUE is let go of before the next buffer
+     } else if (state == State::Sample) {
+         playSample();
+-    } else if ((state == State::Empty || state == State::Refused) && !pDeck->canTake()) {
++    } else if ((state == State::Empty || state == State::Refused) && !isSomethingInIt() &&
++            !pDeck->canTake()) {
+         // A library makes this one, and there may be none.
+         ControlObject* const pLoad = ControlObject::getControl(
+                 ConfigKey(m_group, QStringLiteral("LoadSelectedTrack")),
+@@ -123,6 +129,11 @@ void WaxSamplerPad::slotPad(double value) {
+     }
+ }
+ 
++// Any thread. What is on its way to there is not in it yet.
++bool WaxSamplerPad::isSomethingInIt() const {
++    return m_holdsSample || m_pSampler->hasLoop();
++}
++
+ void WaxSamplerPad::playSample() {
+     QString what = QStringLiteral("cue_gotoandplay");
+     if (!m_pSampler->isLoud()) {
+@@ -146,10 +157,12 @@ void WaxSamplerPad::goOn() {
+             // Somebody has put something else there meanwhile, and that stays.
+             pDeck->drop(m_number);
+         }
+-        for (int shift = 64 - kEventBits; shift >= 0; shift -= kEventBits) {
+-            switch (events >> shift & 3) {
++        for (int shift = (kEvents - 1) * kEventBits; shift >= 0; shift -= kEventBits) {
++            const auto event = events >> shift & ((1 << kEventBits) - 1);
++            switch (event) {
+             case Press:
+-                down(pDeck);
++            case Listen:
++                down(pDeck, event == Listen);
+                 break;
+             case LetGo:
+                 up(pDeck);
+@@ -164,7 +177,9 @@ void WaxSamplerPad::goOn() {
+             }
+         }
+         m_heldFor += m_pCompany->seconds();
+-        if (m_finger == Finger::OnLoop && m_heldFor >= WaxPad::kHeldSeconds) {
++        const bool leadsToParts = m_finger == Finger::OnLoop ||
++                m_finger == Finger::OnListened || m_finger == Finger::OnHeard;
++        if (leadsToParts && m_heldFor >= WaxPad::kHeldSeconds) {
+             m_finger = Finger::None;
+             pDeck->showPartsOf(m_number);
+         }
+@@ -178,6 +193,7 @@ void WaxSamplerPad::goOn() {
+         if (const auto level = pDeck->hasThrownTo(m_number)) {
+             m_pSampler->setLevel(level->now, level->loud);
+         }
++        goOnListening();
+         const WaxPad::Slot slot = this->slot(*pDeck);
+         m_pad.next(slot, m_pCompany->seconds());
+         const int why = pDeck->whyNot(m_number);
+@@ -188,16 +204,19 @@ void WaxSamplerPad::goOn() {
+         m_from = coming.from;
+         m_length = coming.length;
+         show(pParts);
+-    } else if (m_isOn) {
+-        m_isOn = false;
+-        m_finger = Finger::None;
+-        if (pDeck) {
+-            pDeck->showPartsOf(0);
++    } else {
++        if (m_isOn) {
++            m_isOn = false;
++            m_finger = Finger::None;
++            if (pDeck) {
++                pDeck->showPartsOf(0);
++            }
++            m_pSampler->want(WaxSampler::Wants::Nothing);
++            m_pad = WaxPad();
++            m_from = m_length = 0;
++            show();
+         }
+-        m_pSampler->want(WaxSampler::Wants::Nothing);
+-        m_pad = WaxPad();
+-        m_from = m_length = 0;
+-        show();
++        goOnListening();
+     }
+     if (m_isToBeEmpty && !m_isEmptySaid && !m_pSampler->isPlaying()) {
+         m_isEmptySaid = true;
+@@ -205,11 +224,19 @@ void WaxSamplerPad::goOn() {
+     }
+ }
+ 
+-void WaxSamplerPad::down(WaxDeck* pDeck) {
++void WaxSamplerPad::down(WaxDeck* pDeck, bool isToListen) {
+     m_heldFor = 0;
+     if ((m_pTouched = shownParts(*pDeck))) {
+         m_finger = Finger::OnPart;
+         m_pTouched->turn(part(), !m_pTouched->isOn(part()));
++    } else if (isToListen) {
++        const bool haveParts = m_pSampler->parts()->areReady();
++        if (m_listening == Listening::No || !haveParts) {
++            listen(*pDeck);
++            m_finger = haveParts ? Finger::OnHeard : Finger::None;
++        } else {
++            m_finger = Finger::OnListened;
++        }
+     } else if (m_pSampler->parts()->areReady()) {
+         // What starts or stops with the bar must not do so before it is clear that this is no hold.
+         m_finger = Finger::OnLoop;
+@@ -234,6 +261,68 @@ void WaxSamplerPad::up(WaxDeck* pDeck) {
+             press(pDeck);
+         }
+         break;
++    case Finger::OnListened:
++        // If CUE was let go of first, it has ended already, and this is not for the room.
++        m_pListen->leave(m_number);
++        break;
++    case Finger::OnHeard:
++        break;
++    }
++}
++
++void WaxSamplerPad::listen(const WaxDeck& deck) {
++    if (m_listening != Listening::No) {
++        m_pListen->leave(m_number);
++        return;
++    }
++    switch (WaxPad::stateOf(slot(deck))) {
++    case State::Ready:
++    case State::Playing:
++    case State::Stopping:
++    case State::Sample:
++        if (const auto why = m_pListen->press(m_number); why != WaxListen::Why::None) {
++            m_pad.refuse(static_cast<int>(why));
++        }
++        break;
++    case State::Empty:
++    case State::Taking:
++    case State::Starting: // the room is about to hear it, and then so can the DJ
++    case State::Refused:
++    case State::Part:
++    case State::Listening:
++        break;
++    }
++}
++
++// Once the DJ does not listen to it any more, or it does not play any more, that was it. But what
++// only the DJ has heard has to be silent before the room hears this sampler again, and it fades out
++// in the buffer after the one in which it has still played, whoever has stopped it.
++void WaxSamplerPad::goOnListening() {
++    const int place = m_isToBeEmpty ? WaxListen::kNowhere : m_pListen->placeOf(m_number);
++    const bool isPlaying = m_pSampler->isPlaying();
++    const bool isSilent = !isPlaying && !m_hasPlayed;
++    m_hasPlayed = isPlaying;
++    if (m_listening == Listening::No) {
++        if (place == WaxListen::kNowhere) {
++            return;
++        }
++        if (isPlaying && m_pSampler->isLoud()) {
++            m_listening = Listening::Along;
++        } else {
++            m_listening = Listening::Alone;
++            if (!m_pSampler->isLoud()) {
++                m_pSampler->stopUnheard();
++                m_pSampler->comeBack();
++            }
++            m_pSampler->want(WaxSampler::Wants::StartNow);
++        }
++        m_pSampler->letListen(place, m_listening == Listening::Alone);
++    } else if (isSilent || (place == WaxListen::kNowhere && m_listening == Listening::Along)) {
++        m_listening = Listening::No;
++        m_pListen->leave(m_number);
++        m_pSampler->letListen(WaxListen::kNowhere, false);
++    } else if (place == WaxListen::kNowhere) {
++        m_pSampler->want(WaxSampler::Wants::StopNow);
+     }
+ }
+ 
+@@ -267,6 +356,7 @@ void WaxSamplerPad::press(WaxDeck* pDeck) {
+     case State::Refused:
+     case State::Sample:
+     case State::Part:
++    case State::Listening: // it just stops doing that
+         break;
+     }
+ }
+@@ -294,6 +384,7 @@ WaxPad::Slot WaxSamplerPad::slot(const WaxDeck& deck) const {
+     }
+     slot.isLoop = loop.beats > 0;
+     slot.isFull = slot.isLoop || m_holdsSample;
++    slot.isOnlyCued = m_listening == Listening::Alone;
+     if (slot.isLoop) {
+         slot.beats = loop.beats;
+         slot.isPlaying = m_pSampler->isPlaying() && m_pSampler->isLoud();
+diff --git a/src/engine/wax/waxsamplerpad.h b/src/engine/wax/waxsamplerpad.h
+index 9e00936..bc3447b 100644
+--- a/src/engine/wax/waxsamplerpad.h
++++ b/src/engine/wax/waxsamplerpad.h
+@@ -14,6 +14,7 @@ class ControlObject;
+ class ControlPushButton;
+ class WaxCompany;
+ class WaxDeck;
++class WaxListen;
+ class WaxSampler;
+ class WaxSwitches;
+ 
+@@ -27,6 +28,10 @@ class WaxSwitches;
+ /// drums, bass, vocals and the rest, until somebody leads back ([ChannelN],wax_parts_of): a press
+ /// turns one off or on, held it is so only for as long as that, and with SHIFT it is the only one
+ /// that is left.
++///
++/// While the DJ holds a headphone CUE (WaxListen) a press starts whatever is in there at once, and
++/// only for the DJ: until the next press, or until CUE is let go of. What the room hears already it
++/// goes on hearing.
+ class WaxSamplerPad final : public QObject {
+     Q_OBJECT
+   public:
+@@ -59,14 +64,23 @@ class WaxSamplerPad final : public QObject {
+   private:
+     enum Event {
+         Press = 1,
+-        LetGo = 2,
+-        Clear = 3,
++        Listen = 2, // it was pressed with a headphone CUE held
++        LetGo = 3,
++        Clear = 4,
+     };
+ 
+     enum class Finger {
+-        None,   // or there is nothing to wait for
+-        OnPart, // that is turned back if it stays there
+-        OnLoop, // it is a press only if it does not stay there
++        None,       // or there is nothing to wait for
++        OnPart,     // that is turned back if it stays there
++        OnLoop,     // it is a press only if it does not stay there
++        OnListened, // it is the end of the listening only if it does not stay there
++        OnHeard,    // the listening has begun with it
++    };
++
++    enum class Listening {
++        No,
++        Along, // the room hears it too
++        Alone,
+     };
+ 
+     void slotPad(double value);
+@@ -74,10 +88,13 @@ class WaxSamplerPad final : public QObject {
+     void playSample();
+     WaxParts* shownParts(const WaxDeck& deck) const;
+     int part() const;
+-    void down(WaxDeck* pDeck);
++    void down(WaxDeck* pDeck, bool isToListen);
+     void up(WaxDeck* pDeck);
+     void press(WaxDeck* pDeck);
+     void clear(WaxDeck* pDeck);
++    bool isSomethingInIt() const;
++    void listen(const WaxDeck& deck);
++    void goOnListening();
+     WaxPad::Slot slot(const WaxDeck& deck) const;
+     void show(const WaxParts* pParts = nullptr);
+ 
+@@ -85,6 +102,7 @@ class WaxSamplerPad final : public QObject {
+     WaxSampler* const m_pSampler;
+     const std::shared_ptr<WaxSwitches> m_pSwitches;
+     const std::shared_ptr<WaxCompany> m_pCompany;
++    const std::shared_ptr<WaxListen> m_pListen;
+     int m_number{};
+     std::atomic<WaxDeck*> m_pDeck;
+     std::array<std::atomic<WaxParts*>, WaxParts::kParts> m_side;
+@@ -97,6 +115,8 @@ class WaxSamplerPad final : public QObject {
+     Finger m_finger{Finger::None};
+     double m_heldFor{}; // seconds
+     WaxParts* m_pTouched{};
++    Listening m_listening{Listening::No};
++    bool m_hasPlayed{}; // in the buffer before
+     WaxPad m_pad;
+     double m_from{};
+     double m_length{};
+diff --git a/src/engine/wax/waxsplit.cpp b/src/engine/wax/waxsplit.cpp
+index ea12b57..9c8386e 100644
+--- a/src/engine/wax/waxsplit.cpp
++++ b/src/engine/wax/waxsplit.cpp
+@@ -20,6 +20,8 @@ constexpr double kSecondsQuiet = 10;
+ // How long a fade takes to and from the split.
+ constexpr double kToSplit = 0.010;
+ constexpr double kFromSplit = 0.005;
++// And from the deck to what is listened to, and back.
++constexpr double kToListen = 0.005;
+ 
+ /// Whether a deck can be split: wax_can_split.
+ enum class Can {
+@@ -37,6 +39,7 @@ CSAMPLE mono(std::span<const CSAMPLE> sound, std::size_t frame) {
+ struct WaxSplit::Side {
+     explicit Side(const QString& group)
+             : fader(ConfigKey(group, QStringLiteral("wax_mixer_fader"))),
++              trim(ConfigKey(group, QStringLiteral("wax_mixer_trim"))),
+               pCan(std::make_unique<ControlObject>(
+                       ConfigKey(group, QStringLiteral("wax_can_split")))),
+               pSplit(std::make_unique<ControlPushButton>(
+@@ -60,7 +63,27 @@ struct WaxSplit::Side {
+         }
+     }
+ 
++    /// What is listened to, so many seconds of it. That it is not any more is a fade too, and by
++    /// then it is quiet.
++    void putInPlaceOf(std::span<CSAMPLE> sound, double seconds) {
++        const std::size_t frames = sound.size() / mixxx::kEngineChannelOutputCount;
++        const auto step = static_cast<CSAMPLE>(seconds / static_cast<double>(frames) /
++                (isListened ? kToListen : -kToListen));
++        // The samplers come into the mixer without it, and there this is to be as loud.
++        const auto gain = static_cast<CSAMPLE>(1 / std::max(1.0, trim.get()));
++        for (std::size_t i = 0; i < sound.size(); i++) {
++            if (i % mixxx::kEngineChannelOutputCount == 0) {
++                listenedShare = std::clamp(listenedShare + step, CSAMPLE_ZERO, CSAMPLE_ONE);
++            }
++            sound[i] = (1 - listenedShare) * sound[i] + listenedShare * gain * listened[i];
++        }
++        std::fill(listened.begin(), listened.begin() + static_cast<std::ptrdiff_t>(sound.size()), CSAMPLE_ZERO);
++        isListened = false;
++        hasWritten = true;
++    }
++
+     PollingControlProxy fader;
++    PollingControlProxy trim;
+     const std::unique_ptr<ControlObject> pCan;
+     const std::unique_ptr<ControlPushButton> pSplit;
+     bool isDown{};
+@@ -71,6 +94,9 @@ struct WaxSplit::Side {
+     CSAMPLE share{};   // of the split in what goes out: a fade
+     bool hasWritten{}; // the split is what is in the deck's output since the last buffer
+     std::array<CSAMPLE, kMaxEngineFrames> room{};
++    bool isListened{}; // to something else, in this buffer: to this
++    std::array<CSAMPLE, kMaxEngineSamples> listened{};
++    CSAMPLE listenedShare{}; // in the place of the deck's own sound: a fade
+ };
+ 
+ WaxSplit::WaxSplit()
+@@ -81,6 +107,15 @@ WaxSplit::WaxSplit()
+ 
+ WaxSplit::~WaxSplit() = default;
+ 
++void WaxSplit::listen(int deck, std::span<const CSAMPLE> sampler) {
++    Side& side = *m_sides[deck];
++    side.isListened = true;
++    // One can stop with the same buffer as another one starts.
++    for (std::size_t i = 0; i < sampler.size(); i++) {
++        side.listened[i] += sampler[i];
++    }
++}
++
+ void WaxSplit::process(const std::array<Output, kDecks>& decks,
+         std::span<const CSAMPLE> samplers,
+         double seconds) {
+@@ -131,6 +166,9 @@ void WaxSplit::process(const std::array<Output, kDecks>& decks,
+ 
+     for (int i = 0; i < kDecks; i++) {
+         Side& side = *m_sides[i];
++        if (side.isListened || side.listenedShare > 0) {
++            side.putInPlaceOf(decks[i].sound, seconds);
++        }
+         if (side.share == 0 && !side.isSplit) {
+             continue; // its own sound, untouched
+         }
+diff --git a/src/engine/wax/waxsplit.h b/src/engine/wax/waxsplit.h
+index 2c6cc7a..b89c4be 100644
+--- a/src/engine/wax/waxsplit.h
++++ b/src/engine/wax/waxsplit.h
+@@ -17,6 +17,8 @@ class WaxSwitches;
+ ///
+ /// The mapping says where the mixer's faders are ([ChannelN],wax_mixer_fader). Off, or without
+ /// that, no sound is touched.
++///
++/// And whatever the DJ listens to alone (WaxListen) is there in the deck's place.
+ class WaxSplit {
+   public:
+     static constexpr int kDecks = 2;
+@@ -30,8 +32,13 @@ class WaxSplit {
+     WaxSplit();
+     ~WaxSplit();
+ 
+-    /// The audio thread, after every buffer, when nobody but the mixer needs the decks' sound any
+-    /// more. It is so many seconds long.
++    // The audio thread.
++
++    /// Before the next process(): in this buffer the DJ listens to this sampler in the place of that
++    /// deck.
++    void listen(int deck, std::span<const CSAMPLE> sampler);
++    /// After every buffer, when nobody but the mixer needs the decks' sound any more. It is so many
++    /// seconds long.
+     void process(const std::array<Output, kDecks>& decks,
+             std::span<const CSAMPLE> samplers,
+             double seconds);
+diff --git a/src/engine/wax/waxtake.h b/src/engine/wax/waxtake.h
+index d5af8e4..8b93d09 100644
+--- a/src/engine/wax/waxtake.h
++++ b/src/engine/wax/waxtake.h
+@@ -32,6 +32,8 @@ class WaxTake {
+         NeedleUp = 3, // too soon
+         NotKept = 4,  // no file, or no sampler
+         Busy = 5,     // the deck's own loop is just on its way to another pad
++        FaderUp = 6,  // there is something, but nobody can listen to it alone (WaxListen)
++        FaderUnknown = 7,
+     };
+ 
+     explicit WaxTake(const WaxHistory* pHistory);
+diff --git a/src/test/waxencore_test.cpp b/src/test/waxencore_test.cpp
+index cd06e6c..756a2d9 100644
+--- a/src/test/waxencore_test.cpp
++++ b/src/test/waxencore_test.cpp
+@@ -69,7 +69,12 @@ class Sampler : public WaxCompany::Member {
+         WaxEncore::Playing playing{at, speed, keylock, isMoved};
+         isMoved = keyLockBegins = false;
+         bool isLast = false;
+-        if (waits && encore.startOnOne(loop, duration, isGlued, &playing)) {
++        if (isAtOnce) {
++            encore.startInBar(loop, duration, isGlued, &playing);
++            isAtOnce = false;
++            plays = true;
++            starts++;
++        } else if (waits && encore.startOnOne(loop, duration, isGlued, &playing)) {
+             waits = false;
+             plays = true;
+             starts++;
+@@ -118,8 +123,9 @@ class Sampler : public WaxCompany::Member {
+     WaxEncore::Loop loop{8192, 96000, 8192, 4, kRate, 8192};
+     WaxEncore encore;
+     bool plays{};
+-    bool waits{}; // for the next one
+-    bool stops{}; // with this bar
++    bool waits{};    // for the next one
++    bool isAtOnce{}; // it starts with the next buffer
++    bool stops{};    // with this bar
+     bool isGlued{true};
+     double at{8192};
+     double speed{1};
+@@ -1124,6 +1130,62 @@ TEST_F(WaxEncoreTest, ShortlyAfterTheOneItStartsAtOnce) {
+ }
+ 
+ // Until somebody says where the ones are, every beat is as good as the next.
++TEST_F(WaxEncoreTest, AtOnceItStartsWhereWhoPlaysIsInTheBar) {
++    deck.one = 1;
++    // As above: its one is its third beat.
++    sampler.loop = WaxEncore::Loop{8192, 192000, 8192 + 200, 8, kRate};
++    sampler.loop.one = 8192 + 200 + 48000 - 300;
++    for (const double bpm : {126.0, 118.0, 63.0, 236.0}) {
++        for (const double beats : {0.01, 0.3, 1.4, 2.77, 3.6, 3.999}) {
++            SCOPED_TRACE(testing::Message() << bpm << " bpm, " << beats);
++            sampler.plays = false;
++            deck.bpm = bpm;
++            deck.beats = 101 + beats;
++            next();
++            sampler.isAtOnce = true;
++            sampler.starts = 0;
++            next();
++            ASSERT_TRUE(sampler.plays);
++            EXPECT_NEAR(0, betweenTheOnes(), 0.0001);
++            // In the first of its bars, and not in one of the others. Two of them are one of a deck
++            // that is half as fast, and half of it is one of a deck that is twice as fast.
++            const double ofTheirs = 4 * 24000 * std::exp2(std::round(std::log2(126 / bpm)));
++            const double since = std::fmod(sampler.startedAt - sampler.loop.one - 300 +
++                            sampler.loop.length,
++                    sampler.loop.length);
++            EXPECT_GT(ofTheirs, since);
++            EXPECT_TRUE(sampler.encore.isAlong());
++            EXPECT_EQ(std::abs(sampler.speed - 1) > 0.006, sampler.keylock);
++            sampler.jumps = sampler.starts = 0;
++            play(10);
++            EXPECT_NEAR(0, betweenTheOnes(), 0.0001);
++            EXPECT_EQ(0, sampler.jumps);
++            EXPECT_EQ(0, sampler.starts);
++        }
++    }
++}
++
++TEST_F(WaxEncoreTest, AtOnceWithNobodyThereItStartsOnItsOne) {
++    sampler.loop.one = 8192 + 24000 - 300;
++    next();
++    sampler.isAtOnce = true;
++    next();
++    ASSERT_TRUE(sampler.plays);
++    const double early = sampler.loop.one - sampler.endedAt;
++    EXPECT_LE(-1e-6, early);
++    EXPECT_LT(early, frames);
++    EXPECT_EQ(1, sampler.speed);
++    // And if nobody knows where the bars of the other one are, on its beat.
++    sampler.plays = false;
++    deck.bpm = 126;
++    deck.beats = 6.4;
++    next();
++    sampler.isAtOnce = true;
++    next();
++    EXPECT_NEAR(0, apart(deck), 1e-6);
++    EXPECT_NEAR(1.05, sampler.speed, 1e-9);
++}
++
+ TEST_F(WaxEncoreTest, IfNobodyKnowsTheBarsItStartsOnTheNextBeat) {
+     deck.bpm = 126;
+     deck.beats = 6.4;
+diff --git a/src/test/waxlisten_test.cpp b/src/test/waxlisten_test.cpp
+new file mode 100644
+index 0000000..d8ff17b
+--- /dev/null
++++ b/src/test/waxlisten_test.cpp
+@@ -0,0 +1,145 @@
++#include "engine/wax/waxlisten.h"
++
++#include <gtest/gtest.h>
++
++#include <array>
++#include <memory>
++
++#include "control/controlobject.h"
++#include "test/mixxxtest.h"
++
++namespace {
++
++using Why = WaxListen::Why;
++
++class WaxListenTest : public MixxxTest {
++  protected:
++    WaxListenTest() {
++        for (int deck = 0; deck < WaxListen::kDecks; deck++) {
++            m_faders[deck] = std::make_unique<ControlObject>(
++                    ConfigKey(group(deck), QStringLiteral("wax_mixer_fader")),
++                    true,
++                    false,
++                    false,
++                    -1.0);
++        }
++        m_pListen = std::make_unique<WaxListen>();
++    }
++
++    static QString group(int deck) {
++        return QStringLiteral("[Channel%1]").arg(deck + 1);
++    }
++    static void hold(int deck, bool isHeld = true) {
++        ControlObject::set(ConfigKey(group(deck), QStringLiteral("wax_listen")), isHeld ? 1 : 0);
++    }
++
++    std::array<std::unique_ptr<ControlObject>, WaxListen::kDecks> m_faders;
++    std::unique_ptr<WaxListen> m_pListen;
++};
++
++TEST_F(WaxListenTest, AsLongAsTheCueIsHeldItIsInThePlaceOfThatDeck) {
++    EXPECT_FALSE(m_pListen->isOn());
++    for (const int deck : {0, 1}) {
++        SCOPED_TRACE(deck);
++        m_faders[deck]->set(0);
++        hold(deck);
++        EXPECT_TRUE(m_pListen->isOn());
++        EXPECT_EQ(WaxListen::kNowhere, m_pListen->placeOf(3)); // nobody has asked for it
++        EXPECT_EQ(Why::None, m_pListen->press(3));
++        EXPECT_EQ(deck, m_pListen->placeOf(3));
++        EXPECT_EQ(deck, m_pListen->placeOf(3));
++        EXPECT_EQ(WaxListen::kNowhere, m_pListen->placeOf(2));
++        hold(deck, false);
++        EXPECT_FALSE(m_pListen->isOn());
++        EXPECT_EQ(WaxListen::kNowhere, m_pListen->placeOf(3));
++        // And it is not there again with the next one.
++        hold(deck);
++        EXPECT_EQ(WaxListen::kNowhere, m_pListen->placeOf(3));
++        hold(deck, false);
++    }
++}
++
++TEST_F(WaxListenTest, OneAtATime) {
++    m_faders[0]->set(0);
++    hold(0);
++    m_pListen->press(3);
++    EXPECT_EQ(Why::None, m_pListen->press(8));
++    EXPECT_EQ(WaxListen::kNowhere, m_pListen->placeOf(3));
++    EXPECT_EQ(0, m_pListen->placeOf(8));
++    m_pListen->leave(3); // it is not that one any more
++    EXPECT_EQ(0, m_pListen->placeOf(8));
++    m_pListen->leave(8);
++    EXPECT_EQ(WaxListen::kNowhere, m_pListen->placeOf(8));
++}
++
++TEST_F(WaxListenTest, OnlyWithAFaderThatIsKnownToBeDown) {
++    hold(0);
++    m_faders[1]->set(0); // that is the other one
++    EXPECT_EQ(Why::FaderUnknown, m_pListen->press(1));
++    EXPECT_EQ(WaxListen::kNowhere, m_pListen->placeOf(1));
++    m_faders[0]->set(0.01);
++    EXPECT_EQ(Why::FaderUp, m_pListen->press(1));
++    EXPECT_EQ(WaxListen::kNowhere, m_pListen->placeOf(1));
++    m_faders[0]->set(0);
++    EXPECT_EQ(WaxListen::kNowhere, m_pListen->placeOf(1));
++    EXPECT_EQ(Why::None, m_pListen->press(1));
++    EXPECT_EQ(0, m_pListen->placeOf(1));
++    // It opens, and that was it: also if it is closed again.
++    m_faders[0]->set(0.01);
++    EXPECT_EQ(WaxListen::kNowhere, m_pListen->placeOf(1));
++    m_faders[0]->set(0);
++    EXPECT_EQ(WaxListen::kNowhere, m_pListen->placeOf(1));
++}
++
++TEST_F(WaxListenTest, WithBothHeldItIsTheOneWhoseFaderIsDown) {
++    hold(0);
++    hold(1);
++    m_faders[0]->set(0.5);
++    m_faders[1]->set(0);
++    EXPECT_EQ(Why::None, m_pListen->press(1));
++    EXPECT_EQ(1, m_pListen->placeOf(1));
++    m_faders[0]->set(0);
++    m_faders[1]->set(0.5);
++    EXPECT_EQ(WaxListen::kNowhere, m_pListen->placeOf(1));
++    EXPECT_EQ(Why::None, m_pListen->press(1));
++    EXPECT_EQ(0, m_pListen->placeOf(1));
++    // Neither is.
++    m_faders[0]->set(0.5);
++    EXPECT_EQ(Why::FaderUp, m_pListen->press(1));
++    EXPECT_EQ(WaxListen::kNowhere, m_pListen->placeOf(1));
++}
++
++TEST_F(WaxListenTest, WithoutSuchADeckNobodyKnows) {
++    m_pListen.reset();
++    m_faders[0].reset();
++    m_pListen = std::make_unique<WaxListen>();
++    hold(0);
++    EXPECT_EQ(Why::FaderUnknown, m_pListen->press(1));
++}
++
++TEST_F(WaxListenTest, LetGoOfInTheMeantimeThereIsNothingToListenOn) {
++    m_faders[0]->set(0);
++    EXPECT_EQ(Why::None, m_pListen->press(1));
++    EXPECT_EQ(WaxListen::kNowhere, m_pListen->placeOf(1));
++    hold(0);
++    EXPECT_EQ(WaxListen::kNowhere, m_pListen->placeOf(1));
++}
++
++TEST_F(WaxListenTest, ThereIsASwitchForIt) {
++    const ConfigKey key(QStringLiteral("[Wax]"), QStringLiteral("listen"));
++    EXPECT_EQ(1, ControlObject::get(key));
++    m_faders[0]->set(0);
++    hold(0);
++    m_pListen->press(1);
++    ControlObject::set(key, 0);
++    EXPECT_FALSE(m_pListen->isOn());
++    EXPECT_EQ(WaxListen::kNowhere, m_pListen->placeOf(1));
++    m_pListen->press(1);
++    EXPECT_EQ(WaxListen::kNowhere, m_pListen->placeOf(1));
++    // Without the pads there is nothing to press.
++    ControlObject::set(key, 1);
++    ControlObject::set(ConfigKey("[Wax]", "take"), 0);
++    EXPECT_FALSE(m_pListen->isOn());
++}
++
++} // namespace
+diff --git a/src/test/waxmixxxtest.h b/src/test/waxmixxxtest.h
+index 463abf2..72e820d 100644
+--- a/src/test/waxmixxxtest.h
++++ b/src/test/waxmixxxtest.h
+@@ -141,6 +141,7 @@ class WaxMixxxTest : public MixxxDbTest, SoundSourceProviderRegistration {
+     }
+     void play(double seconds) {
+         while (static_cast<double>(m_played + kFrames) <= seconds * 48000) {
++            ASSERT_LE(2 * (m_played + kFrames), m_record.sound.size()) << "The record is over.";
+             if (m_played % (8 * kFrames) == 0) {
+                 QThread::msleep(6); // the other threads have to keep up
+                 QCoreApplication::processEvents();
+@@ -159,7 +160,7 @@ class WaxMixxxTest : public MixxxDbTest, SoundSourceProviderRegistration {
+     virtual void listen() = 0;
+     bool playUntil(const std::function<bool()>& isSo, double seconds) {
+         const double end = now() + seconds;
+-        while (!isSo() && now() < end) {
++        while (!isSo() && now() < end && !HasFatalFailure()) {
+             play(now() + 0.011);
+             QThread::msleep(1);
+             QCoreApplication::processEvents();
+diff --git a/src/test/waxpad_test.cpp b/src/test/waxpad_test.cpp
+index da07dab..f295df3 100644
+--- a/src/test/waxpad_test.cpp
++++ b/src/test/waxpad_test.cpp
+@@ -36,6 +36,12 @@ WaxPad::Slot playing(double beat = 0.5) {
+     return slot;
+ }
+ 
++/// The DJ hears it in the headphones, and nobody else does.
++WaxPad::Slot listenedTo(WaxPad::Slot slot) {
++    slot.isOnlyCued = true;
++    return slot;
++}
++
+ WaxPad::Slot waiting(WaxPad::Slot slot, int beatsLeft) {
+     slot.isWaiting = true;
+     slot.beatsLeft = beatsLeft;
+@@ -116,6 +122,26 @@ TEST(WaxPadTest, WhileItPlaysItIsOffForAMomentOnEveryBeat) {
+     EXPECT_EQ("..xxxxxxxx..xxxxxxxx", seen);
+ }
+ 
++TEST(WaxPadTest, WhileOnlyTheDjHearsItItIsTheOtherWayRound) {
++    WaxPad pad;
++    pad.next(listenedTo(playing()), kBuffer);
++    EXPECT_EQ(State::Listening, pad.state());
++    EXPECT_EQ(4, pad.beats());
++    EXPECT_EQ(0, pad.in());
++    std::string seen;
++    for (int i = 0; i < 20; i++) {
++        pad.next(listenedTo(playing(i % 10 / 10.0)), kBuffer);
++        seen += pad.isLit() ? 'x' : '.';
++    }
++    EXPECT_EQ("xx........xx........", seen);
++    // What has no beat has one here: twice a second.
++    light(&pad, sample(), 0.1);
++    EXPECT_EQ("xxxxx....................xxxxx....................",
++            light(&pad, listenedTo(sample()), 1));
++    EXPECT_EQ(State::Listening, pad.state());
++    EXPECT_EQ(0, pad.beats());
++}
++
+ TEST(WaxPadTest, RefusedItBlinksThreeTimesAndSaysWhy) {
+     WaxPad pad;
+     light(&pad, empty(), 0.1);
+@@ -142,4 +168,23 @@ TEST(WaxPadTest, RefusedItBlinksThreeTimesAndSaysWhy) {
+     EXPECT_EQ(State::Empty, pad.state());
+ }
+ 
++TEST(WaxPadTest, WithSomethingInItItCanBeRefusedToo) {
++    WaxPad pad;
++    light(&pad, loop(), 0.1);
++    pad.refuse(6);
++    EXPECT_EQ("xxxxxx......xxxxxx......xxxxxx.....", light(&pad, loop(), 0.7));
++    EXPECT_EQ(State::Refused, pad.state());
++    EXPECT_EQ(6, pad.why());
++    light(&pad, loop(), 0.04);
++    EXPECT_EQ(State::Ready, pad.state());
++    EXPECT_EQ(0, pad.why());
++    light(&pad, playing(), 0.1);
++    pad.refuse(6);
++    light(&pad, playing(0.1), 0.5);
++    EXPECT_EQ(State::Refused, pad.state());
++    // What happens next is not kept back by that.
++    light(&pad, waiting(playing(), 2), 0.02);
++    EXPECT_EQ(State::Stopping, pad.state());
++}
++
+ } // namespace
+diff --git a/src/test/waxpads_test.cpp b/src/test/waxpads_test.cpp
+index 7e25b8d..2a948e1 100644
+--- a/src/test/waxpads_test.cpp
++++ b/src/test/waxpads_test.cpp
+@@ -8,6 +8,7 @@
+ #include <array>
+ #include <cmath>
+ #include <numeric>
++#include <random>
+ #include <vector>
+ 
+ #include "control/controlobject.h"
+@@ -1352,4 +1353,571 @@ TEST_F(WaxPadsTest, TheFifthBelongsToTheOtherDeck) {
+     EXPECT_EQ(4, get(pad(5), "wax_loop"));
+ }
+ 
++const QString kOther = QStringLiteral("[Channel2]");
++
++/// And the DJ holds the headphone CUE of the other channel, on which there is nothing.
++class WaxPadsListenTest : public WaxPadsTest {
++  protected:
++    void listen() override {
++        WaxPadsTest::listen();
++        const auto other = m_pEngine->getChannelBuffer(kOther);
++        m_phones.insert(m_phones.end(), other.begin(), other.begin() + 2 * kFrames);
++        const auto room = m_pEngine->buffer(AudioOutput(AudioPathType::Bus,
++                0,
++                mixxx::audio::ChannelCount::stereo(),
++                EngineChannel::CENTER));
++        m_room.insert(m_room.end(), room.begin(), room.begin() + 2 * kFrames);
++        compare();
++    }
++
++    const WaxSampler& sampler(int number) const {
++        return *m_pPlayerManager->getSampler(number - 1)->getEngineDeck()->waxSampler();
++    }
++    /// In this buffer the room has to hear all that is not for the DJ alone, and the DJ whatever they
++    /// listen to, but for the fades at its beginning and after its end.
++    void compare() {
++        std::array<bool, kWatched> isListenedTo{};
++        for (int i = 0; i < kWatched; i++) {
++            isListenedTo[i] = sampler(i + 1).listenedAt() == 1;
++        }
++        const bool isAsBefore = isListenedTo == m_isListenedTo;
++        m_isListenedTo = isListenedTo;
++        for (int i = 0; i < kWatched; i++) {
++            const bool isOnlyCued = sampler(i + 1).isOnlyCued();
++            m_taken += m_isInTheRoom[i] && isOnlyCued ? 1 : 0;
++            m_isInTheRoom[i] = !isOnlyCued && get(pad(i + 1), "play") > 0 &&
++                    std::any_of(m_pads[i].end() - 2 * kFrames,
++                            m_pads[i].end(),
++                            [](CSAMPLE sample) { return sample != 0; });
++        }
++        const auto first = std::ssize(m_room) - 2 * kFrames;
++        for (auto i = first; i < std::ssize(m_room); i++) {
++            CSAMPLE room = 0;
++            CSAMPLE phones = 0;
++            for (int j = 0; j < kWatched; j++) {
++                room += sampler(j + 1).isOnlyCued() ? CSAMPLE_ZERO : m_pads[j][i];
++                phones += isListenedTo[j] ? m_pads[j][i] : CSAMPLE_ZERO;
++            }
++            m_apartInTheRoom = std::max(m_apartInTheRoom, std::abs(room - m_room[i]));
++            if (isAsBefore) {
++                m_apartInThePhones = std::max(m_apartInThePhones, std::abs(phones - m_phones[i]));
++            }
++        }
++    }
++
++    static void holdCue(bool isHeld = true, const QString& group = kOther) {
++        set(group, "wax_listen", isHeld ? 1 : 0);
++    }
++    static void closeFader(const QString& group = kOther) {
++        set(group, "wax_mixer_fader", 0);
++    }
++    void nextBuffer() {
++        play(now() + 0.011);
++    }
++    /// That is heard nowhere since then.
++    void expectQuiet(const std::vector<CSAMPLE>& sound, double from) const {
++        EXPECT_EQ(0, loudest(sound, from, beat() + 1, m_record.beat));
++    }
++
++    /// Hands without a plan, at three pads. For the room as well, or never without the cue held.
++    void playAround(bool isForTheRoomToo, int times) {
++        m_record.sound = TestRecord(m_record.beat, 140).sound; // the same one, and it goes on
++        static unsigned s_seed = 31;                           // with --gtest_repeat they do something else every time
++        SCOPED_TRACE(s_seed);
++        std::mt19937 random(s_seed++);
++        const auto lot = [&random](unsigned of) {
++            return static_cast<int>(random() % of);
++        };
++        std::array<bool, 3> isDown{};
++        std::array<double, 3> since{};
++        bool isHeld = false;
++        for (int i = 0; i < times; i++) {
++            const int what = lot(20);
++            if (what < 11) {
++                const int number = lot(3);
++                if (since[number] == now()) {
++                    nextBuffer(); // no finger is that fast
++                }
++                since[number] = now();
++                if (isDown[number]) {
++                    letGo(number + 1);
++                } else if (isHeld || isForTheRoomToo) {
++                    press(number + 1);
++                } else {
++                    continue;
++                }
++                isDown[number] = !isDown[number];
++            } else if (what < 16) {
++                isHeld = !isHeld;
++                holdCue(isHeld);
++            } else if (what < 18) {
++                set(kOther, "wax_mixer_fader", lot(3) == 0 ? 0.4 : 0);
++            } else if (what == 18) {
++                set("[Wax]", "take", lot(3) == 0 ? 0 : 1);
++            } else {
++                set(kDeck, "wax_parts_of", 0);
++            }
++            if (lot(3) > 0) {
++                play(now() + 0.003 * lot(200));
++            }
++        }
++        for (int number = 1; number <= 3; number++) {
++            letGo(number);
++        }
++        holdCue(false);
++        set("[Wax]", "take", 1);
++        set(kDeck, "wax_parts_of", 0);
++        play(now() + 0.05);
++        for (int number = 1; number <= kWatched; number++) {
++            EXPECT_FALSE(sampler(number).isOnlyCued()) << number;
++            EXPECT_EQ(-1, sampler(number).listenedAt()) << number;
++        }
++    }
++
++    std::vector<CSAMPLE> m_phones;
++    std::vector<CSAMPLE> m_room;
++    std::array<bool, kWatched> m_isListenedTo{};
++    std::array<bool, kWatched> m_isInTheRoom{}; // it goes on playing there
++    int m_taken{};                              // from the room
++    float m_apartInTheRoom{};
++    float m_apartInThePhones{};
++};
++
++TEST_F(WaxPadsListenTest, WithTheCueHeldOnlyTheDjHearsIt) {
++    beginBar();
++    fill(1, 8);
++    closeFader();
++    playTo(45.3);
++    EXPECT_EQ(0, loudest(m_phones, 0, 45.3, m_record.beat));
++    holdCue();
++    press(1);
++    nextBuffer();
++    EXPECT_EQ(State::Listening, stateOf(1));
++    EXPECT_EQ(8, get(pad(1), "wax_pad_beats"));
++    letGo(1);
++    playTo(53.5);
++    EXPECT_EQ(State::Listening, stateOf(1));
++    for (int i = 46; i < 53; i++) {
++        EXPECT_EQ(i % 4 + 1, kickAt(m_phones, i)) << i;
++    }
++    // It is that sampler and nothing else, and as loud.
++    const auto first = 2 * static_cast<std::ptrdiff_t>(45.5 * m_record.beat);
++    EXPECT_TRUE(std::equal(m_phones.begin() + first, m_phones.end(), m_pads[0].begin() + first));
++    expectQuiet(m_room, 0);
++    EXPECT_TRUE(isRecord(29, 53.5));
++    // Nobody is to go by it.
++    EXPECT_EQ(0, get(pad(1), "wax_leads"));
++    EXPECT_TRUE(m_pPlayerManager->getSampler(0)->getEngineDeck()->waxSampler()->isOnlyCued());
++
++    holdCue(false);
++    nextBuffer();
++    const double end = beat();
++    play(now() + 0.05);
++    EXPECT_EQ(State::Ready, stateOf(1));
++    EXPECT_EQ(0, get(pad(1), "play"));
++    EXPECT_FALSE(m_pPlayerManager->getSampler(0)->getEngineDeck()->waxSampler()->isOnlyCued());
++    playTo(57.3);
++    expectQuiet(m_phones, end);
++    // In the room it is as ever: with the next one, and all of it.
++    tap(1);
++    EXPECT_EQ(State::Starting, stateOf(1));
++    playTo(63.5);
++    expectQuiet(m_phones, end);
++    EXPECT_EQ(0, loudest(m_room, 0, 59.5, m_record.beat));
++    for (int i = 60; i < 63; i++) {
++        EXPECT_EQ(i % 4 + 1, kickAt(m_room, i)) << i;
++    }
++}
++
++TEST_F(WaxPadsListenTest, ItBeginsAtOnceWhereverInTheBarThatIs) {
++    beginBar();
++    fill(1, 4);
++    closeFader();
++    holdCue();
++    for (const double part : {0.1, 1.35, 2.6, 3.9}) {
++        SCOPED_TRACE(part);
++        playTo(4 * std::ceil(beat() / 4) + part);
++        const double from = beat();
++        tap(1);
++        EXPECT_EQ(State::Listening, stateOf(1));
++        playTo(from + 2.2);
++        const int next = static_cast<int>(std::ceil(from));
++        EXPECT_EQ(next % 4 + 1, kickAt(m_phones, next));
++        tap(1);
++        EXPECT_EQ(State::Ready, stateOf(1));
++        EXPECT_EQ(0, get(pad(1), "play"));
++    }
++    // Never on its way to there, as it is when it starts with the bar.
++    for (const State state : m_states[0]) {
++        EXPECT_NE(State::Starting, state);
++        EXPECT_NE(State::Playing, state);
++    }
++    expectQuiet(m_room, 0);
++}
++
++TEST_F(WaxPadsListenTest, OnTheDecksOwnChannelItIsHeardInsteadOfTheRecord) {
++    beginBar();
++    fill(1, 4);
++    closeFader(kDeck);
++    set(kDeck, "wax_mixer_trim", 2); // then it is not the same as the record
++    playTo(42);
++    EXPECT_TRUE(isRecord(29, 42));
++    holdCue(true, kDeck);
++    tap(1);
++    playTo(46);
++    const auto first = 2 * static_cast<std::ptrdiff_t>(42.5 * m_record.beat);
++    float most = 0;
++    for (std::ptrdiff_t i = first; i < std::ssize(m_deck); i++) {
++        ASSERT_NEAR(m_pads[0][i] / 2, m_deck[i], 1e-6);
++        most = std::max(most, std::abs(m_deck[i]));
++    }
++    EXPECT_LT(0.1, most);
++    holdCue(false, kDeck);
++    play(now() + 0.05);
++    const double back = beat();
++    playTo(50);
++    EXPECT_TRUE(isRecord(back, 50)); // it has gone on meanwhile
++    expectQuiet(m_room, 0);
++    expectQuiet(m_phones, 0);
++}
++
++TEST_F(WaxPadsListenTest, OneAtATimeAndPressedAgainNotAnyMore) {
++    beginBar();
++    fill(1, 4);
++    fill(2, 8);
++    closeFader();
++    holdCue();
++    tap(1);
++    play(now() + 1);
++    EXPECT_EQ(State::Listening, stateOf(1));
++    press(2);
++    play(now() + 0.05);
++    EXPECT_EQ(State::Ready, stateOf(1));
++    EXPECT_EQ(State::Listening, stateOf(2));
++    letGo(2);
++    EXPECT_EQ(0, get(pad(1), "play"));
++    play(now() + 0.5);
++    const auto last = std::ssize(m_phones) - 2 * 4800;
++    EXPECT_TRUE(std::equal(m_phones.begin() + last, m_phones.end(), m_pads[1].begin() + last));
++    EXPECT_LT(0.1, loudest(m_phones, beat() - 1, beat(), m_record.beat));
++    tap(2);
++    play(now() + 0.05);
++    const double end = beat();
++    EXPECT_EQ(State::Ready, stateOf(2));
++    play(now() + 1);
++    expectQuiet(m_phones, end);
++    expectQuiet(m_room, 0);
++    // An empty one has nothing to listen to, and takes nothing now.
++    tap(3);
++    EXPECT_EQ(State::Empty, stateOf(3));
++}
++
++TEST_F(WaxPadsListenTest, WhatTheRoomHearsItGoesOnHearing) {
++    beginBar();
++    fill(1, 4);
++    closeFader();
++    playTo(4 * std::ceil(beat() / 4) + 2.3);
++    tap(1);
++    // It waits for its bar, and that is what it does.
++    EXPECT_EQ(State::Starting, stateOf(1));
++    holdCue();
++    tap(1);
++    EXPECT_EQ(State::Starting, stateOf(1));
++    holdCue(false);
++    ASSERT_TRUE(playUntilItIs(State::Playing, 1));
++    play(now() + 1);
++    expectQuiet(m_phones, 0);
++    holdCue();
++    tap(1);
++    EXPECT_EQ(State::Playing, stateOf(1));
++    EXPECT_FALSE(m_pPlayerManager->getSampler(0)->getEngineDeck()->waxSampler()->isOnlyCued());
++    play(now() + 2);
++    const auto last = std::ssize(m_phones) - 2 * 48000;
++    EXPECT_TRUE(std::equal(m_phones.begin() + last, m_phones.end(), m_room.begin() + last));
++    EXPECT_TRUE(std::equal(m_phones.begin() + last, m_phones.end(), m_pads[0].begin() + last));
++    holdCue(false);
++    nextBuffer();
++    nextBuffer();
++    const double end = beat();
++    playTo(end + 5);
++    expectQuiet(m_phones, end);
++    EXPECT_EQ(State::Playing, stateOf(1));
++    EXPECT_EQ(static_cast<int>(beat() - 1) % 4 + 1, kickAt(m_room, std::floor(beat() - 1)));
++    // It ends with its bar, also while somebody listens to it.
++    playTo(4 * std::ceil(beat() / 4) + 2.5);
++    tap(1);
++    EXPECT_EQ(State::Stopping, stateOf(1));
++    holdCue();
++    tap(1);
++    EXPECT_EQ(State::Stopping, stateOf(1));
++    ASSERT_TRUE(playUntilItIs(State::Ready, 1));
++    nextBuffer();
++    const double over = beat();
++    play(now() + 1);
++    expectQuiet(m_phones, over);
++    expectQuiet(m_room, over);
++}
++
++TEST_F(WaxPadsListenTest, WithTheFaderUpNobodyListensThereAndItSaysSo) {
++    int loads = 0;
++    ControlProxy selected(ConfigKey(pad(1), "LoadSelectedTrack"));
++    QObject context;
++    selected.connectValueChanged(&context, [&loads](double value) { loads += value > 0; });
++    beginBar();
++    fill(1, 4);
++    set(kDeck, "passthrough", 0); // then an empty one loads what is selected
++    play(now() + 0.1);
++    holdCue();
++    tap(1);
++    EXPECT_EQ(State::Refused, stateOf(1));
++    EXPECT_EQ(7, get(pad(1), "wax_pad_why")); // nobody knows where it is
++    set(kOther, "wax_mixer_fader", 0.5);
++    tap(1);
++    EXPECT_EQ(State::Refused, stateOf(1));
++    EXPECT_EQ(6, get(pad(1), "wax_pad_why"));
++    play(now() + 1);
++    EXPECT_EQ(State::Ready, stateOf(1));
++    EXPECT_EQ(0, get(pad(1), "wax_pad_why"));
++    EXPECT_EQ(0, get(pad(1), "play"));
++    EXPECT_EQ(0, loads);
++    EXPECT_EQ(4, get(pad(1), "wax_loop"));
++    expectQuiet(m_phones, 0);
++    expectQuiet(m_room, 0);
++}
++
++TEST_F(WaxPadsListenTest, AsTheFaderOpensItIsGone) {
++    beginBar();
++    fill(1, 4);
++    closeFader();
++    holdCue();
++    tap(1);
++    play(now() + 1);
++    ASSERT_EQ(State::Listening, stateOf(1));
++    set(kOther, "wax_mixer_fader", 0.02);
++    nextBuffer();
++    const double end = beat();
++    play(now() + 1);
++    EXPECT_EQ(State::Ready, stateOf(1));
++    expectQuiet(m_phones, end);
++    expectQuiet(m_room, 0);
++    // Closed again it does not come back by itself.
++    closeFader();
++    play(now() + 1);
++    EXPECT_EQ(State::Ready, stateOf(1));
++    expectQuiet(m_phones, end);
++}
++
++TEST_F(WaxPadsListenTest, TurnedDownToNothingItIsHeardAllTheSame) {
++    beginBar();
++    fill(1, 4);
++    closeFader();
++    tap(1);
++    ASSERT_TRUE(playUntilItIs(State::Playing, 1));
++    turnKnob(pad(1), 0);
++    play(now() + 0.5);
++    EXPECT_EQ(State::Ready, stateOf(1));
++    const double from = beat();
++    holdCue();
++    tap(1);
++    EXPECT_EQ(State::Listening, stateOf(1));
++    playTo(from + 3);
++    EXPECT_LT(0.2, loudest(m_phones, from + 1, from + 3, m_record.beat));
++    expectQuiet(m_room, from);
++}
++
++TEST_F(WaxPadsListenTest, ASampleToo) {
++    beginBar();
++    loadAndWait(m_pPlayerManager->getSampler(0), song());
++    closeFader();
++    holdCue();
++    press(1);
++    nextBuffer();
++    EXPECT_EQ(State::Listening, stateOf(1));
++    letGo(1);
++    play(now() + 1);
++    EXPECT_EQ(State::Listening, stateOf(1));
++    EXPECT_EQ(1, get(pad(1), "play"));
++    EXPECT_LT(0.1, loudest(m_phones, beat() - 1, beat(), m_record.beat));
++    holdCue(false);
++    nextBuffer();
++    const double end = beat();
++    play(now() + 0.05);
++    EXPECT_EQ(State::Sample, stateOf(1));
++    play(now() + 0.5);
++    EXPECT_EQ(0, get(pad(1), "play"));
++    EXPECT_GT(0.01, get(pad(1), "playposition")); // back at its cue
++    expectQuiet(m_phones, end);
++    expectQuiet(m_room, 0);
++    // From its cue every time.
++    holdCue();
++    tap(1);
++    EXPECT_GT(0.01, get(pad(1), "playposition"));
++    EXPECT_EQ(State::Listening, stateOf(1));
++}
++
++TEST_F(WaxPadsListenTest, ItsPartsCanBeTurnedOffBeforeTheRoomHearsIt) {
++    beginBar();
++    fillWithParts(1); // all of it is vocals
++    closeFader();
++    holdCue();
++    press(1);
++    nextBuffer();
++    nextBuffer();
++    EXPECT_EQ(State::Listening, stateOf(1)); // at once, and not only when it is let go of
++    play(now() + 0.45);
++    EXPECT_EQ(1, get(kDeck, "wax_parts_of"));
++    EXPECT_EQ(State::Part, stateOf(1));
++    letGo(1);
++    play(now() + 1);
++    EXPECT_LT(0.1, loudest(m_phones, beat() - 1, beat(), m_record.beat));
++    tap(3);
++    EXPECT_EQ(0, get(pad(1), "wax_part_3"));
++    play(now() + 0.1);
++    const double off = beat();
++    play(now() + 1);
++    expectQuiet(m_phones, off);
++    tap(3);
++    play(now() + 1);
++    EXPECT_LT(0.1, loudest(m_phones, beat() - 1, beat(), m_record.beat));
++    set(kDeck, "wax_parts_of", 0);
++    play(now() + 0.02);
++    EXPECT_EQ(State::Listening, stateOf(1));
++    // Held once more that leads to them again, and it plays on.
++    press(1);
++    play(now() + 0.45);
++    EXPECT_EQ(1, get(kDeck, "wax_parts_of"));
++    letGo(1);
++    play(now() + 0.1);
++    EXPECT_EQ(1, get(pad(1), "play"));
++    set(kDeck, "wax_parts_of", 0);
++    play(now() + 0.02);
++    // Tapped it stops.
++    tap(1);
++    play(now() + 0.05);
++    EXPECT_EQ(State::Ready, stateOf(1));
++    expectQuiet(m_room, 0);
++}
++
++TEST_F(WaxPadsListenTest, LetGoOfAfterTheCueAPadDoesNothing) {
++    beginBar();
++    fillWithParts(1);
++    closeFader();
++    for (const bool isListenedTo : {false, true}) {
++        SCOPED_TRACE(isListenedTo);
++        holdCue();
++        if (isListenedTo) {
++            tap(1);
++        }
++        press(1);
++        play(now() + 0.1);
++        ASSERT_EQ(State::Listening, stateOf(1));
++        holdCue(false);
++        play(now() + 0.05);
++        letGo(1);
++        play(now() + 3);
++        EXPECT_EQ(State::Ready, stateOf(1));
++        EXPECT_EQ(0, get(pad(1), "play"));
++    }
++    expectQuiet(m_room, 0);
++}
++
++TEST_F(WaxPadsListenTest, WhatIsPressedWithTheCueHeldIsNeverForTheRoom) {
++    beginBar();
++    fill(1, 4);
++    closeFader();
++    // The cue is let go of before the audio thread has looked.
++    holdCue();
++    press(1);
++    holdCue(false);
++    play(now() + 0.05);
++    EXPECT_EQ(State::Ready, stateOf(1));
++    letGo(1);
++    play(now() + 3);
++    EXPECT_EQ(0, get(pad(1), "play"));
++    expectQuiet(m_room, 0);
++    // And what is pressed before that is for the room.
++    playTo(4 * std::ceil(beat() / 4) + 2.3);
++    press(1);
++    holdCue();
++    play(now() + 0.05);
++    EXPECT_EQ(State::Starting, stateOf(1));
++}
++
++TEST_F(WaxPadsListenTest, WhateverEndsItTheRoomHearsNothing) {
++    beginBar();
++    fill(1, 4);
++    fill(2, 4);
++    closeFader();
++    holdCue();
++    // It is emptied.
++    tap(1);
++    play(now() + 0.5);
++    clear(1);
++    EXPECT_EQ(State::Empty, stateOf(1));
++    play(now() + 0.5);
++    EXPECT_EQ(0, get(pad(1), "track_loaded"));
++    // The pads are switched off.
++    tap(2);
++    play(now() + 0.5);
++    ASSERT_EQ(1, get(pad(2), "play"));
++    set("[Wax]", "take", 0);
++    nextBuffer();
++    nextBuffer();
++    EXPECT_EQ(0, get(pad(2), "play"));
++    const double off = beat();
++    play(now() + 0.5);
++    expectQuiet(m_phones, off);
++    set("[Wax]", "take", 1);
++    play(now() + 0.5);
++    EXPECT_EQ(State::Ready, stateOf(2));
++    // Or something else is loaded there.
++    tap(2);
++    play(now() + 0.5);
++    ASSERT_EQ(State::Listening, stateOf(2));
++    loadAndWait(m_pPlayerManager->getSampler(1), song());
++    play(now() + 0.5);
++    EXPECT_EQ(State::Sample, stateOf(2));
++    expectQuiet(m_room, 0);
++}
++
++TEST_F(WaxPadsListenTest, WhateverIsDoneWithTheCueHeldTheRoomHearsNothing) {
++    beginBar();
++    fillWithParts(1);
++    fill(2, 8);
++    loadAndWait(m_pPlayerManager->getSampler(2), song());
++    playAround(false, 400);
++    EXPECT_LT(0.1, loudest(m_phones, 29, beat(), m_record.beat));
++    EXPECT_GT(1e-6, m_apartInThePhones);
++    expectQuiet(m_room, 0);
++    EXPECT_TRUE(isRecord(29, beat()));
++}
++
++TEST_F(WaxPadsListenTest, WhateverIsDoneTheRoomHearsAllThatIsForTheRoom) {
++    beginBar();
++    fillWithParts(1);
++    fill(2, 8);
++    loadAndWait(m_pPlayerManager->getSampler(2), song());
++    playAround(true, 400);
++    EXPECT_LT(0.1, loudest(m_phones, 29, beat(), m_record.beat));
++    EXPECT_LT(0.1, loudest(m_room, 29, beat(), m_record.beat));
++    EXPECT_GT(1e-6, m_apartInThePhones);
++    EXPECT_GT(1e-6, m_apartInTheRoom);
++    EXPECT_EQ(0, m_taken);
++}
++
++TEST_F(WaxPadsListenTest, WithoutTheSwitchThePadsAreAsEver) {
++    beginBar();
++    fill(1, 4);
++    closeFader();
++    set("[Wax]", "listen", 0);
++    holdCue();
++    playTo(4 * std::ceil(beat() / 4) + 2.3);
++    tap(1);
++    EXPECT_EQ(State::Starting, stateOf(1));
++    ASSERT_TRUE(playUntilItIs(State::Playing, 1));
++    play(now() + 1);
++    EXPECT_LT(0.1, loudest(m_room, beat() - 1, beat(), m_record.beat));
++    expectQuiet(m_phones, 0);
++}
++
+ } // namespace
+diff --git a/src/test/waxsplit_test.cpp b/src/test/waxsplit_test.cpp
+index de272a1..ee7e708 100644
+--- a/src/test/waxsplit_test.cpp
++++ b/src/test/waxsplit_test.cpp
+@@ -6,6 +6,7 @@
+ #include <array>
+ #include <cmath>
+ #include <memory>
++#include <utility>
+ #include <vector>
+ 
+ #include "control/controlobject.h"
+@@ -38,6 +39,12 @@ class WaxSplitTest : public MixxxTest {
+                     false,
+                     false,
+                     -1.0);
++            m_trims[deck] = std::make_unique<ControlObject>(
++                    ConfigKey(group(deck), QStringLiteral("wax_mixer_trim")),
++                    true,
++                    false,
++                    false,
++                    1.0);
+         }
+         m_pSplit = std::make_unique<WaxSplit>();
+         m_wasOnAtFirst = ControlObject::get(ConfigKey("[Wax]", "split"));
+@@ -69,6 +76,10 @@ class WaxSplitTest : public MixxxTest {
+                 }
+             }
+             fill(&m_samplersOut, m_samplers);
++            for (const auto& [deck, frame] : m_listenedTo) {
++                fill(&m_listened, frame);
++                m_pSplit->listen(deck, m_listened);
++            }
+             m_pSplit->process(
+                     {WaxSplit::Output{m_out[0], m_isActive[0]},
+                             WaxSplit::Output{m_out[1], m_isActive[1]}},
+@@ -102,6 +113,7 @@ class WaxSplitTest : public MixxxTest {
+     }
+ 
+     std::array<std::unique_ptr<ControlObject>, WaxSplit::kDecks> m_faders;
++    std::array<std::unique_ptr<ControlObject>, WaxSplit::kDecks> m_trims;
+     std::unique_ptr<WaxSplit> m_pSplit;
+     double m_wasOnAtFirst{-1};
+     std::array<Frame, WaxSplit::kDecks> m_own{{{0.2f, 0.4f}, {0.1f, 0.3f}}};
+@@ -110,6 +122,9 @@ class WaxSplitTest : public MixxxTest {
+     std::array<std::vector<CSAMPLE>, WaxSplit::kDecks> m_out{
+             std::vector<CSAMPLE>(2 * kBuffer), std::vector<CSAMPLE>(2 * kBuffer)};
+     std::vector<CSAMPLE> m_samplersOut = std::vector<CSAMPLE>(2 * kBuffer);
++    // What the DJ listens to, and in the place of which deck.
++    std::vector<std::pair<int, Frame>> m_listenedTo;
++    std::vector<CSAMPLE> m_listened = std::vector<CSAMPLE>(2 * kBuffer);
+     std::array<Frame, WaxSplit::kDecks> m_last;
+     std::array<CSAMPLE, WaxSplit::kDecks> m_jump{};
+ };
+@@ -295,6 +310,79 @@ TEST_F(WaxSplitTest, ADeckWithNothingOnItIsSilent) {
+     expectOut(1, {0, 0});
+ }
+ 
++TEST_F(WaxSplitTest, WhatTheDjListensToIsInTheDecksPlace) {
++    ControlObject::set(ConfigKey("[Wax]", "split"), 0);
++    m_faders[0]->set(0);
++    play(0.1);
++    expectOwn(0);
++    m_jump = {};
++    m_listenedTo = {{0, {-0.3f, 0.5f}}};
++    play(0.011);
++    expectOut(0, {-0.3f, 0.5f});
++    expectOwn(1);
++    play(1);
++    expectOut(0, {-0.3f, 0.5f});
++    // One stops with the same buffer as another one starts.
++    m_listenedTo = {{0, {-0.2f, 0.3f}}, {0, {-0.1f, 0.2f}}};
++    play(0.011);
++    expectOut(0, {-0.3f, 0.5f});
++    // From one to the other in no less than 5 ms.
++    EXPECT_GT(0.5f / 200, m_jump[0]);
++    // And back, once that has faded out.
++    m_listenedTo = {{0, {0, 0}}};
++    play(0.011);
++    expectOut(0, {0, 0});
++    m_jump[0] = 0;
++    m_listenedTo.clear();
++    play(0.011);
++    expectOwn(0);
++    EXPECT_GT(0.4f / 200, m_jump[0]);
++    EXPECT_EQ(0, m_jump[1]);
++}
++
++TEST_F(WaxSplitTest, TheTrimDoesNotMakeThatLouder) {
++    ControlObject::set(ConfigKey("[Wax]", "split"), 0);
++    m_faders[1]->set(0);
++    m_listenedTo = {{1, {0.3f, 0.5f}}};
++    m_trims[1]->set(2);
++    play(0.1);
++    expectOut(1, {0.15f, 0.25f});
++    // But what it makes softer is softer, or it could be too loud for what goes to the mixer.
++    m_trims[1]->set(0.5);
++    play(0.1);
++    expectOut(1, {0.3f, 0.5f});
++}
++
++TEST_F(WaxSplitTest, WithSplitCueThatIsOnTheLeft) {
++    m_faders[0]->set(0);
++    play(1.2);
++    ASSERT_EQ(1, get(0, "wax_split"));
++    m_listenedTo = {{0, {0.5f, 0.1f}}};
++    play(0.1);
++    expectOut(0, {0.3f, 0.2f + 0.04f});
++    m_listenedTo = {{0, {0.7f, 0.1f}}};
++    play(0.1);
++    expectOut(0, {0.4f, 0.2f + 0.04f});
++    expectOwn(1);
++    m_listenedTo.clear();
++    play(0.1);
++    expectOut(0, {0.3f, 0.2f + 0.04f});
++}
++
++TEST_F(WaxSplitTest, WithNothingOnTheDeckOneCanListenToo) {
++    ControlObject::set(ConfigKey("[Wax]", "split"), 0);
++    m_faders[0]->set(0);
++    m_isActive[0] = false;
++    fill(&m_out[0], {0, 0});
++    play(0.1);
++    m_listenedTo = {{0, {0.4f, 0.2f}}};
++    play(0.1);
++    expectOut(0, {0.4f, 0.2f});
++    m_listenedTo.clear();
++    play(0.1);
++    expectOut(0, {0, 0});
++}
++
+ /// In the engine, with two records on. The second one is half as loud.
+ class WaxSplitCueTest : public WaxMixxxTest {
+   protected:
+diff --git a/src/test/wwaxpad_test.cpp b/src/test/wwaxpad_test.cpp
+index 5374e01..a189c8c 100644
+--- a/src/test/wwaxpad_test.cpp
++++ b/src/test/wwaxpad_test.cpp
+@@ -152,7 +152,8 @@ TEST_F(WWaxPadTest, SaysWhatThePadDoes) {
+             {State::Ready, "ready"},
+             {State::Starting, "in 3"},
+             {State::Playing, "playing"},
+-            {State::Stopping, "ends in 3"}};
++            {State::Stopping, "ends in 3"},
++            {State::Listening, "listening"}};
+     for (const auto& [state, expected] : words) {
+         setState(state);
+         EXPECT_QSTRING_EQ(expected, m_pWidget->words());
+@@ -172,7 +173,9 @@ TEST_F(WWaxPadTest, SaysWhyThereIsNothing) {
+             {2, "beat lost"},
+             {3, "needle up"},
+             {4, "not kept"},
+-            {5, "busy"}};
++            {5, "busy"},
++            {6, "fader up"},
++            {7, "fader?"}};
+     for (const auto& [why, expected] : words) {
+         set(QStringLiteral("wax_pad_why"), why);
+         EXPECT_QSTRING_EQ(expected, m_pWidget->words());
+@@ -347,6 +350,23 @@ TEST_F(WWaxPadTest, ALineGoesThroughItWhileItPlays) {
+     EXPECT_EQ(-1, lineIn(picture(), m_left));
+ }
+ 
++// It plays as well, but the room does not hear it: then nothing of the field is lit.
++TEST_F(WWaxPadTest, WhileOnlyTheDjHearsItThereIsTheLineWithoutTheLight) {
++    hold(makeLoop());
++    setState(State::Listening);
++    set(QStringLiteral("play"), 1);
++    const double frames = WaxRound::kBefore + kLoop;
++    set(QStringLiteral("playposition"), (WaxRound::kBefore + 0.5 * kLoop) / frames);
++    for (const int lamp : {0, 1}) {
++        set(QStringLiteral("wax_pad_lamp"), lamp);
++        const QImage image = picture();
++        EXPECT_NE(kPlaying, image.pixelColor(0, 40));
++        EXPECT_NE(kPlaying, image.pixelColor(1, 1));
++        EXPECT_LT(1000, count(image, kPlaying, m_right));
++        EXPECT_LT(38, count(image, kReady, QRect(4 + 116 - 4, 30, 8, 40)));
++    }
++}
++
+ TEST_F(WWaxPadTest, BlinksWithTheLamp) {
+     hold(makeLoop());
+     setState(State::Starting);
+diff --git a/src/widget/wwaxpad.cpp b/src/widget/wwaxpad.cpp
+index abf9a49..6088b82 100644
+--- a/src/widget/wwaxpad.cpp
++++ b/src/widget/wwaxpad.cpp
+@@ -113,13 +113,14 @@ State WWaxPad::state() const {
+ 
+ bool WWaxPad::isPlaying() const {
+     return state() == State::Playing || state() == State::Stopping ||
+-            (state() == State::Sample && m_pPlay->toBool());
++            state() == State::Listening || (state() == State::Sample && m_pPlay->toBool());
+ }
+ 
+ bool WWaxPad::isLit() const {
+     switch (state()) {
+     case State::Empty:
+     case State::Ready:
++    case State::Listening: // the room does not hear it
+         return false;
+     case State::Starting:
+     case State::Stopping:
+@@ -148,6 +149,7 @@ QColor WWaxPad::color() const {
+     case State::Starting:
+     case State::Playing:
+     case State::Stopping:
++    case State::Listening:
+         return m_playingColor;
+     case State::Sample:
+         return isPlaying() ? m_playingColor : m_readyColor;
+@@ -172,6 +174,8 @@ QString WWaxPad::words() const {
+         return tr("playing");
+     case State::Stopping:
+         return tr("ends in %1", "so many beats").arg(in);
++    case State::Listening:
++        return tr("listening", "in the headphones, and the room does not hear it");
+     case State::Refused:
+         switch (static_cast<Why>(static_cast<int>(m_pWhy->get()))) {
+         case Why::None:
+@@ -186,6 +190,10 @@ QString WWaxPad::words() const {
+             return tr("not kept");
+         case Why::Busy:
+             return tr("busy");
++        case Why::FaderUp:
++            return tr("fader up");
++        case Why::FaderUnknown:
++            return tr("fader?");
+         }
+         break;
+     case State::Sample:
+@@ -240,8 +248,8 @@ void WWaxPad::changed() {
+ }
+ 
+ void WWaxPad::lampChanged() {
+-    // While it plays that is every beat.
+-    if (state() != State::Playing) {
++    // While it plays that is every beat, and not to be seen here.
++    if (state() != State::Playing && state() != State::Listening) {
+         update();
+     }
+ }
+-- 
+2.50.0
+

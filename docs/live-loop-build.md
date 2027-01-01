@@ -11,7 +11,7 @@ samplers take such loops by themselves, unheard, start them with the bar, and ca
 
 ## Where it is
 
-Three repositories, a branch `live-loop` in each. Mixxx's is on the owner's Mac only, and all of it is in the patches 0024 to 0030 (below).
+Three repositories, a branch `live-loop` in each. Mixxx's is on the owner's Mac only, and all of it is in the patches 0024 to 0031 (below).
 
 | | |
 |---|---|
@@ -19,7 +19,7 @@ Three repositories, a branch `live-loop` in each. Mixxx's is on the owner's Mac 
 | Mixxx: the throw | `WaxThrow` (the deck's side of it), `WaxCatcher` (the sampler as the deck sees it), `WaxRound` and `WaxShelf` (one round of the loop, as a file), `src/mixer/waxlooploader` (makes a track of the file and loads it, on the main thread), `WaxSampler` (the sampler's side), `WaxEncore`, `WaxPace`, `WaxCompany` and `WaxDeckBeat` (a loop played another time: when it starts, how it keeps up, with whom, and what a deck's beat is). In Mixxx's own code: `EngineBuffer::playExactlyFrom()`, `isCached()` and `keepCached()` |
 | Mixxx: the pads | `WaxTake` (what a pad takes from the record), `WaxPad` (what it shows), `WaxSamplerPad` (what a press does), `WaxGiven` (the loops that a deck has given away, and where their one is), `WaxTwin` and `WaxTwins` (hear how far a loop is off its own record), `src/mixer/waxstoredloop` (reads a loop's file again), `src/widget/wwaxpad` (the skin's `<WaxPad>`: a field of the strip). All of them together, with all of Mixxx but its windows: `src/test/waxpads_test.cpp` |
 | Mixxx: the parts | `WaxParts` (a loop less what is off), `WaxHandover` (from the main thread to the audio thread and back), `src/mixer/waxpartsloader` (asks for the parts, and gets them). In Mixxx's own code: `CachingReader::read()` lets `WaxParts` have what it has read |
-| Mixxx: split cue | `WaxSplit`, called at the end of `EngineMixer::process()` |
+| Mixxx: the headphones | `WaxSplit`, called at the end of `EngineMixer::process()` (split cue, and a pad in the place of a deck), and `WaxListen` (which pad that is) |
 | djm-t1-linux | `bpm/`: the detector, also as a library (`djmt1_bpm.h`). Mixxx has a copy in `lib/djmt1-bpm`; **change it here and copy it over**. The mapping: `tools/mapping-studio/mapping_studio/banks.py`, `profiles/djm-t1-custom.json` |
 | this one | the skin (`deck.xml`, `options.xml`, `waveform.xml`, the strip in `pads.xml`), `pi/stems` (takes loops apart), `pi/panel-link` (SYNC), `pi/kiosk` (which Mixxx), `pc/build/mac-mixxx.sh`, `pc/deploy-extras.sh`. The designs, with what was decided by whom: `docs/superpowers/specs/2026-12-31-*` |
 
@@ -27,10 +27,10 @@ Mixxx's branch, from the appliance's own and [the patches](../skin/patches/READM
 
 ```sh
 git -C ../mixxx switch -c live-loop origin/appliance/integration-skin
-git -C ../mixxx am "$PWD"/skin/patches/002[4-9]-*.patch "$PWD"/skin/patches/0030-*.patch
+git -C ../mixxx am "$PWD"/skin/patches/002[4-9]-*.patch "$PWD"/skin/patches/003[01]-*.patch
 ```
 
-0024 is the whole branch in one commit as it was on the morning of 31 December 2026, and 0029 the pads, the parts and split cue in another. 0030 has nothing to do with records: it is for Rubber Band.
+0024 is the whole branch in one commit as it was on the morning of 31 December 2026, and 0029 the pads, the parts and split cue in another. 0030 has nothing to do with records: it is for Rubber Band. 0031 is a pad in the headphones.
 A change after that is a patch of its own.
 
 ## Rules
@@ -137,8 +137,8 @@ only of the record under it and of the next one.
 | `[ChannelN],wax_can_take` | 1 while the samplers of that deck can take from its record |
 | `[SamplerN],wax_pad` | 1 when its pad is pressed, 0 when it is let go of: a button of the mixer, or a finger on the screen |
 | `[SamplerN],wax_pad_clear` | the same with SHIFT |
-| `[SamplerN],wax_pad_state` | 0 empty, 1 taking, 2 ready, 3 about to start, 4 playing, 5 about to stop, 6 refused (for a moment), 7 a sample that is no loop, 8 it stands for a part of another one's loop |
-| `[SamplerN],wax_pad_why` | why it was refused: 1 no beat, 2 the beat was lost, 3 the needle was up too soon, 4 it could not be kept, 5 the deck's loop is just on its way to another pad |
+| `[SamplerN],wax_pad_state` | 0 empty, 1 taking, 2 ready, 3 about to start, 4 playing, 5 about to stop, 6 refused (for a moment), 7 a sample that is no loop, 8 it stands for a part of another one's loop, 9 it plays, and only the DJ hears it |
+| `[SamplerN],wax_pad_why` | why it was refused: 1 no beat, 2 the beat was lost, 3 the needle was up too soon, 4 it could not be kept, 5 the deck's loop is just on its way to another pad; and for the headphones 6 that channel's fader is up, 7 nobody has said where it is |
 | `[SamplerN],wax_pad_lamp` | its light. The mixer's lights and the strip go by it |
 | `[SamplerN],wax_pad_beats`, `_fill`, `_in` | beats of what is in there or coming; how much of that is there, 0 to 1; so many beats until it starts or stops |
 | `[SamplerN],wax_pad_from`, `_length` | while it takes: which piece of the record, in frames of the deck's `WaxLane`, for the picture |
@@ -154,6 +154,9 @@ only of the record under it and of the next one.
 | `[Wax],split` | the switch; kept; **0** to begin with |
 | `[ChannelN],wax_can_split` | 1: the fader is down and the room hears something; 2: the switch is on and nobody has said where the fader is; else 0 |
 | `[ChannelN],wax_split` | 1 while it is split. A button: pressed, it goes on or off for as long as the fader stays down |
+| **A pad in the headphones** | |
+| `[Wax],listen` | the switch; kept; 1 to begin with. It needs `take` |
+| `[ChannelN],wax_listen` | 1 while the headphone CUE of that channel is held. The mapping writes it, and 0 when it starts and when it ends. Only for decks 1 and 2 |
 
 ## What the grid believes
 
@@ -531,6 +534,31 @@ the right, over 10 ms. The first message that the fader is not at 0 takes it bac
 
 It is not known how long the mixer takes to tell of its fader. With a buffer of 5.3 ms and the way through the bridge it should be some 20 ms until the
 split is gone, in which a fader hardly opens.
+
+## A pad in the headphones
+
+The DJ holds a channel's CUE and presses a pad. `WaxListen`, one for all, knows which sampler that is and in the place of which deck, and says why not:
+the mapping has to have said that the fader is at 0. It asks for that in every buffer, and once the answer is no it stays no until the next press.
+With both CUE buttons held it is the deck whose fader is down.
+
+**Whose a press is** is decided when it is pressed, not when the audio thread looks at it (`WaxSamplerPad::slotPad()` puts a `Listen` or a `Press` into the queue): CUE let
+go of within the same 5 ms must not make it one for the room.
+
+**It starts at once, and in the bar:** `WaxEncore::startInBar()` is `startOnOne()` for which it is never too late. A sample begins at its cue. From the next
+press on, or when there is no answer any more, it stops as a pad that is emptied does, with its fade of one buffer.
+
+**Never in the room.** From the buffer in which it starts `EngineMixer` leaves that sampler out of every bus, and until one buffer *after* it has stopped:
+if the main thread has stopped it, because something else is loaded there, the fade comes in the next buffer. (At first it did not wait, and those 10 ms went
+to the room: the test `WhateverEndsItTheRoomHearsNothing`.) A sampler that the room hears already stays where it is, and is only copied. Two more tests
+press the pads, CUE, the fader and the switches at random and compare every buffer: what the room gets, what the headphones get, and what either should.
+
+`WaxSplit` gets its sound and puts it in the place of the deck's, over 5 ms and back, divided by the mixer's TRIM if that is above 1. It does so before it
+splits: so with split cue on, the loop is on the left and the room on the right.
+
+**Nobody goes by it:** `wax_leads` is 0, and `WaxCompany` takes it for a leader only if the room hears nobody, as it does with a deck that is only cued.
+
+Measured in the real program with the real mapping, on the stand-in mixer, from the button to what goes into the mixer's three stereo inputs: its
+kicks are 0 to 1 ms from the record's; the samplers' bus is all zeros meanwhile; and a loop that the room hears too is the same in both, bit for bit.
 
 ## Building and trying it on a Mac
 

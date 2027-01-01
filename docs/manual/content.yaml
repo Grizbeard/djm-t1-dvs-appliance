@@ -156,7 +156,7 @@ pages:
           - ["AUTO LOOP", "Loops from here. Again: back to the record at the end of the bar.", "Loops the beats that just played. While it loops: back to the record on the next beat."]
           - ["CUE (beside ▶)", "This beat is the 1. Tapped along from the 1, there is a tempo at the third tap.", "—"]
           - ["Pads, HOT CUE", "This beat is 1, 2, 3, 4: the lamps count along. While a loop plays: held, that beat of the bar repeats.", "Puts the count right. Pad 1: it is half a beat over. Pad 2: it is twice as fast as the record. Pad 3: half as fast."]
-          - ["CUE (TAP)", "Headphones, as ever.", "Listens for the tempo again."]
+          - ["CUE (TAP)", "Headphones, as ever.", "Listens for the tempo again. CH1 or CH2 MIDI has to be lit."]
       - caption: The pads on SAMPLER hold loops of the record
         head: [The pad, Press, "[SHIFT] + press", Lamp]
         rows:
@@ -178,8 +178,10 @@ pages:
         text: "The strip along the bottom shows the eight pads. A touch on a field is a press on that pad. The letters D B V O light up when the loop's parts are ready, about 13 seconds after it was taken."
       - head: How loud
         text: "The samplers come into the mixer after its faders. A loop starts as loud as the record was on its channel, if CH1 and CH2 MIDI are lit, and [SHIFT] + AUTO LOOP turns it from then on."
+      - head: A pad in the headphones
+        text: "With a channel's fader all the way down, hold its headphone CUE (TAP), lit, and press a pad: you hear it at once, and the room does not. Let go of CUE and it is over. CH1 and CH2 MIDI have to be lit, or the pad plays in the room."
       - head: Split cue
-        text: "Options → controller → split cue, on. While a channel's fader is all the way down, its deck is on your left ear and what the room hears on the right one, and [split] is lit on the screen. CH1 and CH2 MIDI have to be lit and stay lit, and HEADPHONES MIXING turned to CUE."
+        text: "Options → controller → cue: split, on. While a channel's fader is all the way down, its deck is on your left ear and what the room hears on the right one, and [split] is lit on the screen. CH1 and CH2 MIDI have to be lit and stay lit, and HEADPHONES MIXING turned to CUE."
 
   - id: global
     title: Global, mixer and SHIFT
@@ -212,7 +214,7 @@ pages:
       - n: 4
         name: MIDI CH1 / CH2 buttons, UTILITY
         entries:
-          - ["", "The mixer's own settings. With CH1 and CH2 MIDI lit the mixer says where trim and faders are: light them for loops of a record and for split cue. Otherwise they can stay off."]
+          - ["", "The mixer's own settings. With CH1 and CH2 MIDI lit the mixer says where trim and faders are: light them for loops of a record and for what you hear first in the headphones. Otherwise they can stay off."]
     notes:
       - head: Mixer section
         text: "Trim, EQ, channel faders, crossfader, headphones, master, booth and mic/aux are the DJM-T1's analogue mixer and work as Pioneer's manual describes. Set each channel's input selector to USB: deck A plays on channel 1, deck B on channel 2. The turntables' timecode reaches Mixxx whatever the selector says."

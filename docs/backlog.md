@@ -141,13 +141,14 @@ the list from the handover.
   CH 1 or CH 2 is not lit. Two ways out of that, neither tried: the HID reports
   (below), or listening on REC OUT (USB 5/6) for whether the deck is in it.
 - **A loop in the headphones alone, to remember which it is** (the owner's
-  wish, 2026-12-31): hold the headphone CUE of a channel whose fader is down and
-  press a pad. The mixer has only CH 1, CH 2 and the master for the headphones,
-  and none for the samplers (USB 5/6), so the loop has to go out through that
-  deck's channel, as split cue does. To find out at the mixer first: does that
-  button say when it is let go of (notes 47 and 48)? If not: ACTIVE with a pad.
-  The press switches that channel's CUE in the mixer as well, so it is off
-  again if it was on.
+  wish, 2026-12-31): built the same evening
+  ([live-loop.md](live-loop.md#hearing-a-pad-first)), not on the box yet. Hold the
+  headphone CUE of a channel whose fader is down and press a pad. To find out at
+  the mixer: does that button say when it is let go of (notes 47 and 48)? If not:
+  pressed within the last second counts as held, and the next press ends it. The
+  mixer sends these two buttons only with CH 1 or CH 2 lit, and else the pad plays
+  in the room: here too the HID reports (below) may know more. Left: one part of a
+  loop (only its vocals) in the headphones while the room hears the others.
 - **The samplers on a channel of their own** (the owner's wish, 2026-12-31: "just
   like my Roland 505"): a USB sound card at the box for the centre bus, its cable
   into the mixer's AUX IN. Then the LEVEL and the HI and LOW of that section are
@@ -176,8 +177,17 @@ the list from the handover.
   (Portishead, Cerrone 2.5). 47 bands are as good as 1025, so it is an equalizer
   that changes 90 times a second, which costs the box next to nothing. By the
   place alone it knows its curve ahead of time and need not be late; the drums'
-  sounds have to be heard first, which takes 20 to 40 ms. Nobody has judged it by
-  ear yet: the owner has a minute of it to listen to.
+  sounds have to be heard first, which takes 20 to 40 ms.
+
+  And on vinyl: 20 places on the records that the owner played on 31 December,
+  as the mixer sent them to the Pi, 120 to 176 bpm. It is no worse there than
+  with files: the rest goes down by 11.0 dB, the error is 10.6 dB below the drums,
+  drums to error 8.1 dB where the record as it is has -0.8 and the best possible
+  13.3. Good on ten of the 20 (8 to 16 dB). Poor where the record has hardly any
+  drums at that moment, and where its loop was taken in a break and the drums
+  come in later. So the loop to filter with has to be one that has the drums in
+  it, and the box could say so. Nobody has judged it by ear yet: the owner has
+  both to listen to.
 - **A drum machine in time with the record** (the owner's question,
   2026-12-31). Mixxx sends no MIDI clock and drops an incoming one, but the box
   knows the beat and the 1 of a record on thru, of its loop and of a track (it

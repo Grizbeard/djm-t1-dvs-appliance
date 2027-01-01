@@ -26,7 +26,7 @@ All but 0024 and 0029 are small, and they touch quiet corners, so they usually
 rebase onto a newer `main` without trouble. (0024 is 22,000 lines and 0029
 11,000, nearly all of them in files of their own.) Nothing here is required to
 *build*: drop any patch you do not want and the rest still apply, but for 0026
-to 0029, which go on from 0024 and from each other.
+to 0029 and 0031, which go on from 0024 and from each other.
 
 ## What each one is for
 
@@ -61,8 +61,9 @@ to 0029, which go on from 0024 and from each other.
 | 0028 tapped along, a record has a beat at the third tap | a new record has its beat after 6 to 20 seconds, and tapping along on CUE or the hot cue pads only says which beat is the one |
 | 0029 loops of a record in the sampler's pads, their parts, and split cue | the sampler's pads take nothing from a record on *thru* but the loop its deck is playing, and start and stop on the nearest beat instead of the bar. There is no strip of pads along the bottom (`<WaxPad>`), nothing takes a loop's drums, bass or vocals away ([pi/stems](../../pi/stems/) has nobody to ask it), SHIFT + ACTIVE does not say which beat of a track is the one, and no channel is split between the ears |
 | 0030 Rubber Band: no gap in the sound when the first track is loaded | with key lock on *faster* (Rubber Band) and a buffer of 5.3 ms, the first track loaded after a start, on any deck, makes a short gap in everything that Mixxx plays. It needs none of the others |
+| 0031 a pad of the sampler in the headphones only | with the headphone CUE of a channel held whose fader is down, a pad plays in the room like any other, and the right one of the two buttons beside *cue: split, pads* does nothing |
 
-0007, 0013 to 0030 cost features. The rest are cosmetic, and the skin is built to
+0007, 0013 to 0031 cost features. The rest are cosmetic, and the skin is built to
 degrade quietly without them.
 
 There is no 0012 here. It was wet-only effect units, for post-fader effects

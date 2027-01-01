@@ -11,11 +11,11 @@ as nothing but its bass.
 
 The owner's idea of 23 December 2026, built from the 24th on. The loop on the deck is on the box since the 31st, and the owner has looped
 house and drum and bass with it since; each round was the same piece of the record, to within a few milliseconds. The pads, the
-parts and split cue were built on the 31st. What nobody has tried on the box yet is [below](#not-known-yet). How it is made:
+parts and the two ways to cue were built on the 31st. What nobody has tried on the box yet is [below](#not-known-yet). How it is made:
 [live-loop-build.md](live-loop-build.md).
 
 On this page: [playing it](#playing-it) · [slicing it](#slicing-it) · [loops that wait in the pads](#loops-that-wait-in-the-pads) ·
-[drums, bass, vocals, other](#drums-bass-vocals-other) · [split cue](#split-cue) · [switching it off](#switching-it-off) ·
+[drums, bass, vocals, other](#drums-bass-vocals-other) · [hearing a pad first](#hearing-a-pad-first) · [split cue](#split-cue) · [switching it off](#switching-it-off) ·
 [putting it on the box](#putting-it-on-the-box) · [how well it works](#how-well-it-works) · [not known yet](#not-known-yet)
 
 ![A record on thru above a track: filling, looping twice, leaving, and back](live-loop/states.png)
@@ -36,7 +36,7 @@ With thru on and a record playing:
 | hot cue 1 to 4 while a loop plays | hold one: that beat of the bar plays again and again, in time. Let go, and the loop is where it would have been. [Two other ways](#slicing-it) can be chosen |
 | SHIFT + hot cue 1, 2, 3 | puts the beat *detector* right: it is half a beat over (once more: back again); it counts twice as fast as the record is; half as fast |
 | SHIFT + AUTO LOOP, turn | the beat 2 ms earlier or later a step (while the pads are sampler pads: [how loud those are](#loops-that-wait-in-the-pads)) |
-| SHIFT + CH CUE (TAP) | listen for the tempo again |
+| SHIFT + CH CUE (TAP) | listen for the tempo again. The mixer sends its two headphone CUE buttons only while **CH 1** or **CH 2** is lit in its MIDI section; a tap on the bpm always works |
 
 The panel has the same on the deck: the count where the hot cues are, then **loop**, **last**, and
 **− 4 +**. At the bottom, where the buttons for a track are asleep on thru, it has **½ beat**, **bpm ÷2** and **bpm ×2** instead,
@@ -185,7 +185,7 @@ there. (With options > track overview *in each deck* the strip has a row of its 
 - **If you stop the sampler while the record is quiet,** the record is back at once.
 - **Where it comes out:** on USB 5/6, which the mixer adds after the faders, the crossfader and the EQ. So none of these does anything
   to it, and the channel is free: with its fader down and CUE on, the next record is in the headphones while the loop plays to
-  the floor. The sampler itself cannot be heard there first. For that, or for a fader and an EQ, load its file on a deck: it is in the
+  the floor. To hear a pad itself there first: [below](#hearing-a-pad-first). For a fader and an EQ load its file on a deck: it is in the
   library, by *Live loops*.
 - **How loud it begins:** as loud as the record was on that channel, if **CH 1** and **CH 2** in the mixer's MIDI section are lit. Then the mixer
   tells the computer where trim and fader are, each from the first time that it is moved. What it has not told is taken to be all the way up,
@@ -244,9 +244,36 @@ the parts are ready. That takes 13 s on the box (26 s for 16 beats slower than 1
 It works on loops in the pads only: a whole track or the running record would take longer to take apart than it lasts.
 The program that does it is [pi/stems](../pi/stems/README.md).
 
+## Hearing a pad first
+
+Which loop was that again? **Hold the headphone CUE of a channel whose fader is all the way down, and press a pad.** You have it in the
+headphones, and the room hears nothing of it.
+
+1. The buttons **CH 1** and **CH 2** in the mixer's MIDI section have to be lit. Without them the mixer tells nobody that you hold CUE, and **the pad
+   plays in the room**.
+2. Pull the fader of one channel all the way down. The next record's is there most of the time.
+3. Hold that channel's **CUE**, with its light on. (The mixer turns its CUE on and off with every press. If the light goes out, press once more and
+   hold it then.)
+4. Press a pad. It plays at once, just where the room is in its bar, and its field says *listening*. What is on that deck is not in the
+   headphones meanwhile. It goes on all the same.
+5. Another pad: that one instead. The same one again: nothing. Let go of CUE: the deck is back.
+
+![Strip by strip: fader?, fader up, A1 listening, A2 listening, both ready again](live-loop/listening.png)
+
+- **Nothing of it gets into the room.** In the pad's field the number is not lit, and its light is the other way round: it only flashes on the
+  beat. A pad that the room hears is lit, and off for a moment on the beat.
+- **It says why not:** *fader up*, if that fader is not all the way down, or *fader?*, if the mixer has not said yet where it is: then move
+  it once. As soon as the fader opens, the loop is gone.
+- **CUE first, then the pad.** A pad that is pressed without it is for the room, as ever.
+- **A loop that the room hears already** goes on there. You have it in the headphones by itself.
+- **Getting one ready:** held for 0.4 s the pad leads to its [parts](#drums-bass-vocals-other) as ever, and what you turn off there is off. So
+  the room gets it without the vocals from its first beat.
+- That channel's EQ works on it, as on everything there. Its TRIM does not make it louder than it will be.
+- An empty pad does nothing with CUE held: it takes no loop and loads no track.
+
 ## Split cue
 
-The mixer plays the same into both ears of the headphones. With options > controller > **split cue** on (it is *off* to begin with), a
+The mixer plays the same into both ears of the headphones. With options > controller > **cue: split** on (it is *off* to begin with), a
 channel whose fader is all the way down has **the next record on the left ear and what the room hears on the right one**, in time with each other.
 
 1. The buttons **CH 1** and **CH 2** in the mixer's MIDI section have to be lit. Without them the mixer does not say where its faders are.
@@ -281,7 +308,8 @@ Each part has a switch on the options page, and all of them take effect at once:
 | records > **loop exit**, throw / no throw | *no throw*: an empty pad does what it did before, loads the track that is selected in the library; and loops in samplers are samples like any other |
 | controller > **pads: loops** (the left button) | the pads [do not take loops](#loops-that-wait-in-the-pads) and do not wait for the bar |
 | controller > **pads: parts** (the right one) | no loop is taken apart |
-| controller > **split cue** | *off* to begin with: every channel has its own stereo, always |
+| controller > **cue: split** (the left button) | *off* to begin with: every channel has its own stereo, always |
+| controller > **cue: pads** (the right one) | the headphone CUE and the pads [have nothing to do with each other](#hearing-a-pad-first) |
 
 **All the way back** to the Mixxx that was on the box, from the Mac:
 
@@ -307,7 +335,7 @@ pc/deploy-extras.sh live-loop           # Mixxx, kiosk, skin, mapping, detector,
 ```
 
 The first two are needed only after a change to Mixxx: the package that goes with this branch is
-`mixxx-appliance-live_2.7.0~live202701010029+gceed3b84_arm64.deb`.
+`mixxx-appliance-live_2.7.0~live202701010149+g8b12076f_arm64.deb`.
 
 The box needs internet for that. The last command ends with the program that takes loops apart, which fetches 345 MB the first time
 (460 MB on the card); if that fails, the rest is installed all the same. If the kiosk itself has changed, restart the Pi. After that
@@ -316,7 +344,7 @@ The box needs internet for that. The last command ends with the program that tak
 **The first time, in this order:** a record on thru, with nothing pressed. Does it sound as ever, and does
 the panel run as smoothly as before? Then the count, then a loop of 4 with the volume low, then letting go,
 then 8 and 16, then SHIFT. Then a pad that takes, and starts over its own record; two pads; a loop handed over, the needle up, and the pad
-again over something else. Then its parts, and split cue. SYNC last; **track later** on the options page may have to be set by ear.
+again over something else. Then its parts, a pad in the headphones, and split cue. SYNC last; **track later** on the options page may have to be set by ear.
 
 And something to measure on that day, with `aseqdump`: what the crossfader sends at both ends and in the middle. Only then can a thrown loop
 begin as loud as it was with the crossfader half way over.
@@ -394,8 +422,12 @@ begin as loud as it was with the crossfader half way over.
 
 ## Not known yet
 
-- **The pads, their parts, split cue and the filter on the box.** The owner has looped, made loops longer and shorter, and let them go. Slices and
-  loops in a sampler have only been heard from a Mac, and split cue has only been measured.
+- **The pads, their parts, the two ways to cue and the filter on the box.** The owner has looped, made loops longer and shorter, and let them go. Slices and
+  loops in a sampler have only been heard from a Mac, and split cue and a pad in the headphones have only been measured.
+- **Whether the mixer says when a headphone CUE is let go of,** and not just after the press. For the effect buttons it says so when the finger
+  comes off, and nobody has held one of these two for longer yet. If it does not, holding one cannot be told from pressing it: the pad would play in the
+  room as ever, and hearing it first has to be done another way.
+- **Whether a channel whose fader is at 0 is really silent in the room.** Both ways to cue count on it.
 - **How well the parts are separated,** to the ear, on vinyl; and whether taking a loop apart ever disturbs the sound on the Pi. This morning's test of the
   same model beside Mixxx had no dropout.
 - **How loud a loop from a pad begins.** The mixer says where its trim and faders are, not what they do there: in between their ends
@@ -443,6 +475,8 @@ begin as loud as it was with the crossfader half way over.
   is never lost: it is in "other".
 - **Split cue is in the channel, not in the headphones,** because the mixer has no way to put anything else there, and because every sound goes through
   the box before it gets to the mixer. It goes by the fader, as the mixer has no button left for it, and because then nobody but the DJ hears that channel.
+  A pad gets into the headphones the same way: for its samplers the mixer has no CUE.
+- **A pad for the headphones does not wait for the 1,** unlike one for the room: you only want to know what it is.
 - **The sampler takes over on a beat,** because just before a hit is where the loop is quietest. The loop on the deck
   then goes on unheard. So the picture, the lamp and SYNC go on as well, and the record can still be brought back in time. It
   comes back as a clean cut on the one: the sampler plays on, and an echo of the same loop on top of it would be a mess.
