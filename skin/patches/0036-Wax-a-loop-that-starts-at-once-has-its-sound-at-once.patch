@@ -1,0 +1,251 @@
+From 5da6e4797140a3f7c6c81ed76a26023aaa236072 Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Fri, 1 Jan 2027 07:31:11 -0600
+Subject: [PATCH 36/36] Wax: a loop that starts at once has its sound at once
+
+With [Wax],pad_start at 1 a loop can start anywhere in its first bar. Only the beat
+around its one was kept ready, so the first time it was silent until somebody had
+read that place from the file. Now a loop that does not play has the place ready
+where it would be now.
+
+And with record tools switched off while the vocals or the drums are left out, the
+rest of the record fades back in, as with the switch of the live stems: there was a
+tick. The test for that looked too late, and at tones that cross zero as a buffer
+begins, so it could not have seen one. Now it does.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ src/engine/wax/waxdeck.cpp    |  8 +++---
+ src/engine/wax/waxencore.cpp  | 18 ++++++++++++++
+ src/engine/wax/waxencore.h    |  2 ++
+ src/engine/wax/waxsampler.cpp | 37 ++++++++++++++++------------
+ src/test/waxdeck_test.cpp     | 46 ++++++++++++++++++++++-------------
+ src/test/waxsampler_test.cpp  | 19 +++++++++++++++
+ 6 files changed, 94 insertions(+), 36 deletions(-)
+
+diff --git a/src/engine/wax/waxdeck.cpp b/src/engine/wax/waxdeck.cpp
+index cd91ecc..9f47164 100644
+--- a/src/engine/wax/waxdeck.cpp
++++ b/src/engine/wax/waxdeck.cpp
+@@ -867,7 +867,7 @@ std::optional<WaxDeck::Level> WaxDeck::hasThrownTo(int sampler) {
+ void WaxDeck::process(
+         CSAMPLE* pBuffer, std::size_t bufferSize, mixxx::audio::SampleRate sampleRate) {
+     const bool enabled = m_pSwitches->pEnabled->toBool();
+-    if (!enabled && !(m_running && m_loop.isHeard())) {
++    if (!enabled && !(m_running && (m_loop.isHeard() || !m_live.isOpen()))) {
+         idle();
+         return;
+     }
+@@ -890,7 +890,8 @@ void WaxDeck::process(
+     if (enabled) {
+         obey(frames);
+     } else {
+-        // Switched off under a loop: the record comes back first, as fast as it can.
++        // Switched off under a loop, or with some of the record left out: all of that comes back
++        // first, as fast as it can.
+         m_loop.stop();
+     }
+     if (m_loop.isSilent() && isNeedleUp()) {
+@@ -930,7 +931,8 @@ void WaxDeck::process(
+ // Of what the deck plays, the record or its loop. What a loop or a sampler takes of the record is
+ // from before this, and whole.
+ void WaxDeck::leaveOut(CSAMPLE* pBuffer, int frames) {
+-    const bool isReady = m_pSwitches->pLiveParts->toBool() && m_live.isReady();
++    const bool isReady = m_pSwitches->pEnabled->toBool() && m_pSwitches->pLiveParts->toBool() &&
++            m_live.isReady();
+     int on = 0;
+     for (int i = 1; isReady && i <= kLiveButtons; i++) {
+         // If there are two, this one has been pressed since.
+diff --git a/src/engine/wax/waxencore.cpp b/src/engine/wax/waxencore.cpp
+index 538ed93..3f1873b 100644
+--- a/src/engine/wax/waxencore.cpp
++++ b/src/engine/wax/waxencore.cpp
+@@ -185,6 +185,24 @@ void WaxEncore::startInBar(
+     startInTime(loop, seconds, isGlued, WaxGrid::kBeatsPerBar, 0, pPlaying);
+ }
+ 
++double WaxEncore::placeInBar(const Loop& loop, bool isGlued) const {
++    const WaxCompany::Member* const pOther = m_pCompany->longestPlaying(m_self);
++    const WaxPace::Beat beat = pOther ? pOther->beat() : WaxPace::Beat{};
++    if (beat.bpm <= 0) {
++        return loop.one;
++    }
++    double line = loop.lineOfOne();
++    double tempo = 1;
++    if (isGlued) {
++        line += pOther->farther(loop.id).beats * loop.framesPerBeat();
++        const WaxPace::Beat own = loop.beatAt(line, 1);
++        WaxPace pace;
++        pace.begin(own.bpm, own.part, beat);
++        tempo = pace.tempo();
++    }
++    return line + beat.beatsSinceOne() * loop.sampleRate * tempo * 60 / beat.bpm;
++}
++
+ // It is not too late if they were not more than so many beats into their bar when it was wanted.
+ bool WaxEncore::startInTime(const Loop& loop,
+         double seconds,
+diff --git a/src/engine/wax/waxencore.h b/src/engine/wax/waxencore.h
+index a78a02a..17498df 100644
+--- a/src/engine/wax/waxencore.h
++++ b/src/engine/wax/waxencore.h
+@@ -64,6 +64,8 @@ class WaxEncore {
+             double since = 0);
+     /// The same at once, and as far into its first bar as they are into theirs.
+     void startInBar(const Loop& loop, double seconds, bool isGlued, Playing* pPlaying);
++    /// Where that would be if it were now, for whoever has to have the sound of it.
++    double placeInBar(const Loop& loop, bool isGlued) const;
+     /// It is to stop at the end of a bar, the other's or its own. After next(), before every buffer
+     /// until it does: true if this is the last, for a player to fade out.
+     bool endsBar(const Loop& loop, double seconds, const Playing& playing, double since = 0);
+diff --git a/src/engine/wax/waxsampler.cpp b/src/engine/wax/waxsampler.cpp
+index 2330abd..d18dfaa 100644
+--- a/src/engine/wax/waxsampler.cpp
++++ b/src/engine/wax/waxsampler.cpp
+@@ -185,26 +185,31 @@ void WaxSampler::keepReady(const WaxEncore::Loop& loop, int buffer) {
+         m_pBuffer->keepCached(mixxx::audio::kStartFramePos, 0);
+         return;
+     }
+-    // To be in time with somebody it may have to start half a beat before its cue, or after it. If
+-    // that goes over the end of the loop there are two pieces. Going round it fades from what comes
+-    // before its start. And as it plays it may have to go somewhere else. They take turns, and until
+-    // it is theirs again it plays on.
++    // To be in time with somebody it may have to start half a beat before its cue, or after it, and
++    // if it is to start at once, anywhere in its bar. Going round it fades from what comes before
++    // its start. And as it plays it may have to go somewhere else. They take turns, and until it is
++    // theirs again it plays on.
+     constexpr int kOthers = 3;
+-    const int turns = kOthers + (isPlaying() ? static_cast<int>(kWays.size()) : 0);
+-    const double half = loop.framesPerBeat() / 2;
+-    double from = loop.inside(loop.one - half);
+-    double frames = 2 * half + kAtOnce;
+-    const double rest = from + frames - (loop.start + loop.length);
++    const bool plays = isPlaying();
++    const bool isAnywhere = !plays && m_pSwitches->pPadStart->toBool();
++    const int turns = kOthers + (plays ? static_cast<int>(kWays.size()) : (isAnywhere ? 2 : 0));
+     m_turn = (m_turn + 1) % turns;
+-    if (m_turn == 1 && rest > 0) {
++    const int way = m_turn - kOthers;
++    double from = loop.start - WaxRound::kBefore;
++    double frames = WaxRound::kBefore;
++    if (m_turn < 2) {
++        from = loop.inside(loop.one - loop.framesPerBeat() / 2);
++        frames = loop.framesPerBeat() + kAtOnce;
++    } else if (way >= 0) {
++        from = loop.inside(plays ? position() + kWays[way] * loop.framesPerBeat()
++                                 : m_encore.placeInBar(loop, m_pSwitches->pFollow->toBool()));
++        frames = kAtOnce + turns * buffer;
++    }
++    // What goes over the end of the loop has a turn of its own.
++    const double rest = from + frames - (loop.start + loop.length);
++    if (rest > 0 && (m_turn == 1 || (isAnywhere && way == 1))) {
+         from = loop.start;
+         frames = rest;
+-    } else if (m_turn == 2) {
+-        from = loop.start - WaxRound::kBefore;
+-        frames = WaxRound::kBefore;
+-    } else if (m_turn >= kOthers) {
+-        from = loop.inside(position() + kWays[m_turn - kOthers] * loop.framesPerBeat());
+-        frames = kAtOnce + turns * buffer;
+     }
+     m_pBuffer->keepCached(mixxx::audio::FramePos(from), static_cast<SINT>(frames));
+ }
+diff --git a/src/test/waxdeck_test.cpp b/src/test/waxdeck_test.cpp
+index 716c340..52d1e16 100644
+--- a/src/test/waxdeck_test.cpp
++++ b/src/test/waxdeck_test.cpp
+@@ -2608,6 +2608,30 @@ class WaxDeckLiveTest : public WaxDeckTest {
+         return waxtones::levelOf(out, waxtones::kHigh, 4096);
+     }
+ 
++    void expectItComesBackSoftlyWithout(const QString& what) {
++        // The low one is as loud as it can be wherever a buffer begins, and so as that is switched
++        // off. Without a fade it would be there at once.
++        const std::vector<CSAMPLE> sound(this->sound.begin() + 2 * 64, this->sound.end());
++        switchOn(1);
++        waitUntilReady();
++        play(sound, 0.5);
++        turn("wax_only_vocals", 1);
++        play(sound, 1);
++        const std::size_t off = out.size();
++        ControlObject::set(ConfigKey(kWax, what), 0);
++        play(sound, 1.1);
++        EXPECT_EQ(0, get("wax_live_ready"));
++        EXPECT_EQ(0, get("wax_only_vocals"));
++        const std::size_t back = out.size();
++        play(sound, 1.5);
++        EXPECT_TRUE(std::equal(out.begin() + back, out.end(), sound.begin() + back));
++        // The steepest that these two tones are by themselves, and a little.
++        const double steepest = 0.25 * 2 * M_PI * (waxtones::kLow + waxtones::kHigh) / 48000;
++        for (std::size_t i = off; i < back; i++) {
++            ASSERT_LT(std::abs(out[i] - out[i - 2]), 1.05 * steepest) << i - off;
++        }
++    }
++
+     const std::vector<CSAMPLE> sound{waxtones::both(8 * 48000)};
+ };
+ 
+@@ -2698,23 +2722,11 @@ TEST_F(WaxDeckLiveTest, TheLoopGoesThroughItToo) {
+ }
+ 
+ TEST_F(WaxDeckLiveTest, SwitchedOffTheRecordComesBackSoftly) {
+-    switchOn(1);
+-    waitUntilReady();
+-    play(sound, 0.5);
+-    turn("wax_only_vocals", 1);
+-    play(sound, 1);
+-    switchOn(0);
+-    play(sound, 1.1);
+-    EXPECT_EQ(0, get("wax_live_ready"));
+-    EXPECT_EQ(0, get("wax_only_vocals"));
+-    const std::size_t back = out.size();
+-    play(sound, 1.5);
+-    EXPECT_TRUE(std::equal(out.begin() + back, out.end(), sound.begin() + back));
+-    // The steepest that these two tones are by themselves, and a little.
+-    const double steepest = 0.25 * 2 * M_PI * (waxtones::kLow + waxtones::kHigh) / 48000;
+-    for (std::size_t i = 2 * 48000; i < 2 * 52800; i++) {
+-        ASSERT_LT(std::abs(out[i] - out[i - 2]), 1.05 * steepest) << i;
+-    }
++    expectItComesBackSoftlyWithout(QStringLiteral("live_parts"));
++}
++
++TEST_F(WaxDeckLiveTest, WithAllTheToolsOffItComesBackSoftlyToo) {
++    expectItComesBackSoftlyWithout(QStringLiteral("enabled"));
+ }
+ 
+ TEST_F(WaxDeckLiveTest, NotOnPassthroughTheButtonsAreOff) {
+diff --git a/src/test/waxsampler_test.cpp b/src/test/waxsampler_test.cpp
+index 2a01732..6d7d9c8 100644
+--- a/src/test/waxsampler_test.cpp
++++ b/src/test/waxsampler_test.cpp
+@@ -1025,6 +1025,25 @@ TEST_F(WaxSamplerTest, WhereverItMayHaveToGoItHasTheSound) {
+     }
+ }
+ 
++// With pad_start on 1 that can be anywhere in its first bar.
++TEST_F(WaxSamplerTest, WhereverItStartsAtOnceItHasTheSound) {
++    set("[Wax]", "pad_start", 1);
++    const WaxRound round = loadALongOne();
++    playSong(1.02 * round.bpm(), 60);
++    for (int i = 0; i < 16; i++) {
++        next(120 + 31 * i);
++        SCOPED_TRACE(songSinceOne());
++        m_pCatcher->want(WaxSampler::Wants::StartNow);
++        next();
++        EXPECT_FALSE(isSilent(next()));
++        EXPECT_EQ(1, get(kSampler, "play"));
++        const double sinceOne = m_loop.beatAt(position(), 1).beatsSinceOne();
++        EXPECT_NEAR(0, std::remainder(songSinceOne() - sinceOne, 4), 0.001);
++        stop();
++        next(20);
++    }
++}
++
+ TEST_F(WaxSamplerTest, StartedWithTheBarTheHitsOfTheTwoCoincide) {
+     const double bpm = 1.005 * m_round.bpm();
+     playSong(bpm, 30);
+-- 
+2.50.0
+

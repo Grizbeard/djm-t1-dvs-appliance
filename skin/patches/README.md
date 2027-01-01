@@ -22,12 +22,12 @@ git checkout -b terminal-wide 5adc3efebf33918b1e46bb4b0f5e342d8c39655e
 git am /path/to/mixxx-terminal-wide/patches/*.patch
 ```
 
-All but 0024 and 0029 are small, and they touch quiet corners, so they usually
-rebase onto a newer `main` without trouble. (0024 is 22,000 lines and 0029
-11,000, nearly all of them in files of their own.) Nothing here is required to
-*build*: drop any patch you do not want and the rest still apply, but for 0026
-to 0029 and 0031 to 0035, which go on from 0024 and from each other (0033 from
-0025 as well).
+All but 0024, 0029, 0032 and 0035 are small, and they touch quiet corners, so
+they usually rebase onto a newer `main` without trouble. (0024 is 22,000 lines,
+0029 14,500, 0032 3,700 and 0035 2,200, nearly all of them in files of their
+own.) Nothing here is required to *build*: drop any patch you do not want and
+the rest still apply, but for 0026 to 0029 and 0031 to 0036, which go on from
+0024 and from each other (0033 from 0025 as well).
 
 ## What each one is for
 
@@ -67,8 +67,9 @@ to 0029 and 0031 to 0035, which go on from 0024 and from each other (0033 from
 | 0033 the filter of a DJ mixer | *dj* for the filter knob on the options page does nothing: it is Mixxx's own, 12 dB an octave, and silent at both ends |
 | 0034 every sampler has a quick effect of its own | there is no filter for one loop: *filter knob, in the stems* on the options page does nothing |
 | 0035 live stems, an experiment | there are no [live stems](../../docs/live-stems.md): no row for them on the options page, and no buttons on the deck for a record without its vocals or its drums. With it, but without the file of its network, it is the same |
+| 0036 a loop that starts at once has its sound at once | with *at once* for the start of a loop on the options page, one that starts in the middle of a bar for the first time can be silent for a moment. And a tick is heard when *record tools* is switched off while the vocals or the drums are left out |
 
-0007, 0013 to 0035 cost features. The rest are cosmetic, and the skin is built to
+0007, 0013 to 0036 cost features. The rest are cosmetic, and the skin is built to
 degrade quietly without them.
 
 There is no 0012 here. It was wet-only effect units, for post-fader effects

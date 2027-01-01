@@ -373,7 +373,7 @@ Stop the pads and the decks first: while one plays, Mixxx asks on the panel whet
 without saving its settings and what is in the pads.
 
 The first two are needed only after a change to Mixxx: the package that goes with this branch is
-`mixxx-appliance-live_2.7.0~live202701011238+gb52369e2_arm64.deb`.
+`mixxx-appliance-live_2.7.0~live202701011343+g65aecffa_arm64.deb`.
 
 The box needs internet for that. The last command ends with the program that takes loops apart, which fetches 345 MB the first time
 (460 MB on the card); if that fails, the rest is installed all the same. If the kiosk itself has changed, restart the Pi. After that

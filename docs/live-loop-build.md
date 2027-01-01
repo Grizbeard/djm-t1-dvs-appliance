@@ -11,7 +11,7 @@ samplers take such loops by themselves, unheard, start them with the bar, and ca
 
 ## Where it is
 
-Three repositories, a branch `live-loop` in each. Mixxx's is on the owner's Mac only, and all of it is in the patches 0024 to 0035 (below).
+Three repositories, a branch `live-loop` in each. Mixxx's is on the owner's Mac only, and all of it is in the patches 0024 to 0036 (below).
 
 | | |
 |---|---|
@@ -28,11 +28,12 @@ Mixxx's branch, from the appliance's own and [the patches](../skin/patches/READM
 
 ```sh
 git -C ../mixxx switch -c live-loop origin/appliance/integration-skin
-git -C ../mixxx am "$PWD"/skin/patches/002[4-9]-*.patch "$PWD"/skin/patches/003[0-5]-*.patch
+git -C ../mixxx am "$PWD"/skin/patches/002[4-9]-*.patch "$PWD"/skin/patches/003[0-6]-*.patch
 ```
 
 0024 is the whole branch in one commit as it was on the morning of 31 December 2026, and 0029 the pads, the parts and split cue in another. 0030 has nothing to do with records: it is for Rubber Band. 0031 is a pad in the headphones.
-0032 is what came after the first evening with the pads, 0033 the filter of a DJ mixer, 0034 a filter for each sampler, 0035 live stems.
+0032 is what came after the first evening with the pads, 0033 the filter of a DJ mixer, 0034 a filter for each sampler, 0035 live stems,
+0036 what a review of those found.
 A change after that is a patch of its own.
 
 ## Rules
@@ -42,7 +43,8 @@ A change after that is a patch of its own.
 - **The box's own Mixxx stays.** This one is `mixxx-appliance-live` in `/opt/mixxx-live`; `mixxx-kiosk use stock` goes back. The
   skin, the mapping and the panel link have to work in both. They ask for `[Wax],present`, which is 1 here and does not exist
   there. (Ask for no other control of ours: a skin makes any control it names, so it would be there, at 0.)
-- On the audio thread: no allocation, no lock, no log, no file. At most 0.1 ms a buffer on the Pi, both decks.
+- On the audio thread: no allocation, no lock, no log, no file. At most 0.1 ms a buffer on the Pi, both decks. Only the filter of the
+  [live stems](live-stems.md) takes as much again for a deck on which one of them is lit.
 - Never write to a track: no beat grid, cue, loop or setting of the track that is loaded behind thru. Only the loops' own files
   have what we give them, once, when they are made.
 - Of a sample that is not one of our loops, `WaxSampler` knows nothing and changes nothing. With `[Wax],throw` or `enabled` at 0
@@ -431,7 +433,8 @@ is there because `quantize`, which is on for the samplers, would move the start 
 Mixxx puts the main cue on a line of the beat grid, and that can be a little before the first frame of the loop. A jump from a loop to a
 place outside makes Mixxx end the loop: it would play one more round and stop. So every start is brought into the loop, where its end
 comes before its start. The slot keeps a whole beat around the cue in memory, to be able to start anywhere there at once, and what
-comes before the loop: a player remembers 13.7 s, and a longer loop would have lost that when it goes round.
+comes before the loop: a player remembers 13.7 s, and a longer loop would have lost that when it goes round. With `pad_start` at 1 it may
+have to start anywhere in its first bar, and so it keeps the place where that would be now as well.
 
 A loop that is turned down to nothing (the knob's last 64th, −40 dB) is to everybody else like one that is stopped. Turned up again it
 starts anew, in time with whoever it is by then. Only if a deck leads it does that go on, because its record waits for it.
