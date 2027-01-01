@@ -8,13 +8,14 @@ Mixxx and this program talk through files in FOLDER, which is ".parts" inside th
 
     NAME.want       from Mixxx: the full path of the loop NAME.wav
     NAME.wav        the answer, frame for frame with the loop: drums, bass, vocals, left and right each
-    NAME.failed     or one line that says why there is none
+    NAME.failed     or one line that says why there is none (on a full card the .want itself, by this name)
 
 The answer appears when it is whole, and then the .want goes. If Mixxx deletes the .want first,
 nobody wants it any more: the work stops and nothing is left behind. The newest .want comes first.
 
 SPDX-License-Identifier: MIT
 """
+import contextlib
 import fcntl
 import math
 import os
@@ -243,7 +244,11 @@ def put(want, kind, write):
 
 def fail(want, why):
     why = " ".join("".join(c if c.isprintable() else " " for c in why).split())[:200]
-    put(want, ".failed", lambda f: f.write(why.encode() + b"\n"))
+    try:
+        put(want, ".failed", lambda f: f.write(why.encode() + b"\n"))
+    except OSError:                             # the card is full: this needs no room, and the log says why
+        with contextlib.suppress(FileNotFoundError):    # nobody wants it any more
+            os.replace(want, want[:-5] + ".failed")
     return why
 
 

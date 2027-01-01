@@ -36,7 +36,14 @@ case ${1:-} in
 *)  sed -n '4,5p' "$0" | sed 's/^# *//' >&2; exit 2 ;;
 esac
 
-command -v curl >/dev/null || { echo "no curl: sudo apt install curl" >&2; exit 1; }
+no() { echo "$*" >&2; exit 1; }
+if awk '$1 == "overlayroot" && $2 == "/" {f = 1} END {exit !f}' /proc/mounts; then
+    no "the system is read-only: this would land in memory, and be gone when it starts again"
+fi
+command -v curl >/dev/null || no "no curl: sudo apt install curl"
+python3 -c 'import ensurepip, venv' 2>/dev/null || no "no venv for Python: sudo apt install python3-venv"
+room=$(df --output=avail -m "$HOME" | tail -1)
+[ -e "$MODEL" ] || [ "$room" -ge 700 ] || no "this takes 460 MB, and only $((room)) are free here"
 
 echo "==> numpy and onnxruntime, in $SHARE/venv"
 python=$SHARE/venv/bin/python
@@ -47,17 +54,16 @@ python=$SHARE/venv/bin/python
 echo "==> the model, $MODEL"
 is_right() { echo "$SHA256  $1" | sha256sum --check --status 2>/dev/null; }
 if ! is_right "$MODEL"; then
-    curl --fail --location --progress-bar --output "$MODEL.part" "$URL"
     is_right "$MODEL.part" ||
-        { rm -f "$MODEL.part"; echo "what came is not the model: it has another SHA-256" >&2; exit 1; }
+        curl --fail --location --continue-at - --progress-bar --output "$MODEL.part" "$URL" ||
+        no "broken off. Run this again, and it goes on from there"
+    is_right "$MODEL.part" || { rm -f "$MODEL.part"; no "what came is not the model: it has another SHA-256"; }
     mv "$MODEL.part" "$MODEL"
 fi
 
 echo "==> djm-stems.py, and the units that start it"
 parts=$("$python" djm-stems.py --where)
-case $parts in *[%\$\"\\*?[{]*)
-    echo "systemd would misread this folder's name: $parts" >&2; exit 1 ;;
-esac
+case $parts in *[%\$\"\\*?[{]*) no "systemd would misread this folder's name: $parts" ;; esac
 stop
 install -Dm755 -t "$HOME/.local/bin" djm-stems.py
 mkdir -p "$UNITS"

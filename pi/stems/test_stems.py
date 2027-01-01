@@ -5,8 +5,10 @@ known answer.
 SPDX-License-Identifier: MIT
 """
 import base64
+import errno
 import fcntl
 import importlib.util
+import io
 import os
 import shutil
 import subprocess
@@ -408,6 +410,34 @@ class Files(unittest.TestCase):
         self.want("b")                                                      # asked again it is
         self.work()
         self.assertEqual(sorted(os.listdir(self.parts)), ["a.wav", "b.wav"])
+
+    def test_on_a_full_card_a_loop_has_failed_too(self):
+        """Files can still be made there, and renamed, but nothing fits into them."""
+        class Full(io.FileIO):
+            def write(self, _):
+                raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+        def full(path, mode="r", **how):
+            return (Full if str(path).endswith(".unfinished") else open)(path, mode, **how)
+        for name in "ab":
+            self.want(name)
+        with open(self.note, "w") as f:                                     # b took the program down, before that
+            f.write(os.path.join(self.parts, "b.want"))
+        with unittest.mock.patch.object(stems, "open", full, create=True):
+            self.work()
+        self.assertEqual(sorted(os.listdir(self.parts)), ["a.failed", "b.failed"])
+        self.assertIn("No space left", "".join(self.said))
+
+        def takes_it_back(sound, _wanted):
+            os.unlink(os.path.join(self.parts, "a.want"))
+            return shares(sound, _wanted)
+        self.want("a")
+        with unittest.mock.patch.object(stems, "open", full, create=True):
+            self.work(takes_it_back)
+        self.assertEqual(os.listdir(self.parts), ["b.failed"])              # nobody wanted it any more
+        self.want("a")
+        self.work()                                                         # there is room again
+        self.assertEqual(sorted(os.listdir(self.parts)), ["a.wav", "b.failed"])
 
     def test_only_one_works_at_a_time(self):
         self.want("a")

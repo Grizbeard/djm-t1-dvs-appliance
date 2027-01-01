@@ -2,9 +2,10 @@
 # starts when there is something to do. It goes by itself a minute after the last loop.
 [Unit]
 Description=Drums, bass and vocals of sampled loops
-# If it cannot even start, it is not tried for ever. (A loop that takes it down is not tried again.)
+# If it cannot even start, it is not tried for ever. That has to be more often than there are loops at once:
+# each of them may take it down, and is not tried again.
 StartLimitIntervalSec=120
-StartLimitBurst=4
+StartLimitBurst=16
 
 [Service]
 ExecStart=%h/.local/share/djm-stems/venv/bin/python %h/.local/bin/djm-stems.py "@PARTS@"

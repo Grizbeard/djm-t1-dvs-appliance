@@ -15,7 +15,7 @@ it scans the library. `NAME` is the loop's file without `.wav`.
 |---|---|---|
 | `NAME.want` | Mixxx | text: the full path of the loop's file |
 | `NAME.wav` | the program | the parts: 6 channels (drums, bass, vocals, left and right each), 24 bit, at the loop's own rate, frame for frame with the loop's file |
-| `NAME.failed` | the program | one line that says why there are none |
+| `NAME.failed` | the program | one line that says why there are none (on a full card the `.want` itself, by this name) |
 
 - What is left over ("other") is the loop less these three.
 - Mixxx writes the `.want` when the loop's file is complete. The newest one comes first.
@@ -71,8 +71,8 @@ it downloads 345 MB and takes 460 MB on the card, in `~/.local/share/djm-stems`.
 Mixxx's folder for recordings has changed. `install.sh --uninstall` takes it all away again, but for
 the parts that are ready.
 
-**On a read-only card** (once `pi/lean/readonly.sh` has run) install it through `appliance-update`
-([`../lean/README.md`](../lean/README.md)), or it lands in memory and is gone at the next boot.
+**Not on a read-only card:** once `pi/lean/readonly.sh` has run, all this would land in memory and be
+gone at the next boot, so `install.sh` refuses. Run it before that.
 
 Tests: `~/.local/share/djm-stems/venv/bin/python -m unittest` in this folder, or on another computer
 `uvx --with numpy --with onnxruntime python -m unittest`. They need neither the model nor the network.
