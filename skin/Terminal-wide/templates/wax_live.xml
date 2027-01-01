@@ -1,0 +1,84 @@
+<!DOCTYPE template>
+<!--
+  Description:
+    Four ways of hearing a record that plays on thru (docs/live-stems.md): without its vocals, only
+    those, and the same for the drums. An experiment, off until it is switched on
+    (options > controller > sampler pads, how they work), and only in a Mixxx that can do it and
+    has its network.
+
+    It takes the place of the title, which on thru is that of a track nobody hears. One of them is
+    lit at most, and another tap on that brings back all of the record.
+
+  Variables:
+    Group: [Channel1] or [Channel2]
+-->
+<Template>
+  <WidgetGroup>
+    <ObjectName>WaxLiveRow</ObjectName>
+    <Layout>horizontal</Layout>
+    <Size>0me,48f</Size>
+    <Connection>
+      <ConfigKey><Variable name="Group"/>,wax_live_ready</ConfigKey>
+      <BindProperty>visible</BindProperty>
+    </Connection>
+    <!-- How wide the column is: style.qss has a size of letters for each. -->
+    <Connection>
+      <ConfigKey>[TerminalWide],deck_width</ConfigKey>
+      <BindProperty>highlight</BindProperty>
+    </Connection>
+    <Children>
+      <PushButton>
+        <ObjectName>WaxNoVocals</ObjectName>
+        <Tooltip>The record without its vocals. SHIFT and hot cue 4 do the same.</Tooltip>
+        <SizePolicy>me,me</SizePolicy>
+        <Size>0me,46f</Size>
+        <NumberStates>2</NumberStates>
+        <State><Number>0</Number><Text>no vocals</Text></State>
+        <State><Number>1</Number><Text>no vocals</Text></State>
+        <Connection>
+          <ConfigKey><Variable name="Group"/>,wax_no_vocals</ConfigKey>
+          <ButtonState>LeftButton</ButtonState>
+        </Connection>
+      </PushButton>
+      <PushButton>
+        <ObjectName>WaxOnlyVocals</ObjectName>
+        <Tooltip>Nothing of the record but its vocals.</Tooltip>
+        <SizePolicy>me,me</SizePolicy>
+        <Size>0me,46f</Size>
+        <NumberStates>2</NumberStates>
+        <State><Number>0</Number><Text>vocals</Text></State>
+        <State><Number>1</Number><Text>vocals</Text></State>
+        <Connection>
+          <ConfigKey><Variable name="Group"/>,wax_only_vocals</ConfigKey>
+          <ButtonState>LeftButton</ButtonState>
+        </Connection>
+      </PushButton>
+      <PushButton>
+        <ObjectName>WaxNoDrums</ObjectName>
+        <Tooltip>The record without its drums.</Tooltip>
+        <SizePolicy>me,me</SizePolicy>
+        <Size>0me,46f</Size>
+        <NumberStates>2</NumberStates>
+        <State><Number>0</Number><Text>no drums</Text></State>
+        <State><Number>1</Number><Text>no drums</Text></State>
+        <Connection>
+          <ConfigKey><Variable name="Group"/>,wax_no_drums</ConfigKey>
+          <ButtonState>LeftButton</ButtonState>
+        </Connection>
+      </PushButton>
+      <PushButton>
+        <ObjectName>WaxOnlyDrums</ObjectName>
+        <Tooltip>Nothing of the record but its drums.</Tooltip>
+        <SizePolicy>me,me</SizePolicy>
+        <Size>0me,46f</Size>
+        <NumberStates>2</NumberStates>
+        <State><Number>0</Number><Text>drums</Text></State>
+        <State><Number>1</Number><Text>drums</Text></State>
+        <Connection>
+          <ConfigKey><Variable name="Group"/>,wax_only_drums</ConfigKey>
+          <ButtonState>LeftButton</ButtonState>
+        </Connection>
+      </PushButton>
+    </Children>
+  </WidgetGroup>
+</Template>

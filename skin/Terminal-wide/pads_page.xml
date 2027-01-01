@@ -151,6 +151,51 @@
                   </PushButton>
                 </Children>
               </WidgetGroup>
+              <!-- Only where the network for it is (docs/live-stems.md). -->
+              <WidgetGroup>
+                <Layout>vertical</Layout>
+                <Size>0me,88f</Size>
+                <Connection>
+                  <ConfigKey>[Wax],live_net</ConfigKey>
+                  <BindProperty>visible</BindProperty>
+                </Connection>
+                <Children>
+                  <Label>
+                    <ObjectName>OptionsSection</ObjectName>
+                    <Size>0me,32f</Size>
+                    <Text>an experiment: the record itself</Text>
+                  </Label>
+                  <WidgetGroup>
+                    <ObjectName>OptionRow</ObjectName>
+                    <Layout>horizontal</Layout>
+                    <Size>0me,56f</Size>
+                    <Children>
+                      <Label>
+                        <ObjectName>OptionCaption</ObjectName>
+                        <Size>250f,54f</Size>
+                        <Text>live stems</Text>
+                      </Label>
+                      <Label>
+                        <ObjectName>OptionsNote</ObjectName>
+                        <Size>0me,54f</Size>
+                        <Text>no vocals, no drums, as it plays</Text>
+                      </Label>
+                      <PushButton>
+                        <ObjectName>OptWaxLiveParts</ObjectName>
+                        <Tooltip>on: with a record on thru there are four buttons on the deck, for the record without its vocals, only those, and the same for the drums. Some of them stays, and some of the rest goes with them. off: nothing is computed.</Tooltip>
+                        <Size>220f,54f</Size>
+                        <NumberStates>2</NumberStates>
+                        <State><Number>0</Number><Text>off</Text></State>
+                        <State><Number>1</Number><Text>on</Text></State>
+                        <Connection>
+                          <ConfigKey>[Wax],live_parts</ConfigKey>
+                          <ButtonState>LeftButton</ButtonState>
+                        </Connection>
+                      </PushButton>
+                    </Children>
+                  </WidgetGroup>
+                </Children>
+              </WidgetGroup>
               <WidgetGroup>
                 <ObjectName>OptionsFiller</ObjectName>
                 <Layout>vertical</Layout>

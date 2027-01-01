@@ -155,7 +155,17 @@
             <Elide>right</Elide>
           </TrackProperty>
         </Children>
+        <Connection>
+          <ConfigKey><Variable name="Group"/>,wax_live_ready</ConfigKey>
+          <Transform><Not/></Transform>
+          <BindProperty>visible</BindProperty>
+        </Connection>
       </WidgetGroup>
+
+      <!-- In its place while a record plays on thru that can be heard without its vocals. -->
+      <Template src="skin:templates/wax_live.xml">
+        <SetVariable name="Group"><Variable name="Group"/></SetVariable>
+      </Template>
 
       <!-- Time and tempo on one row: the two numbers that are read together
            while beat-matching, so they belong in one glance rather than two.

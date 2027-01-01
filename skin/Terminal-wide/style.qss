@@ -209,6 +209,27 @@ QToolTip {
   margin-top: 4px;
 }
 
+/* Four of them where the title is, and nine letters in a quarter of the column. So they are
+   smaller in a narrow one: 360, 400, 440 and 480px. Qt looks that up when they are first
+   shown, so after a change of the width it is right from the next start on. */
+#WaxLiveRow WPushButton {
+  font-size: 22px;
+  font-weight: bold;
+  text-transform: lowercase;
+  margin: 1px;
+  padding: 0px;
+}
+#WaxLiveRow[highlight="0"] WPushButton {
+  font-size: 16px;
+}
+#WaxLiveRow[highlight="1"] WPushButton {
+  font-size: 17px;
+}
+#WaxLiveRow[highlight="2"] WPushButton,
+#WaxLiveRow[highlight="3"] WPushButton {
+  font-size: 19px;
+}
+
 /************** deck rows: hot cues, loop, beatjump **************************/
 
 #DeckHotcueRow,

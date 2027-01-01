@@ -1,0 +1,2204 @@
+From 354f2a697917f223a346b5b1df46e69f295ff269 Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Fri, 1 Jan 2027 06:38:21 -0600
+Subject: [PATCH 35/35] Live stems: a record without its vocals or its drums,
+ while it plays
+
+An experiment, off until [Wax],live_parts is 1, and only where the file with
+what its network has learned is beside mixxx.cfg (live-parts.net). On
+passthrough a deck then has four toggles, wax_no_vocals, wax_only_vocals,
+wax_no_drums and wax_only_drums, one at a time.
+
+A thread hears what is played, 94 times a second, and a small recurrent
+network says how much of each frequency is drums, bass, other and vocals. What
+it says becomes a minimum phase filter for what comes next, so nothing is
+late. With no button on the record goes through untouched, bit for bit. What a
+loop or a sampler takes of the record is whole.
+
+On a Raspberry Pi 5 it takes 30 % of one core for a deck, and while a button
+is on 0.1 ms of the audio thread for a buffer of 5.3 ms.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ CMakeLists.txt                     |   6 +
+ src/engine/channels/enginedeck.cpp |   4 +-
+ src/engine/wax/waxdeck.cpp         |  63 +++++-
+ src/engine/wax/waxdeck.h           |  25 ++-
+ src/engine/wax/waxliveear.cpp      | 107 +++++++++
+ src/engine/wax/waxliveear.h        |  61 +++++
+ src/engine/wax/waxlivefilter.cpp   |  84 +++++++
+ src/engine/wax/waxlivefilter.h     |  53 +++++
+ src/engine/wax/waxlivenet.cpp      | 343 +++++++++++++++++++++++++++++
+ src/engine/wax/waxlivenet.h        |  99 +++++++++
+ src/engine/wax/waxliveparts.cpp    | 131 +++++++++++
+ src/engine/wax/waxliveparts.h      |  81 +++++++
+ src/engine/wax/waxproduct.cpp      |  94 ++++++++
+ src/engine/wax/waxproduct.h        |  26 +++
+ src/test/waxdeck_test.cpp          | 163 +++++++++++++-
+ src/test/waxlivenetfile.h          | 144 ++++++++++++
+ src/test/waxliveparts_test.cpp     | 327 +++++++++++++++++++++++++++
+ src/test/waxtones.h                |  44 ++++
+ 18 files changed, 1848 insertions(+), 7 deletions(-)
+ create mode 100644 src/engine/wax/waxliveear.cpp
+ create mode 100644 src/engine/wax/waxliveear.h
+ create mode 100644 src/engine/wax/waxlivefilter.cpp
+ create mode 100644 src/engine/wax/waxlivefilter.h
+ create mode 100644 src/engine/wax/waxlivenet.cpp
+ create mode 100644 src/engine/wax/waxlivenet.h
+ create mode 100644 src/engine/wax/waxliveparts.cpp
+ create mode 100644 src/engine/wax/waxliveparts.h
+ create mode 100644 src/engine/wax/waxproduct.cpp
+ create mode 100644 src/engine/wax/waxproduct.h
+ create mode 100644 src/test/waxlivenetfile.h
+ create mode 100644 src/test/waxliveparts_test.cpp
+ create mode 100644 src/test/waxtones.h
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index cbc6447..ddada6d 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1382,12 +1382,17 @@ add_library(
+   src/engine/wax/waxhistory.cpp
+   src/engine/wax/waxlane.cpp
+   src/engine/wax/waxlisten.cpp
++  src/engine/wax/waxliveear.cpp
++  src/engine/wax/waxlivefilter.cpp
++  src/engine/wax/waxlivenet.cpp
++  src/engine/wax/waxliveparts.cpp
+   src/engine/wax/waxloop.cpp
+   src/engine/wax/waxmatch.cpp
+   src/engine/wax/waxpace.cpp
+   src/engine/wax/waxpad.cpp
+   src/engine/wax/waxparts.cpp
+   src/engine/wax/waxpeaks.cpp
++  src/engine/wax/waxproduct.cpp
+   src/engine/wax/waxround.cpp
+   src/engine/wax/waxsampler.cpp
+   src/engine/wax/waxsamplerpad.cpp
+@@ -3033,6 +3038,7 @@ if(BUILD_TESTING)
+     src/test/waxgiven_test.cpp
+     src/test/waxgrid_test.cpp
+     src/test/waxlisten_test.cpp
++    src/test/waxliveparts_test.cpp
+     src/test/waxloop_test.cpp
+     src/test/waxloopslice_test.cpp
+     src/test/waxlooploader_test.cpp
+diff --git a/src/engine/channels/enginedeck.cpp b/src/engine/channels/enginedeck.cpp
+index 0ddbdc5..5db178e 100644
+--- a/src/engine/channels/enginedeck.cpp
++++ b/src/engine/channels/enginedeck.cpp
+@@ -1,5 +1,6 @@
+ #include "engine/channels/enginedeck.h"
+ 
++#include <QDir>
+ #include <QStringView>
+ 
+ #include "control/controlpushbutton.h"
+@@ -46,7 +47,8 @@ EngineDeck::EngineDeck(
+             Qt::DirectConnection);
+ 
+     if (primaryDeck) {
+-        m_pWaxDeck = std::make_unique<WaxDeck>(getGroup());
++        m_pWaxDeck = std::make_unique<WaxDeck>(getGroup(),
++                QDir(pConfig->getSettingsPath()).filePath(QStringLiteral("live-parts.net")));
+     }
+ 
+     m_pPregain = new EnginePregain(getGroup());
+diff --git a/src/engine/wax/waxdeck.cpp b/src/engine/wax/waxdeck.cpp
+index 5bc7eb2..cd91ecc 100644
+--- a/src/engine/wax/waxdeck.cpp
++++ b/src/engine/wax/waxdeck.cpp
+@@ -2,6 +2,7 @@
+ 
+ #include <djmt1_needle.h>
+ 
++#include <QFile>
+ #include <algorithm>
+ #include <cmath>
+ #include <utility>
+@@ -92,6 +93,8 @@ WaxSwitches::WaxSwitches()
+           pListen(makeSwitch(QStringLiteral("listen"), 2, 1)),
+           pFilter(makeSwitch(QStringLiteral("filter"), 2, 1)),
+           pFilterLoop(makeSwitch(QStringLiteral("filter_loop"), 2, 0)),
++          pLiveParts(makeSwitch(QStringLiteral("live_parts"), 2, 0)),
++          pLiveNet(makeReadOnly(kGroup, QStringLiteral("live_net"))),
+           pShift(std::make_unique<ControlPushButton>(
+                   ConfigKey(kGroup, QStringLiteral("shift")))) {
+     show(pPresent, 1);
+@@ -130,7 +133,7 @@ std::shared_ptr<WaxSwitches> WaxSwitches::get() {
+     return pSwitches;
+ }
+ 
+-WaxDeck::WaxDeck(const QString& group)
++WaxDeck::WaxDeck(const QString& group, const QString& liveFile)
+         : m_group(group),
+           m_pSwitches(WaxSwitches::get()),
+           m_pLane(WaxLane::forGroup(group)),
+@@ -139,6 +142,7 @@ WaxDeck::WaxDeck(const QString& group)
+           m_loop(&m_history),
+           m_throw(&m_loop),
+           m_pads{{Pad(&m_history), Pad(&m_history), Pad(&m_history), Pad(&m_history)}},
++          m_live(liveFile, QStringLiteral("WaxLiveParts ") + group),
+           m_hasShelf(false),
+           m_commands(0),
+           m_countSet(0),
+@@ -174,6 +178,7 @@ WaxDeck::WaxDeck(const QString& group)
+           m_pCanTake(makeReadOnly(group, QStringLiteral("wax_can_take"))),
+           m_pPartsOf(std::make_unique<ControlObject>(
+                   ConfigKey(group, QStringLiteral("wax_parts_of")))),
++          m_pLiveReady(makeReadOnly(group, QStringLiteral("wax_live_ready"))),
+           m_pMixerTrim(std::make_unique<ControlObject>(
+                   ConfigKey(group, QStringLiteral("wax_mixer_trim")), true, false, false, 1.0)),
+           m_pMixerFader(std::make_unique<ControlObject>(
+@@ -231,6 +236,15 @@ WaxDeck::WaxDeck(const QString& group)
+                 },
+                 Qt::DirectConnection);
+     }
++    // In the order of WaxLiveParts::Part.
++    const std::array<QString, kLiveButtons> liveButtons{QStringLiteral("wax_no_vocals"),
++            QStringLiteral("wax_only_vocals"),
++            QStringLiteral("wax_no_drums"),
++            QStringLiteral("wax_only_drums")};
++    for (int i = 0; i < kLiveButtons; i++) {
++        m_pLiveButtons[i] = std::make_unique<ControlPushButton>(ConfigKey(group, liveButtons[i]));
++        m_pLiveButtons[i]->setButtonMode(mixxx::control::ButtonMode::Toggle);
++    }
+     connect(
+             m_pCountSet.get(),
+             &ControlObject::valueChanged,
+@@ -269,9 +283,16 @@ WaxDeck::WaxDeck(const QString& group)
+             this,
+             &WaxDeck::slotEnabled);
+     slotEnabled(m_pSwitches->pEnabled->get());
++    connect(m_pSwitches->pLiveParts.get(),
++            &ControlObject::valueChanged,
++            this,
++            &WaxDeck::slotLiveParts);
++    slotLiveParts(m_pSwitches->pLiveParts->get());
++    show(m_pSwitches->pLiveNet, QFile::exists(liveFile) ? 1 : 0);
+ }
+ 
+ WaxDeck::~WaxDeck() {
++    m_live.end();
+     m_tracker.end();
+ }
+ 
+@@ -283,6 +304,14 @@ void WaxDeck::slotEnabled(double value) {
+     }
+ }
+ 
++void WaxDeck::slotLiveParts(double value) {
++    if (value > 0) {
++        m_live.begin();
++    } else {
++        m_live.end();
++    }
++}
++
+ void WaxDeck::setShelf(std::shared_ptr<const WaxShelf> pShelf) {
+     VERIFY_OR_DEBUG_ASSERT(!m_hasShelf) {
+         return;
+@@ -422,7 +451,9 @@ void WaxDeck::halt() {
+         pad.isToStart = false;
+         pad.why = 0;
+     }
++    m_live.rest();
+     m_pLane->data.setValue(WaxLane::Data{});
++    showLiveParts(0, false);
+     show(m_pCanLoop, 0);
+     show(m_pCanCount, 0);
+     show(m_pCanSlice, 0);
+@@ -892,9 +923,39 @@ void WaxDeck::process(
+     if (m_pSwitches->pLane->toBool() && m_loop.state() != WaxLoop::State::Off) {
+         m_pLane->peaks.keep(m_loop.start());
+     }
++    leaveOut(pBuffer, frames);
+     publish(frames);
+ }
+ 
++// Of what the deck plays, the record or its loop. What a loop or a sampler takes of the record is
++// from before this, and whole.
++void WaxDeck::leaveOut(CSAMPLE* pBuffer, int frames) {
++    const bool isReady = m_pSwitches->pLiveParts->toBool() && m_live.isReady();
++    int on = 0;
++    for (int i = 1; isReady && i <= kLiveButtons; i++) {
++        // If there are two, this one has been pressed since.
++        if (m_pLiveButtons[i - 1]->toBool() && (on == 0 || i != m_liveButton)) {
++            on = i;
++        }
++    }
++    showLiveParts(on, isReady);
++    if (isReady || !m_live.isOpen()) {
++        m_live.process(pBuffer, frames, static_cast<WaxLiveParts::Part>(on));
++    } else {
++        m_live.rest();
++    }
++}
++
++void WaxDeck::showLiveParts(int on, bool isReady) {
++    for (int i = 1; i <= kLiveButtons; i++) {
++        if (m_pLiveButtons[i - 1]->toBool() != (i == on)) {
++            m_pLiveButtons[i - 1]->set(i == on ? 1 : 0);
++        }
++    }
++    m_liveButton = on;
++    show(m_pLiveReady, isReady ? 1 : 0);
++}
++
+ void WaxDeck::heard(const CSAMPLE* pBuffer, std::size_t bufferSize) {
+     if (m_running) {
+         m_twins.hear(pBuffer,
+diff --git a/src/engine/wax/waxdeck.h b/src/engine/wax/waxdeck.h
+index ce81b39..27a8dc0 100644
+--- a/src/engine/wax/waxdeck.h
++++ b/src/engine/wax/waxdeck.h
+@@ -13,6 +13,7 @@
+ #include "engine/wax/waxgiven.h"
+ #include "engine/wax/waxgrid.h"
+ #include "engine/wax/waxhistory.h"
++#include "engine/wax/waxliveparts.h"
+ #include "engine/wax/waxloop.h"
+ #include "engine/wax/waxpace.h"
+ #include "engine/wax/waxparts.h"
+@@ -74,21 +75,27 @@ class WaxSwitches {
+     // Whether that knob is for a loop while the buttons are its parts. It is the mapping that does
+     // that: every sampler has a quick effect of its own.
+     const std::unique_ptr<ControlPushButton> pFilterLoop;
++    // An experiment: a deck can leave the vocals or the drums out of a record that plays. That takes a
++    // thread for every deck, and a file with what a network has learned.
++    const std::unique_ptr<ControlPushButton> pLiveParts;
++    /// Whether that file is there: without it nobody has to see the switch.
++    const std::unique_ptr<ControlObject> pLiveNet;
+     /// Whether the mixer's SHIFT is on: whoever knows that says so. By MIDI that only works with a
+     /// button.
+     const std::unique_ptr<ControlPushButton> pShift;
+ };
+ 
+ /// What a deck on passthrough can do with the record on it: count its beats, loop it, play the
+-/// beats of the loop out of turn, show it, throw the loop to a sampler, and give the samplers loops
+-/// of their own without anybody hearing it.
++/// beats of the loop out of turn, show it, throw the loop to a sampler, give the samplers loops
++/// of their own without anybody hearing it, and leave out its vocals or its drums.
+ ///
+ /// With [Wax],enabled off it does nothing: the sound is not touched and no thread runs. It
+ /// never touches the track that is loaded on the deck.
+ class WaxDeck : public QObject {
+     Q_OBJECT
+   public:
+-    explicit WaxDeck(const QString& group);
++    /// What the network for the vocals has learned is in that file, if there is one.
++    explicit WaxDeck(const QString& group, const QString& liveFile = {});
+     ~WaxDeck() override;
+ 
+     /// Before every buffer, and before any channel plays it.
+@@ -183,6 +190,9 @@ class WaxDeck : public QObject {
+     const WaxHistory& history() const {
+         return m_history;
+     }
++    const WaxLiveParts& liveParts() const {
++        return m_live;
++    }
+ 
+   signals:
+     /// Somebody has to load it into the sampler. This comes from the tracker's thread.
+@@ -192,6 +202,7 @@ class WaxDeck : public QObject {
+ 
+   private slots:
+     void slotEnabled(double value);
++    void slotLiveParts(double value);
+ 
+   private:
+     enum Command {
+@@ -237,6 +248,8 @@ class WaxDeck : public QObject {
+     bool isTapped(double heard, int count);
+     void slice();
+     void refuse();
++    void leaveOut(CSAMPLE* pBuffer, int frames);
++    void showLiveParts(int on, bool isReady);
+     void publish(int frames);
+     void store();
+     template<typename Source>
+@@ -266,6 +279,10 @@ class WaxDeck : public QObject {
+     WaxGiven::Loops m_onesTold{}; // the tracker's thread
+     int m_said{};                 // the DJ has said something about the beats, so often
+     std::shared_ptr<const WaxShelf> m_pShelf;
++    // All of the record, and four other ways of hearing it: a button for each of those.
++    static constexpr int kLiveButtons = 4;
++    WaxLiveParts m_live;
++    int m_liveButton{}; // the one that is on, counted from one
+     std::unique_ptr<PollingControlProxy> m_pPregain;
+     std::atomic<bool> m_hasShelf;
+     // The tracker's thread: the last one that has come from there, the deck's own loop and each of
+@@ -326,6 +343,8 @@ class WaxDeck : public QObject {
+     std::unique_ptr<ControlObject> m_pThrown;
+     std::unique_ptr<ControlObject> m_pCanTake;
+     std::unique_ptr<ControlObject> m_pPartsOf;
++    std::unique_ptr<ControlPushButton> m_pLiveButtons[kLiveButtons];
++    std::unique_ptr<ControlObject> m_pLiveReady;
+     // How the mixer is set, if somebody knows: a factor, and where the fader is, 0 to 1 as it is
+     // heard, or less than that.
+     std::unique_ptr<ControlObject> m_pMixerTrim;
+diff --git a/src/engine/wax/waxliveear.cpp b/src/engine/wax/waxliveear.cpp
+new file mode 100644
+index 0000000..559e443
+--- /dev/null
++++ b/src/engine/wax/waxliveear.cpp
+@@ -0,0 +1,107 @@
++#include "engine/wax/waxliveear.h"
++
++#include <dsp/transforms/FFT.h>
++
++#include <algorithm>
++#include <cmath>
++#include <numbers>
++
++namespace {
++
++constexpr int kFrames = WaxLiveEar::kFrames;
++constexpr int kBins = WaxLiveNet::kBins;
++constexpr int kTaps = WaxLiveFilter::kTaps;
++// The window rises slowly, to tell low notes from each other, and falls fast, not to be late.
++constexpr int kFall = 512;
++// The network is careful: where it hears half a voice there is mostly a whole one. To take
++// something out that is made more of, and to keep only that a little.
++constexpr double kPowerWithout = 2.5;
++constexpr double kPowerOnly = 1.2;
++constexpr double kLeast = 0.0056; // -45 dB
++constexpr double kMost = 1.1;
++// The last of the taps fade.
++constexpr int kLastTaps = kTaps / 4;
++
++} // namespace
++
++WaxLiveEar::WaxLiveEar()
++        : m_pFft(std::make_unique<FFTReal>(kFrames)),
++          m_window(kFrames),
++          m_end(kTaps, 1.0),
++          m_time(kFrames),
++          m_real(kFrames),
++          m_imaginary(kFrames),
++          m_none(kFrames, 0.0),
++          m_middle(2 * kBins),
++          m_side(2 * kBins) {
++    for (int i = 0; i < kFrames; i++) {
++        const double way = i < kFrames - kFall
++                ? (i + 0.5) / (kFrames - kFall)
++                : (kFrames - i - 0.5) / kFall;
++        m_window[i] = std::sin(std::numbers::pi / 2 * way);
++    }
++    for (int i = 0; i < kLastTaps; i++) {
++        const double fade = std::cos(std::numbers::pi / 2 * i / kLastTaps);
++        m_end[kTaps - kLastTaps + i] = fade * fade;
++    }
++}
++
++WaxLiveEar::~WaxLiveEar() = default;
++
++void WaxLiveEar::transform(const CSAMPLE* pStereo, float sideSign, float* pSpectrum) {
++    for (int i = 0; i < kFrames; i++) {
++        m_time[i] = 0.5 * (pStereo[2 * i] + sideSign * pStereo[2 * i + 1]) * m_window[i];
++    }
++    m_pFft->forward(m_time.data(), m_real.data(), m_imaginary.data());
++    for (int bin = 0; bin < kBins; bin++) {
++        pSpectrum[2 * bin] = static_cast<float>(m_real[bin]);
++        pSpectrum[2 * bin + 1] = static_cast<float>(m_imaginary[bin]);
++    }
++}
++
++void WaxLiveEar::hear(const CSAMPLE* pStereo) {
++    transform(pStereo, 1, m_middle.data());
++    transform(pStereo, -1, m_side.data());
++    m_net.hear(m_middle.data(), m_side.data());
++}
++
++void WaxLiveEar::make(Part part, WaxLiveFilter::Taps* pTaps) {
++    pTaps->isOpen = part == Part::All;
++    if (pTaps->isOpen) {
++        return;
++    }
++    const bool isOfVocals = part == Part::NoVocals || part == Part::OnlyVocals;
++    const bool isWithout = part == Part::NoVocals || part == Part::NoDrums;
++    m_net.say(isOfVocals ? WaxLiveNet::Vocals : WaxLiveNet::Drums, m_middle.data(), m_side.data());
++    makeOne(m_middle.data(), isWithout, &pTaps->middle);
++    makeOne(m_side.data(), isWithout, &pTaps->side);
++}
++
++// How loud each frequency is to be is known. There are many filters that do that, and of these this is
++// the one that is the least late (the minimum phase one, by way of its cepstrum).
++void WaxLiveEar::makeOne(
++        const float* pMask, bool isWithout, std::array<float, kTaps>* pTaps) {
++    const double power = isWithout ? kPowerWithout : kPowerOnly;
++    for (int bin = 0; bin < kBins; bin++) {
++        const double real = isWithout ? 1.0 - pMask[2 * bin] : pMask[2 * bin];
++        const double imaginary = pMask[2 * bin + 1];
++        const double size = std::pow(real * real + imaginary * imaginary, 0.5 * power);
++        m_real[bin] = std::log(std::clamp(size, kLeast, kMost));
++    }
++    m_pFft->inverse(m_real.data(), m_none.data(), m_time.data());
++    for (int i = 1; i < kFrames / 2; i++) {
++        m_time[i] *= 2;
++    }
++    std::fill(m_time.begin() + kFrames / 2 + 1, m_time.end(), 0.0);
++    m_pFft->forward(m_time.data(), m_real.data(), m_imaginary.data());
++    for (int bin = 0; bin < kBins; bin++) {
++        const double size = std::exp(m_real[bin]);
++        const double angle = m_imaginary[bin];
++        m_real[bin] = size * std::cos(angle);
++        m_imaginary[bin] = size * std::sin(angle);
++    }
++    m_pFft->inverse(m_real.data(), m_imaginary.data(), m_time.data());
++    for (int i = 0; i < kTaps; i++) {
++        (*pTaps)[i] = static_cast<float>(m_time[i] * m_end[i]);
++    }
++}
+diff --git a/src/engine/wax/waxliveear.h b/src/engine/wax/waxliveear.h
+new file mode 100644
+index 0000000..9480411
+--- /dev/null
++++ b/src/engine/wax/waxliveear.h
+@@ -0,0 +1,61 @@
++#pragma once
++
++#include <array>
++#include <istream>
++#include <memory>
++#include <vector>
++
++#include "engine/wax/waxlivefilter.h"
++#include "engine/wax/waxlivenet.h"
++#include "util/types.h"
++
++class FFTReal;
++
++/// Hears a record while it plays, and makes filters for what comes next: one that lets through
++/// everything but the voice, or only that, and the same for the drums.
++///
++/// Not for the audio thread: on a Raspberry Pi 5 it thinks about every hundredth of a second for a third
++/// of that time.
++class WaxLiveEar {
++  public:
++    /// It hears so many frames at a time, and every time so many of them are new.
++    static constexpr int kFrames = 2048;
++    static constexpr int kNew = 512;
++
++    enum class Part {
++        All,
++        NoVocals,
++        OnlyVocals,
++        NoDrums,
++        OnlyDrums,
++    };
++
++    WaxLiveEar();
++    ~WaxLiveEar();
++
++    bool load(std::istream* pFile) {
++        return m_net.load(pFile);
++    }
++    void forget() {
++        m_net.forget();
++    }
++    /// The last frames, the newest of them at the end. At 48 kHz.
++    void hear(const CSAMPLE* pStereo);
++    /// What lets this through, going by what was just heard.
++    void make(Part part, WaxLiveFilter::Taps* pTaps);
++
++  private:
++    void transform(const CSAMPLE* pStereo, float sideSign, float* pSpectrum);
++    void makeOne(const float* pMask, bool isWithout, std::array<float, WaxLiveFilter::kTaps>* pTaps);
++
++    WaxLiveNet m_net;
++    const std::unique_ptr<FFTReal> m_pFft;
++    std::vector<double> m_window;
++    std::vector<double> m_end;
++    std::vector<double> m_time;
++    std::vector<double> m_real;
++    std::vector<double> m_imaginary;
++    std::vector<double> m_none;
++    std::vector<float> m_middle;
++    std::vector<float> m_side;
++};
+diff --git a/src/engine/wax/waxlivefilter.cpp b/src/engine/wax/waxlivefilter.cpp
+new file mode 100644
+index 0000000..98526aa
+--- /dev/null
++++ b/src/engine/wax/waxlivefilter.cpp
+@@ -0,0 +1,84 @@
++#include "engine/wax/waxlivefilter.h"
++
++#include <algorithm>
++
++#include "engine/wax/waxproduct.h"
++
++namespace {
++
++constexpr int kBefore = WaxLiveFilter::kTaps - 1;
++
++} // namespace
++
++WaxLiveFilter::WaxLiveFilter() {
++    for (Side& side : m_sides) {
++        side.in.assign(kBefore + kFrames, 0.0f);
++    }
++}
++
++void WaxLiveFilter::reset() {
++    m_to.isOpen = true;
++    m_done = kFrames;
++    for (Side& side : m_sides) {
++        std::fill(side.in.begin(), side.in.end(), 0.0f);
++    }
++}
++
++void WaxLiveFilter::moveTo(const Taps& taps) {
++    m_from = m_to;
++    m_to = taps;
++    m_done = m_from.isOpen && m_to.isOpen ? kFrames : 0;
++}
++
++// A column of this matrix is what went in, one frame earlier each time.
++void WaxLiveFilter::run(Side* pSide, const float* pFrom, const float* pTo, int frames) {
++    const float* const pIn = pSide->in.data() + kBefore;
++    const auto through = [pIn, frames](const float* pTaps, float* pOut) {
++        if (pTaps) {
++            std::fill_n(pOut, frames, 0.0f);
++            waxAddProduct(pIn, -1, frames, pTaps, kTaps, pOut);
++        } else {
++            std::copy_n(pIn, frames, pOut);
++        }
++    };
++    through(pTo, pSide->to.data());
++    if (isMoving()) {
++        through(pFrom, pSide->from.data());
++        for (int i = 0; i < frames; i++) {
++            const float there = (static_cast<float>(m_done + i) + 0.5f) / kFrames;
++            pSide->to[i] = pSide->from[i] + there * (pSide->to[i] - pSide->from[i]);
++        }
++    }
++}
++
++void WaxLiveFilter::process(CSAMPLE* pStereo, int frames) {
++    while (frames > 0) {
++        const int some = std::min(frames, isMoving() ? kFrames - m_done : kFrames);
++        float* const pMiddle = m_sides[0].in.data() + kBefore;
++        float* const pSide = m_sides[1].in.data() + kBefore;
++        for (int i = 0; i < some; i++) {
++            pMiddle[i] = 0.5f * (pStereo[2 * i] + pStereo[2 * i + 1]);
++            pSide[i] = 0.5f * (pStereo[2 * i] - pStereo[2 * i + 1]);
++        }
++        if (!isOpen()) {
++            run(&m_sides[0],
++                    m_from.isOpen ? nullptr : m_from.middle.data(),
++                    m_to.isOpen ? nullptr : m_to.middle.data(),
++                    some);
++            run(&m_sides[1],
++                    m_from.isOpen ? nullptr : m_from.side.data(),
++                    m_to.isOpen ? nullptr : m_to.side.data(),
++                    some);
++            for (int i = 0; i < some; i++) {
++                pStereo[2 * i] = m_sides[0].to[i] + m_sides[1].to[i];
++                pStereo[2 * i + 1] = m_sides[0].to[i] - m_sides[1].to[i];
++            }
++        }
++        m_done = std::min(m_done + some, kFrames);
++        for (Side& side : m_sides) {
++            std::copy(side.in.begin() + some, side.in.begin() + some + kBefore, side.in.begin());
++        }
++        pStereo += 2 * some;
++        frames -= some;
++    }
++}
+diff --git a/src/engine/wax/waxlivefilter.h b/src/engine/wax/waxlivefilter.h
+new file mode 100644
+index 0000000..ba69255
+--- /dev/null
++++ b/src/engine/wax/waxlivefilter.h
+@@ -0,0 +1,53 @@
++#pragma once
++
++#include <array>
++#include <vector>
++
++#include "util/types.h"
++
++/// A filter that becomes another one again and again, a hundred times a second, while it is played
++/// through. What comes out is not late.
++///
++/// For the audio thread.
++class WaxLiveFilter {
++  public:
++    /// Of the middle and of the side: a low note needs that many.
++    static constexpr int kTaps = 1024;
++    /// It takes so many frames to get from one to the next.
++    static constexpr int kFrames = 512;
++
++    struct Taps {
++        bool isOpen{true}; // everything goes through as it is
++        std::array<float, kTaps> middle{};
++        std::array<float, kTaps> side{};
++    };
++
++    WaxLiveFilter();
++
++    /// Everything goes through, at once, and nothing has gone through before.
++    void reset();
++    /// It is on its way to the last one that it was told about.
++    bool isMoving() const {
++        return m_done < kFrames;
++    }
++    bool isOpen() const {
++        return !isMoving() && m_to.isOpen;
++    }
++    /// From now on it becomes this one. Only if it is not on its way to another.
++    void moveTo(const Taps& taps);
++    void process(CSAMPLE* pStereo, int frames);
++
++  private:
++    struct Side {
++        // What has gone in, the last of it at the end.
++        std::vector<float> in;
++        std::array<float, kFrames> from;
++        std::array<float, kFrames> to;
++    };
++    void run(Side* pSide, const float* pFrom, const float* pTo, int frames);
++
++    Taps m_from;
++    Taps m_to;
++    int m_done{kFrames};
++    std::array<Side, 2> m_sides; // the middle, the side
++};
+diff --git a/src/engine/wax/waxlivenet.cpp b/src/engine/wax/waxlivenet.cpp
+new file mode 100644
+index 0000000..57a20aa
+--- /dev/null
++++ b/src/engine/wax/waxlivenet.cpp
+@@ -0,0 +1,343 @@
++#include "engine/wax/waxlivenet.h"
++
++#include <algorithm>
++#include <bit>
++#include <cmath>
++#include <cstdint>
++#include <cstring>
++
++#include "engine/wax/waxproduct.h"
++
++namespace {
++
++constexpr char kMagic[] = "WAXLIVE1";
++constexpr int kMostNumbers = 1 << 24;
++constexpr float kNormFloor = 1e-5f;
++// What is loud and what is not are closer together than they are in the sound.
++constexpr float kSizePower = -0.35f;
++constexpr float kSizeFloor = 1e-8f;
++
++// The functions of <cmath> are exact, and take ten times as long: a compiler can do these for four at a time.
++inline float exponential(float x) {
++    x = std::min(std::max(x, -80.0f), 80.0f);
++    const float n = std::floor(x * 1.44269504f + 0.5f);
++    const float r = x - n * 0.693359375f + n * 2.12194440e-4f;
++    float p = 1.9875691500e-4f;
++    p = p * r + 1.3981999507e-3f;
++    p = p * r + 8.3334519073e-3f;
++    p = p * r + 4.1665795894e-2f;
++    p = p * r + 1.6666665459e-1f;
++    p = p * r + 5.0000001201e-1f;
++    p = p * r * r + r + 1.0f;
++    return p * std::bit_cast<float>((static_cast<std::int32_t>(n) + 127) << 23);
++}
++
++inline float sigmoid(float x) {
++    return 1.0f / (1.0f + exponential(-x));
++}
++
++inline float tangent(float x) {
++    return 1.0f - 2.0f / (1.0f + exponential(2.0f * x));
++}
++
++class Reader {
++  public:
++    explicit Reader(std::istream* pFile)
++            : m_pFile(pFile) {
++    }
++    int number() {
++        std::int32_t n = 0;
++        m_pFile->read(reinterpret_cast<char*>(&n), sizeof(n));
++        return m_pFile->good() ? n : -1;
++    }
++    bool numbers(std::vector<float>* pNumbers, int count) {
++        m_sum += count;
++        if (count <= 0 || m_sum > kMostNumbers) {
++            return false;
++        }
++        pNumbers->resize(count);
++        m_pFile->read(reinterpret_cast<char*>(pNumbers->data()),
++                static_cast<std::streamsize>(count * sizeof(float)));
++        return m_pFile->good();
++    }
++
++  private:
++    std::istream* const m_pFile;
++    std::int64_t m_sum{};
++};
++
++} // namespace
++
++int WaxLiveNet::Band::numbers() const {
++    return turns ? 2 * width : (width + spread - 1) / spread;
++}
++
++bool WaxLiveNet::load(std::istream* pFile) {
++    m_blocks.clear();
++    m_bands.clear();
++    char magic[sizeof(kMagic) - 1];
++    pFile->read(magic, sizeof(magic));
++    if (!pFile->good() || std::memcmp(magic, kMagic, sizeof(magic)) != 0) {
++        return false;
++    }
++    Reader reader(pFile);
++    const int width = reader.number();
++    const int time = reader.number();
++    const int across = reader.number();
++    const int blocks = reader.number();
++    const int hidden = reader.number();
++    const int bands = reader.number();
++    for (const int n : {width, time, across, blocks, hidden, bands}) {
++        if (n < 1 || n > 4096) {
++            return false;
++        }
++    }
++    const auto matrix = [&reader](Matrix* pMatrix, int rows, int columns) {
++        pMatrix->rows = rows;
++        pMatrix->columns = columns;
++        return reader.numbers(&pMatrix->numbers, rows * columns) &&
++                reader.numbers(&pMatrix->plus, rows);
++    };
++    const auto norm = [&reader](Norm* pNorm, int size) {
++        return reader.numbers(&pNorm->scale, size) && reader.numbers(&pNorm->plus, size);
++    };
++    const auto gru = [&matrix](Gru* pGru, int input, int memory) {
++        return matrix(&pGru->fromInput, 3 * memory, input) &&
++                matrix(&pGru->fromMemory, 3 * memory, memory);
++    };
++
++    std::vector<Band> allBands(bands);
++    int from = 0;
++    int most = 0;
++    for (Band& band : allBands) {
++        band.from = from;
++        band.width = reader.number();
++        band.turns = reader.number() == 1;
++        band.spread = reader.number();
++        if (band.width < 1 || band.width > kBins || band.spread < 1 || band.spread > kBins) {
++            return false;
++        }
++        from += band.width;
++        most = std::max(most, 4 * band.numbers());
++    }
++    if (from != kBins) {
++        return false;
++    }
++    for (Band& band : allBands) {
++        if (!matrix(&band.in, width, 4 * band.width) || !matrix(&band.hidden, hidden, width)) {
++            return false;
++        }
++        for (Matrix& out : band.out) {
++            // The middle and the side, and for each number how much of it is meant.
++            if (!matrix(&out, 4 * band.numbers(), hidden)) {
++                return false;
++            }
++        }
++    }
++    std::vector<Block> allBlocks(blocks);
++    for (Block& block : allBlocks) {
++        if (!norm(&block.beforeTime, width) || !gru(&block.time, width, time) ||
++                !matrix(&block.afterTime, width, time) || !norm(&block.beforeBands, width) ||
++                !gru(&block.up, width, across) || !gru(&block.down, width, across) ||
++                !matrix(&block.afterUp, width, across) ||
++                !matrix(&block.afterDown, width, across)) {
++            return false;
++        }
++    }
++    if (!norm(&m_last, width)) {
++        return false;
++    }
++
++    m_width = width;
++    m_memory.assign(static_cast<std::size_t>(blocks) * bands * time, 0.0f);
++    m_state.assign(static_cast<std::size_t>(bands) * width, 0.0f);
++    m_normed.assign(static_cast<std::size_t>(bands) * width, 0.0f);
++    m_heard.assign(4 * kBins, 0.0f);
++    m_upwards.assign(static_cast<std::size_t>(bands + 1) * across, 0.0f);
++    m_downwards.assign(static_cast<std::size_t>(bands + 1) * across, 0.0f);
++    m_given.assign(static_cast<std::size_t>(3) * bands * std::max(time, across), 0.0f);
++    m_known.assign(m_given.size(), 0.0f);
++    m_hidden.assign(static_cast<std::size_t>(bands) * hidden, 0.0f);
++    m_bands = std::move(allBands);
++    m_blocks = std::move(allBlocks);
++    return true;
++}
++
++void WaxLiveNet::forget() {
++    std::fill(m_memory.begin(), m_memory.end(), 0.0f);
++}
++
++void WaxLiveNet::multiply(
++        const Matrix& matrix, const float* pVectors, float* pProducts) const {
++    for (std::size_t k = 0; k < m_bands.size(); k++) {
++        std::copy_n(matrix.plus.data(), matrix.rows, pProducts + k * matrix.rows);
++    }
++    addProducts(matrix, pVectors, pProducts);
++}
++
++void WaxLiveNet::addProducts(
++        const Matrix& matrix, const float* pVectors, float* pSums) const {
++    waxAddProducts(matrix.numbers.data(),
++            matrix.rows,
++            pVectors,
++            matrix.columns,
++            static_cast<int>(m_bands.size()),
++            pSums);
++}
++
++void WaxLiveNet::add(const Matrix& matrix, const float* pVectors) {
++    for (std::size_t k = 0; k < m_bands.size(); k++) {
++        waxAddNumbers(matrix.plus.data(), matrix.rows, m_state.data() + k * matrix.rows);
++    }
++    addProducts(matrix, pVectors, m_state.data());
++}
++
++void WaxLiveNet::apply(const Norm& norm) {
++    const int n = m_width;
++    const float* __restrict const pScale = norm.scale.data();
++    const float* __restrict const pPlus = norm.plus.data();
++    for (std::size_t k = 0; k < m_bands.size(); k++) {
++        const float* __restrict const pIn = m_state.data() + k * n;
++        float* __restrict const pOut = m_normed.data() + k * n;
++        float sum = 0;
++        for (int i = 0; i < n; i++) {
++            sum += pIn[i];
++        }
++        const float mean = sum / static_cast<float>(n);
++        float squares = 0;
++        for (int i = 0; i < n; i++) {
++            squares += (pIn[i] - mean) * (pIn[i] - mean);
++        }
++        const float by = 1.0f / std::sqrt(squares / static_cast<float>(n) + kNormFloor);
++        for (int i = 0; i < n; i++) {
++            pOut[i] = (pIn[i] - mean) * by * pScale[i] + pPlus[i];
++        }
++    }
++}
++
++void WaxLiveNet::remember(
++        const float* pGiven, const float* pKnown, int count, float* pMemory) {
++    const float* __restrict const pIn = pGiven;
++    const float* __restrict const pOld = pKnown;
++    float* __restrict const pTo = pMemory;
++    for (int i = 0; i < count; i++) {
++        const float reset = sigmoid(pIn[i] + pOld[i]);
++        const float keep = sigmoid(pIn[count + i] + pOld[count + i]);
++        const float fresh = tangent(pIn[2 * count + i] + reset * pOld[2 * count + i]);
++        pTo[i] = fresh + keep * (pTo[i] - fresh);
++    }
++}
++
++// Every band goes by what the one before it remembers: there is one more than there are bands.
++void WaxLiveNet::goAcross(const Gru& gru, bool isUp, float* pMemory) {
++    const int bands = static_cast<int>(m_bands.size());
++    const Matrix& known = gru.fromMemory;
++    multiply(gru.fromInput, m_normed.data(), m_given.data());
++    std::fill_n(pMemory + (isUp ? 0 : bands * known.columns), known.columns, 0.0f);
++    for (int i = 0; i < bands; i++) {
++        const int k = isUp ? i : bands - 1 - i;
++        const float* const pBefore = pMemory + (isUp ? k : k + 1) * known.columns;
++        float* const pHere = pMemory + (isUp ? k + 1 : k) * known.columns;
++        std::copy_n(known.plus.data(), known.rows, m_known.data());
++        waxAddProduct(known.numbers.data(),
++                known.rows,
++                known.rows,
++                pBefore,
++                known.columns,
++                m_known.data());
++        std::copy_n(pBefore, known.columns, pHere);
++        remember(m_given.data() + k * known.rows, m_known.data(), known.columns, pHere);
++    }
++}
++
++void WaxLiveNet::hear(const float* pMiddle, const float* pSide) {
++    for (int side = 0; side < 2; side++) {
++        const float* const pIn = side == 0 ? pMiddle : pSide;
++        float* const pOut = m_heard.data() + side * 2 * kBins;
++        for (int bin = 0; bin < kBins; bin++) {
++            const float power = pIn[2 * bin] * pIn[2 * bin] + pIn[2 * bin + 1] * pIn[2 * bin + 1];
++            const float by = std::pow(power + kSizeFloor, kSizePower);
++            pOut[2 * bin] = pIn[2 * bin] * by;
++            pOut[2 * bin + 1] = pIn[2 * bin + 1] * by;
++        }
++    }
++    const int bands = static_cast<int>(m_bands.size());
++    const int width = m_width;
++    for (int k = 0; k < bands; k++) {
++        const Band& band = m_bands[k];
++        float* const pState = m_state.data() + k * width;
++        std::copy_n(band.in.plus.data(), width, pState);
++        for (int side = 0; side < 2; side++) {
++            waxAddProduct(band.in.numbers.data() + side * 2 * band.width * width,
++                    width,
++                    width,
++                    m_heard.data() + 2 * (side * kBins + band.from),
++                    2 * band.width,
++                    pState);
++        }
++    }
++    float* pMemory = m_memory.data();
++    for (const Block& block : m_blocks) {
++        // Each band goes on in time by itself,
++        const Matrix& known = block.time.fromMemory;
++        apply(block.beforeTime);
++        multiply(block.time.fromInput, m_normed.data(), m_given.data());
++        multiply(known, pMemory, m_known.data());
++        for (int k = 0; k < bands; k++) {
++            remember(m_given.data() + k * known.rows,
++                    m_known.data() + k * known.rows,
++                    known.columns,
++                    pMemory + k * known.columns);
++        }
++        add(block.afterTime, pMemory);
++        pMemory += bands * known.columns;
++        // and then it hears what is below it and above it.
++        apply(block.beforeBands);
++        goAcross(block.up, true, m_upwards.data());
++        goAcross(block.down, false, m_downwards.data());
++        add(block.afterUp, m_upwards.data() + block.up.fromMemory.columns);
++        add(block.afterDown, m_downwards.data());
++    }
++    apply(m_last);
++    for (int k = 0; k < bands; k++) {
++        const Matrix& hidden = m_bands[k].hidden;
++        float* __restrict const pHidden = m_hidden.data() + k * hidden.rows;
++        std::copy_n(hidden.plus.data(), hidden.rows, pHidden);
++        waxAddProduct(hidden.numbers.data(),
++                hidden.rows,
++                hidden.rows,
++                m_normed.data() + k * width,
++                width,
++                pHidden);
++        for (int i = 0; i < hidden.rows; i++) {
++            pHidden[i] = tangent(pHidden[i]);
++        }
++    }
++}
++
++void WaxLiveNet::say(Source source, float* pMiddle, float* pSide) const {
++    float said[8 * kBins];
++    for (std::size_t k = 0; k < m_bands.size(); k++) {
++        const Band& band = m_bands[k];
++        const Matrix& out = band.out[source];
++        std::copy_n(out.plus.data(), out.rows, said);
++        waxAddProduct(out.numbers.data(),
++                out.rows,
++                out.rows,
++                m_hidden.data() + k * out.columns,
++                out.columns,
++                said);
++        const int numbers = band.numbers();
++        for (int i = 0; i < 2 * numbers; i++) {
++            said[i] *= sigmoid(said[2 * numbers + i]);
++        }
++        for (int side = 0; side < 2; side++) {
++            const float* const pSaid = said + side * numbers;
++            float* const pOut = (side == 0 ? pMiddle : pSide) + 2 * band.from;
++            for (int bin = 0; bin < band.width; bin++) {
++                pOut[2 * bin] = band.turns ? pSaid[2 * bin] : pSaid[bin / band.spread];
++                pOut[2 * bin + 1] = band.turns ? pSaid[2 * bin + 1] : 0.0f;
++            }
++        }
++    }
++}
+diff --git a/src/engine/wax/waxlivenet.h b/src/engine/wax/waxlivenet.h
+new file mode 100644
+index 0000000..19c60a4
+--- /dev/null
++++ b/src/engine/wax/waxlivenet.h
+@@ -0,0 +1,99 @@
++#pragma once
++
++#include <istream>
++#include <vector>
++
++/// A small network that hears a record while it plays and says, 94 times a second, how much of what
++/// is heard at each frequency is drums, bass, vocals or something else. How it was made is in
++/// docs/live-stems.md. What it has learned is in a file.
++///
++/// It remembers what it has heard. Once load() is done nothing here allocates memory.
++class WaxLiveNet {
++  public:
++    /// Of a frame of 2048 samples, 512 after the last one, at 48 kHz.
++    static constexpr int kBins = 1025;
++
++    enum Source {
++        Drums = 0,
++        Bass,
++        Other,
++        Vocals,
++        kSources,
++    };
++
++    /// False if that is not such a file. Then there is no network.
++    bool load(std::istream* pFile);
++    bool isLoaded() const {
++        return !m_blocks.empty();
++    }
++    /// As if it had never heard anything.
++    void forget();
++
++    /// The next frame, the middle of it and the side: for every bin a complex number.
++    void hear(const float* pMiddle, const float* pSide);
++    /// What to multiply that frame with to get only this.
++    void say(Source source, float* pMiddle, float* pSide) const;
++
++  private:
++    /// Numbers kept column by column.
++    struct Matrix {
++        int rows{};
++        int columns{};
++        std::vector<float> numbers;
++        std::vector<float> plus;
++    };
++    struct Norm {
++        std::vector<float> scale;
++        std::vector<float> plus;
++    };
++    /// A gated recurrent unit: what it is given and what it remembers give three things each.
++    struct Gru {
++        Matrix fromInput;
++        Matrix fromMemory;
++    };
++    struct Block {
++        Norm beforeTime;
++        Gru time;
++        Matrix afterTime;
++        Norm beforeBands;
++        Gru up;
++        Gru down;
++        Matrix afterUp;
++        Matrix afterDown;
++    };
++    struct Band {
++        int from{};
++        int width{};
++        bool turns{};  // a complex number for every bin, or only a size
++        int spread{1}; // the same for so many of them
++        Matrix in;
++        Matrix hidden;
++        Matrix out[kSources];
++
++        int numbers() const;
++    };
++
++    /// For all the bands at once: then the numbers of the matrix are fetched only once.
++    void multiply(const Matrix& matrix, const float* pVectors, float* pProducts) const;
++    void addProducts(const Matrix& matrix, const float* pVectors, float* pSums) const;
++    /// To what it thinks.
++    void add(const Matrix& matrix, const float* pVectors);
++    void apply(const Norm& norm);
++    static void remember(const float* pGiven, const float* pKnown, int count, float* pMemory);
++    void goAcross(const Gru& gru, bool isUp, float* pMemory);
++
++    int m_width{}; // of what it thinks about each band
++    std::vector<Band> m_bands;
++    std::vector<Block> m_blocks;
++    Norm m_last;
++
++    std::vector<float> m_memory; // of every block, for every band
++    std::vector<float> m_state;  // for every band
++    std::vector<float> m_normed;
++    std::vector<float> m_heard; // the middle, the side
++    std::vector<float> m_upwards;
++    std::vector<float> m_downwards;
++    std::vector<float> m_given; // by the input, and by what it remembers
++    std::vector<float> m_known;
++    std::vector<float> m_hidden;
++};
+diff --git a/src/engine/wax/waxliveparts.cpp b/src/engine/wax/waxliveparts.cpp
+new file mode 100644
+index 0000000..08095bf
+--- /dev/null
++++ b/src/engine/wax/waxliveparts.cpp
+@@ -0,0 +1,131 @@
++#include "engine/wax/waxliveparts.h"
++
++#include <algorithm>
++#include <cmath>
++#include <fstream>
++#include <memory>
++#include <vector>
++
++namespace {
++
++constexpr int kFrames = WaxLiveEar::kFrames;
++constexpr int kNew = WaxLiveEar::kNew;
++// More than a second.
++constexpr int kHistory = 1 << 16;
++// This far behind, it leaves out what it has missed.
++constexpr int kTooLate = 8 * kNew;
++constexpr int kPatience = 100; // milliseconds
++// Softer than that is a needle in the air.
++constexpr CSAMPLE kSilence = 0.0005f;
++
++} // namespace
++
++WaxLiveParts::WaxLiveParts(const QString& file, const QString& name)
++        : m_file(file),
++          m_history(kHistory),
++          m_stop(false),
++          m_isReady(false),
++          m_listen(0),
++          m_from(0),
++          m_heardTo(0),
++          m_part(Part::All),
++          m_makes(0) {
++    setObjectName(name);
++}
++
++WaxLiveParts::~WaxLiveParts() {
++    end();
++}
++
++void WaxLiveParts::begin() {
++    if (!isRunning()) {
++        m_stop = false;
++        start();
++    }
++}
++
++void WaxLiveParts::end() {
++    m_stop = true;
++    m_news.release();
++    wait();
++}
++
++void WaxLiveParts::run() {
++    const auto pEar = std::make_unique<WaxLiveEar>();
++    std::ifstream file(m_file.toStdString(), std::ios::binary);
++    if (!file || !pEar->load(&file)) {
++        return;
++    }
++    file.close();
++    std::vector<CSAMPLE> frames(2 * kFrames);
++    int listening = -1;
++    std::int64_t heard = 0;
++    m_isReady.store(true, std::memory_order_release);
++    while (!m_stop) {
++        m_heardTo.store(heard, std::memory_order_release);
++        const int listen = m_listen.load(std::memory_order_acquire);
++        if (listen != listening) {
++            listening = listen;
++            heard = m_from.load(std::memory_order_relaxed);
++            pEar->forget();
++        }
++        const std::int64_t end = m_history.end();
++        if (end - heard < kNew) {
++            m_news.tryAcquire(1, kPatience);
++            continue;
++        }
++        if (end - heard > kTooLate) {
++            heard = end - kNew;
++        }
++        heard += kNew;
++        m_history.read(heard - kFrames, kFrames, frames.data());
++        if (std::all_of(frames.begin(), frames.end(), [](CSAMPLE sample) {
++                return std::abs(sample) < kSilence;
++            })) {
++            continue;
++        }
++        pEar->hear(frames.data());
++        const Part part = m_part.load(std::memory_order_relaxed);
++        if (part != Part::All) {
++            const int makes = m_makes.load(std::memory_order_relaxed);
++            Made& made = m_made[makes % kKept];
++            made.listening = listening;
++            made.part = part;
++            pEar->make(part, &made.taps);
++            m_makes.store(makes + 1, std::memory_order_release);
++        }
++    }
++    m_isReady.store(false, std::memory_order_release);
++}
++
++void WaxLiveParts::process(CSAMPLE* pBuffer, int frames, Part part) {
++    if (!m_isListening) {
++        m_isListening = true;
++        m_filter.reset();
++        m_from.store(m_history.end(), std::memory_order_relaxed);
++        m_listen.fetch_add(1, std::memory_order_release);
++    }
++    m_part.store(part, std::memory_order_relaxed);
++    m_history.write(pBuffer, frames);
++    m_untold += frames;
++    if (m_untold >= kNew) {
++        m_untold %= kNew;
++        m_news.release();
++    }
++    if (!m_filter.isMoving()) {
++        const int makes = m_makes.load(std::memory_order_acquire);
++        if (part == Part::All) {
++            // Nobody has to think about that.
++            if (!m_filter.isOpen()) {
++                m_filter.moveTo({});
++            }
++        } else if (makes != m_taken) {
++            const Made& made = m_made[(makes - 1) % kKept];
++            if (made.part == part && made.listening == m_listen.load(std::memory_order_relaxed)) {
++                m_filter.moveTo(made.taps);
++            }
++            m_taken = makes;
++        }
++    }
++    m_filter.process(pBuffer, frames);
++}
+diff --git a/src/engine/wax/waxliveparts.h b/src/engine/wax/waxliveparts.h
+new file mode 100644
+index 0000000..0423ab8
+--- /dev/null
++++ b/src/engine/wax/waxliveparts.h
+@@ -0,0 +1,81 @@
++#pragma once
++
++#include <QSemaphore>
++#include <QString>
++#include <QThread>
++#include <array>
++#include <atomic>
++#include <cstdint>
++
++#include "engine/wax/waxhistory.h"
++#include "engine/wax/waxliveear.h"
++#include "engine/wax/waxlivefilter.h"
++#include "util/types.h"
++
++/// Takes the vocals or the drums out of a record while it plays, or leaves nothing but those
++/// (docs/live-stems.md). An experiment: some of them stays, and some of the rest goes with them.
++///
++/// What comes out is not late. A thread of its own hears what is played, and the filter that it makes
++/// of that is for what comes next: a hundredth of a second of a word gets through.
++class WaxLiveParts : public QThread {
++  public:
++    using Part = WaxLiveEar::Part;
++
++    /// In this file is what the network has learned.
++    WaxLiveParts(const QString& file, const QString& name);
++    ~WaxLiveParts() override;
++
++    /// The main thread. It takes a moment until it is ready, and without the file it never is.
++    void begin();
++    void end();
++    /// Any thread.
++    bool isReady() const {
++        return m_isReady.load(std::memory_order_acquire);
++    }
++
++    /// The audio thread: what is played, and what is to be heard of it. It listens all the time, for
++    /// it has to know what goes on before it is asked for something.
++    void process(CSAMPLE* pBuffer, int frames, Part part);
++    /// The audio thread: nothing is played any more.
++    void rest() {
++        m_isListening = false;
++    }
++    /// The audio thread: what comes out is what goes in.
++    bool isOpen() const {
++        return m_filter.isOpen();
++    }
++    /// For tests: there is something that it has still to think about.
++    bool isBehind() const {
++        return isReady() && m_history.end() - m_heardTo.load(std::memory_order_acquire) >= WaxLiveEar::kNew;
++    }
++
++  protected:
++    void run() override;
++
++  private:
++    struct Made {
++        int listening{};
++        Part part{Part::All};
++        WaxLiveFilter::Taps taps;
++    };
++    static constexpr int kKept = 4;
++
++    const QString m_file;
++    WaxHistory m_history;
++    QSemaphore m_news;
++    std::atomic<bool> m_stop;
++    std::atomic<bool> m_isReady;
++    std::atomic<int> m_listen; // counts the times that it began to
++    std::atomic<std::int64_t> m_from;
++    std::atomic<std::int64_t> m_heardTo;
++    std::atomic<Part> m_part;
++    // The last few filters, and how many there have been.
++    std::array<Made, kKept> m_made;
++    std::atomic<int> m_makes;
++
++    // The audio thread's.
++    WaxLiveFilter m_filter;
++    bool m_isListening{};
++    int m_untold{};
++    int m_taken{};
++};
+diff --git a/src/engine/wax/waxproduct.cpp b/src/engine/wax/waxproduct.cpp
+new file mode 100644
+index 0000000..1db2f78
+--- /dev/null
++++ b/src/engine/wax/waxproduct.cpp
+@@ -0,0 +1,94 @@
++#include "engine/wax/waxproduct.h"
++
++#include <algorithm>
++
++namespace {
++
++constexpr int kAtOnce = 8;
++// So many numbers of eight columns, and of all the sums, are close at hand.
++constexpr int kRows = 96;
++
++// Eight columns at a time: each number of the sum is then fetched and put back once for eight
++// products, and a compiler does four of them at once.
++void addEight(const float* pMatrix,
++        std::ptrdiff_t stride,
++        int rows,
++        const float* pVector,
++        float* pSum) {
++    const float* __restrict const p0 = pMatrix;
++    const float* __restrict const p1 = p0 + stride;
++    const float* __restrict const p2 = p1 + stride;
++    const float* __restrict const p3 = p2 + stride;
++    const float* __restrict const p4 = p3 + stride;
++    const float* __restrict const p5 = p4 + stride;
++    const float* __restrict const p6 = p5 + stride;
++    const float* __restrict const p7 = p6 + stride;
++    const float v0 = pVector[0];
++    const float v1 = pVector[1];
++    const float v2 = pVector[2];
++    const float v3 = pVector[3];
++    const float v4 = pVector[4];
++    const float v5 = pVector[5];
++    const float v6 = pVector[6];
++    const float v7 = pVector[7];
++    float* __restrict const pTo = pSum;
++    for (int i = 0; i < rows; i++) {
++        pTo[i] += p0[i] * v0 + p1[i] * v1 + p2[i] * v2 + p3[i] * v3 + p4[i] * v4 + p5[i] * v5 +
++                p6[i] * v6 + p7[i] * v7;
++    }
++}
++
++void addOne(const float* pMatrix, int rows, float by, float* pSum) {
++    const float* __restrict const pFrom = pMatrix;
++    float* __restrict const pTo = pSum;
++    for (int i = 0; i < rows; i++) {
++        pTo[i] += pFrom[i] * by;
++    }
++}
++
++} // namespace
++
++void waxAddProduct(const float* pMatrix,
++        std::ptrdiff_t stride,
++        int rows,
++        const float* pVector,
++        int columns,
++        float* pSum) {
++    int column = 0;
++    for (; column + kAtOnce <= columns; column += kAtOnce) {
++        addEight(pMatrix + column * stride, stride, rows, pVector + column, pSum);
++    }
++    for (; column < columns; column++) {
++        addOne(pMatrix + column * stride, rows, pVector[column], pSum);
++    }
++}
++
++void waxAddProducts(const float* pMatrix,
++        int rows,
++        const float* pVectors,
++        int columns,
++        int count,
++        float* pSums) {
++    for (int row = 0; row < rows; row += kRows) {
++        const int some = std::min(kRows, rows - row);
++        const float* const pFrom = pMatrix + row;
++        int column = 0;
++        for (; column + kAtOnce <= columns; column += kAtOnce) {
++            for (int i = 0; i < count; i++) {
++                addEight(pFrom + column * rows,
++                        rows,
++                        some,
++                        pVectors + i * columns + column,
++                        pSums + i * rows + row);
++            }
++        }
++        for (; column < columns; column++) {
++            for (int i = 0; i < count; i++) {
++                addOne(pFrom + column * rows,
++                        some,
++                        pVectors[i * columns + column],
++                        pSums + i * rows + row);
++            }
++        }
++    }
++}
+diff --git a/src/engine/wax/waxproduct.h b/src/engine/wax/waxproduct.h
+new file mode 100644
+index 0000000..308808f
+--- /dev/null
++++ b/src/engine/wax/waxproduct.h
+@@ -0,0 +1,26 @@
++#pragma once
++
++#include <cstddef>
++
++/// Adds the product of a matrix and a vector. Column N of the matrix begins N times `stride` numbers
++/// after the first one: that may also be -1, and then this is a filter.
++void waxAddProduct(const float* pMatrix,
++        std::ptrdiff_t stride,
++        int rows,
++        const float* pVector,
++        int columns,
++        float* pSum);
++
++/// The same for so many vectors, one after the other, and so are the sums. Columns follow each other.
++void waxAddProducts(const float* pMatrix,
++        int rows,
++        const float* pVectors,
++        int columns,
++        int count,
++        float* pSums);
++
++inline void waxAddNumbers(const float* pNumbers, int count, float* pSum) {
++    for (int i = 0; i < count; i++) {
++        pSum[i] += pNumbers[i];
++    }
++}
+diff --git a/src/test/waxdeck_test.cpp b/src/test/waxdeck_test.cpp
+index 94fe44b..716c340 100644
+--- a/src/test/waxdeck_test.cpp
++++ b/src/test/waxdeck_test.cpp
+@@ -24,7 +24,9 @@
+ #include "engine/wax/waxshelf.h"
+ #include "test/signalpathtest.h"
+ #include "test/waxfakesampler.h"
++#include "test/waxlivenetfile.h"
+ #include "test/waxrecord.h"
++#include "test/waxtones.h"
+ 
+ namespace {
+ 
+@@ -128,8 +130,9 @@ class WaxDeckTest : public MixxxTest {
+             out.insert(out.end(), buffer.begin(), buffer.end());
+             sampler.next(buffer.data(), frames);
+             both.insert(both.end(), buffer.begin(), buffer.end());
+-            while (pDeck->tracker().isRunning() &&
+-                    pDeck->history().end() - pDeck->tracker().heardTo() > 48000 / 10) {
++            while ((pDeck->tracker().isRunning() &&
++                           pDeck->history().end() - pDeck->tracker().heardTo() > 48000 / 10) ||
++                    pDeck->liveParts().isBehind()) {
+                 QThread::usleep(200);
+             }
+         }
+@@ -2572,4 +2575,160 @@ TEST_F(WaxDeckTest, WithTheMixersFaderDownForASecondOnlyTheDjHearsIt) {
+     EXPECT_FALSE(deckBeat.isOnlyCued());
+ }
+ 
++/// With a network that hears everybody sing who is above a thousand Hz.
++class WaxDeckLiveTest : public WaxDeckTest {
++  protected:
++    WaxDeckLiveTest() {
++        const QString name = getTestDataDir().filePath(QStringLiteral("live.net"));
++        QFile file(name);
++        EXPECT_TRUE(file.open(QIODevice::WriteOnly));
++        const std::string numbers = LiveNetFile::singingFrom(waxtones::kThousand);
++        file.write(numbers.data(), static_cast<qint64>(numbers.size()));
++        file.close();
++        pDeck.reset();
++        pDeck = std::make_unique<WaxDeck>(kGroup, name);
++    }
++
++    static void switchOn(double value) {
++        ControlObject::set(ConfigKey(kWax, "live_parts"), value);
++    }
++    void waitUntilReady() {
++        for (int i = 0; i < 2000 && !pDeck->liveParts().isReady(); i++) {
++            QThread::msleep(1);
++        }
++        ASSERT_TRUE(pDeck->liveParts().isReady());
++    }
++    static void turn(const QString& name, double value) {
++        ControlObject::set(ConfigKey(kGroup, name), value);
++    }
++    double low() const {
++        return waxtones::levelOf(out, waxtones::kLow, 4096);
++    }
++    double high() const {
++        return waxtones::levelOf(out, waxtones::kHigh, 4096);
++    }
++
++    const std::vector<CSAMPLE> sound{waxtones::both(8 * 48000)};
++};
++
++TEST_F(WaxDeckLiveTest, ItIsOffUntilSomebodyWantsIt) {
++    EXPECT_EQ(0, ControlObject::get(ConfigKey(kWax, "live_parts")));
++    EXPECT_EQ(1, ControlObject::get(ConfigKey(kWax, "live_net")));
++    play(sound, 0.5);
++    EXPECT_FALSE(pDeck->liveParts().isRunning());
++    EXPECT_EQ(0, get("wax_live_ready"));
++    turn("wax_no_vocals", 1);
++    play(sound, 1);
++    EXPECT_EQ(0, get("wax_no_vocals"));
++    EXPECT_TRUE(std::equal(out.begin(), out.end(), sound.begin()));
++}
++
++TEST_F(WaxDeckLiveTest, WithoutTheNetworkItIsNeverReady) {
++    fresh();
++    EXPECT_EQ(0, ControlObject::get(ConfigKey(kWax, "live_net")));
++    switchOn(1);
++    play(sound, 0.5);
++    turn("wax_only_drums", 1);
++    play(sound, 1);
++    EXPECT_EQ(0, get("wax_live_ready"));
++    EXPECT_EQ(0, get("wax_only_drums"));
++    EXPECT_TRUE(std::equal(out.begin(), out.end(), sound.begin()));
++}
++
++TEST_F(WaxDeckLiveTest, TakesTheVocalsOutOfARecordThatPlays) {
++    switchOn(1);
++    waitUntilReady();
++    play(sound, 1);
++    EXPECT_EQ(1, get("wax_live_ready"));
++    EXPECT_TRUE(std::equal(out.begin(), out.end(), sound.begin()));
++    turn("wax_no_vocals", 1);
++    play(sound, 1.5);
++    EXPECT_EQ(1, get("wax_no_vocals"));
++    EXPECT_NEAR(0, low(), 0.5);
++    EXPECT_GT(-35, high());
++    // What a loop or a sampler takes of it is whole.
++    std::vector<CSAMPLE> heard(2 * 4096);
++    pDeck->history().read(at - 4096, 4096, heard.data());
++    EXPECT_TRUE(std::equal(heard.begin(), heard.end(), sound.begin() + 2 * (at - 4096)));
++    turn("wax_no_vocals", 0);
++    play(sound, 1.6);
++    const std::size_t back = out.size();
++    play(sound, 2);
++    EXPECT_TRUE(std::equal(out.begin() + back, out.end(), sound.begin() + back));
++}
++
++TEST_F(WaxDeckLiveTest, OnlyOneOfThemIsOn) {
++    switchOn(1);
++    waitUntilReady();
++    turn("wax_no_vocals", 1);
++    play(sound, 1);
++    turn("wax_only_vocals", 1);
++    play(sound, 1.5);
++    EXPECT_EQ(0, get("wax_no_vocals"));
++    EXPECT_EQ(1, get("wax_only_vocals"));
++    EXPECT_GT(-35, low());
++    EXPECT_NEAR(0, high(), 0.5);
++    turn("wax_no_drums", 1);
++    play(sound, 2);
++    EXPECT_EQ(0, get("wax_only_vocals"));
++    EXPECT_EQ(1, get("wax_no_drums"));
++    EXPECT_NEAR(0, high(), 0.5);
++    turn("wax_only_drums", 1);
++    play(sound, 2.5);
++    EXPECT_EQ(0, get("wax_no_drums"));
++    EXPECT_EQ(1, get("wax_only_drums"));
++    EXPECT_GT(-20, low());
++    EXPECT_GT(-35, high());
++}
++
++TEST_F(WaxDeckLiveTest, TheLoopGoesThroughItToo) {
++    const TestRecord record(24000, 20);
++    switchOn(1);
++    waitUntilReady();
++    play(record.sound, 8);
++    press("wax_loop_last");
++    play(record.sound, 9);
++    ASSERT_EQ(2, get("wax_loop_state"));
++    // Of what is low only a tenth is drums.
++    const double whole = loudest(8.5, 9);
++    turn("wax_only_drums", 1);
++    play(record.sound, 10);
++    EXPECT_EQ(2, get("wax_loop_state"));
++    EXPECT_GT(0.15 * whole, loudest(9.5, 10));
++}
++
++TEST_F(WaxDeckLiveTest, SwitchedOffTheRecordComesBackSoftly) {
++    switchOn(1);
++    waitUntilReady();
++    play(sound, 0.5);
++    turn("wax_only_vocals", 1);
++    play(sound, 1);
++    switchOn(0);
++    play(sound, 1.1);
++    EXPECT_EQ(0, get("wax_live_ready"));
++    EXPECT_EQ(0, get("wax_only_vocals"));
++    const std::size_t back = out.size();
++    play(sound, 1.5);
++    EXPECT_TRUE(std::equal(out.begin() + back, out.end(), sound.begin() + back));
++    // The steepest that these two tones are by themselves, and a little.
++    const double steepest = 0.25 * 2 * M_PI * (waxtones::kLow + waxtones::kHigh) / 48000;
++    for (std::size_t i = 2 * 48000; i < 2 * 52800; i++) {
++        ASSERT_LT(std::abs(out[i] - out[i - 2]), 1.05 * steepest) << i;
++    }
++}
++
++TEST_F(WaxDeckLiveTest, NotOnPassthroughTheButtonsAreOff) {
++    switchOn(1);
++    waitUntilReady();
++    play(sound, 0.5);
++    turn("wax_no_vocals", 1);
++    play(sound, 1);
++    pDeck->idle();
++    EXPECT_EQ(0, get("wax_live_ready"));
++    EXPECT_EQ(0, get("wax_no_vocals"));
++    const std::size_t again = out.size();
++    play(sound, 1.5);
++    EXPECT_TRUE(std::equal(out.begin() + again, out.end(), sound.begin() + again));
++}
++
+ } // namespace
+diff --git a/src/test/waxlivenetfile.h b/src/test/waxlivenetfile.h
+new file mode 100644
+index 0000000..cf8ba0d
+--- /dev/null
++++ b/src/test/waxlivenetfile.h
+@@ -0,0 +1,144 @@
++#pragma once
++
++#include <cstdint>
++#include <functional>
++#include <string>
++#include <vector>
++
++/// What a network has learned, as the file that WaxLiveNet reads, for tests.
++class LiveNetFile {
++  public:
++    struct Band {
++        int width{};
++        bool turns{};
++        int spread{1};
++
++        int numbers() const {
++            return turns ? 2 * width : (width + spread - 1) / spread;
++        }
++    };
++
++    LiveNetFile(int width, int time, int across, int blocks, int hidden, std::vector<Band> bands)
++            : m_width(width),
++              m_time(time),
++              m_across(across),
++              m_blocks(blocks),
++              m_hidden(hidden),
++              m_bands(std::move(bands)) {
++    }
++
++    /// Every number from a formula: it gets how many there were before.
++    std::string from(const std::function<float(int)>& number) const {
++        std::string file = head();
++        int count = 0;
++        const auto some = [&](int n) {
++            for (int i = 0; i < n; i++) {
++                append(&file, number(count++));
++            }
++        };
++        const auto matrix = [&](int rows, int columns) {
++            some(rows * columns);
++            some(rows);
++        };
++        for (const Band& band : m_bands) {
++            matrix(m_width, 4 * band.width);
++            matrix(m_hidden, m_width);
++            for (int source = 0; source < 4; source++) {
++                matrix(4 * band.numbers(), m_hidden);
++            }
++        }
++        blocks(some, matrix);
++        return file;
++    }
++
++    /// A network that always says the same: of each band so much belongs to the source, all of them
++    /// numbered as in WaxLiveNet. The bands do not turn.
++    std::string saying(const std::function<float(int source, int band)>& share) const {
++        std::string file = head();
++        const auto some = [&file](int n) {
++            for (int i = 0; i < n; i++) {
++                append(&file, 0.0f);
++            }
++        };
++        const auto matrix = [&some](int rows, int columns) {
++            some(rows * columns + rows);
++        };
++        for (std::size_t k = 0; k < m_bands.size(); k++) {
++            const int numbers = 2 * m_bands[k].numbers();
++            matrix(m_width, 4 * m_bands[k].width);
++            matrix(m_hidden, m_width);
++            for (int source = 0; source < 4; source++) {
++                some(2 * numbers * m_hidden);
++                for (int i = 0; i < numbers; i++) {
++                    append(&file, share(source, static_cast<int>(k)));
++                }
++                for (int i = 0; i < numbers; i++) {
++                    append(&file, 50.0f); // and that is meant
++                }
++            }
++        }
++        blocks(some, matrix);
++        return file;
++    }
++
++    /// Everything from this bin on is somebody singing, and of what is below that a tenth is drums.
++    static std::string singingFrom(int bin) {
++        return LiveNetFile(4, 4, 4, 1, 4, {{bin}, {1025 - bin}})
++                .saying([](int source, int band) {
++                    return source == 3 && band == 1 ? 1.0f
++                            : source == 0 && band == 0
++                            ? 0.1f
++                            : 0.0f;
++                });
++    }
++
++  private:
++    template<typename T>
++    static void append(std::string* pFile, T value) {
++        pFile->append(reinterpret_cast<const char*>(&value), sizeof(value));
++    }
++
++    std::string head() const {
++        std::string file = "WAXLIVE1";
++        for (const int n : {m_width,
++                     m_time,
++                     m_across,
++                     m_blocks,
++                     m_hidden,
++                     static_cast<int>(m_bands.size())}) {
++            append(&file, static_cast<std::int32_t>(n));
++        }
++        for (const Band& band : m_bands) {
++            append(&file, static_cast<std::int32_t>(band.width));
++            append(&file, static_cast<std::int32_t>(band.turns ? 1 : 0));
++            append(&file, static_cast<std::int32_t>(band.spread));
++        }
++        return file;
++    }
++
++    template<typename Some, typename Matrix>
++    void blocks(const Some& some, const Matrix& matrix) const {
++        const auto gru = [&matrix](int input, int memory) {
++            matrix(3 * memory, input);
++            matrix(3 * memory, memory);
++        };
++        for (int i = 0; i < m_blocks; i++) {
++            some(2 * m_width);
++            gru(m_width, m_time);
++            matrix(m_width, m_time);
++            some(2 * m_width);
++            gru(m_width, m_across);
++            gru(m_width, m_across);
++            matrix(m_width, m_across);
++            matrix(m_width, m_across);
++        }
++        some(2 * m_width);
++    }
++
++    const int m_width;
++    const int m_time;
++    const int m_across;
++    const int m_blocks;
++    const int m_hidden;
++    const std::vector<Band> m_bands;
++};
+diff --git a/src/test/waxliveparts_test.cpp b/src/test/waxliveparts_test.cpp
+new file mode 100644
+index 0000000..e007908
+--- /dev/null
++++ b/src/test/waxliveparts_test.cpp
+@@ -0,0 +1,327 @@
++#include "engine/wax/waxliveparts.h"
++
++#include <gtest/gtest.h>
++
++#include <QFile>
++#include <QThread>
++#include <algorithm>
++#include <cmath>
++#include <sstream>
++#include <vector>
++
++#include "engine/wax/waxliveear.h"
++#include "engine/wax/waxlivefilter.h"
++#include "engine/wax/waxlivenet.h"
++#include "test/mixxxtest.h"
++#include "test/waxlivenetfile.h"
++#include "test/waxtones.h"
++
++namespace {
++
++using Part = WaxLiveEar::Part;
++using waxtones::kHigh;
++using waxtones::kLow;
++using waxtones::kThousand;
++using waxtones::levelOf;
++
++constexpr int kBins = WaxLiveNet::kBins;
++std::vector<CSAMPLE> noise(int frames) {
++    std::vector<CSAMPLE> sound(2 * static_cast<std::size_t>(frames));
++    unsigned seed = 5;
++    for (CSAMPLE& sample : sound) {
++        seed = seed * 1103515245 + 12345;
++        sample = static_cast<float>(((seed >> 16) & 0x7fff) / 32767.0 - 0.5);
++    }
++    return sound;
++}
++
++TEST(WaxLiveNetTest, SaysWhatItHasLearned) {
++    // The numbers and what comes of them are from the program that the network was made with.
++    const LiveNetFile file(8,
++            6,
++            4,
++            2,
++            8,
++            {{4, true}, {4, true}, {168, true}, {168}, {681, false, 4}});
++    std::istringstream stream(file.from([](int i) {
++        return static_cast<float>(0.3 * std::sin(1.7 * i + 0.3));
++    }));
++    WaxLiveNet net;
++    EXPECT_FALSE(net.isLoaded());
++    ASSERT_TRUE(net.load(&stream));
++    EXPECT_TRUE(net.isLoaded());
++    std::vector<std::vector<float>> sides(2, std::vector<float>(2 * kBins));
++    const auto hear = [&](int t) {
++        for (int side = 0; side < 2; side++) {
++            for (int bin = 0; bin < kBins; bin++) {
++                const double size = 20 / (1 + 0.02 * bin);
++                sides[side][2 * bin] =
++                        static_cast<float>(size * std::sin(0.37 * bin + t + 2 * side));
++                sides[side][2 * bin + 1] =
++                        static_cast<float>(size * std::cos(0.11 * bin - t + side));
++            }
++        }
++        net.hear(sides[0].data(), sides[1].data());
++    };
++    struct Said {
++        int source, side, bin;
++        float real, imaginary;
++    };
++    const auto expect = [&net](const Said& said) {
++        std::vector<std::vector<float>> mask(2, std::vector<float>(2 * kBins));
++        net.say(static_cast<WaxLiveNet::Source>(said.source), mask[0].data(), mask[1].data());
++        EXPECT_NEAR(said.real, mask[said.side][2 * said.bin], 2e-5) << said.source << said.bin;
++        EXPECT_NEAR(said.imaginary, mask[said.side][2 * said.bin + 1], 2e-5)
++                << said.source << said.bin;
++    };
++    for (int t = 0; t < 3; t++) {
++        hear(t);
++    }
++    const std::vector<Said> after{
++            {0, 0, 0, -0.112339f, 0.015315f},
++            {0, 1, 5, 0.067116f, -0.125565f},
++            {1, 0, 100, -0.080660f, 0.112418f},
++            {2, 1, 175, 0.085405f, 0.105811f},
++            {3, 0, 3, 0.084299f, 0.050560f},
++            {3, 1, 170, 0.104850f, 0.082938f},
++            {3, 0, 200, 0.080707f, 0.0f},
++            {3, 1, 343, 0.018920f, 0.0f},
++            {0, 0, 344, 0.067618f, 0.0f},
++            {3, 0, 600, 0.122713f, 0.0f},
++            {3, 1, 1024, 0.089284f, 0.0f}};
++    for (const Said& said : after) {
++        expect(said);
++    }
++    // It goes by what it has heard before, until it is to forget that.
++    hear(2);
++    std::vector<float> with(2 * kBins);
++    std::vector<float> rest(2 * kBins);
++    net.say(WaxLiveNet::Vocals, with.data(), rest.data());
++    EXPECT_GT(std::abs(with[400] - 0.080707f), 1e-4);
++    net.forget();
++    for (int t = 0; t < 3; t++) {
++        hear(t);
++    }
++    for (const Said& said : after) {
++        expect(said);
++    }
++}
++
++TEST(WaxLiveNetTest, OnlyTakesAWholeFile) {
++    const std::string whole = LiveNetFile::singingFrom(kThousand);
++    WaxLiveNet net;
++    for (const std::string& file : {std::string(),
++                 std::string("RIFF"),
++                 whole.substr(0, 20),
++                 whole.substr(0, whole.size() - 4),
++                 "WAXLIVE2" + whole.substr(8),
++                 whole.substr(0, 8) + std::string(24, '\x7f') + whole.substr(32)}) {
++        std::istringstream stream(file);
++        EXPECT_FALSE(net.load(&stream));
++        EXPECT_FALSE(net.isLoaded());
++    }
++    std::istringstream stream(whole);
++    EXPECT_TRUE(net.load(&stream));
++}
++
++TEST(WaxLiveFilterTest, OpenItDoesNothing) {
++    WaxLiveFilter filter;
++    const std::vector<CSAMPLE> in = noise(2000);
++    std::vector<CSAMPLE> sound = in;
++    filter.process(sound.data(), 2000);
++    EXPECT_TRUE(filter.isOpen());
++    filter.moveTo({});
++    EXPECT_TRUE(filter.isOpen());
++    filter.process(sound.data(), 2000);
++    EXPECT_EQ(in, sound);
++}
++
++TEST(WaxLiveFilterTest, IsTheFilterThatItIsTold) {
++    WaxLiveFilter::Taps taps;
++    taps.isOpen = false;
++    const std::vector<CSAMPLE> numbers = noise(WaxLiveFilter::kTaps);
++    for (int i = 0; i < WaxLiveFilter::kTaps; i++) {
++        taps.middle[i] = 0.05f * numbers[2 * i];
++        taps.side[i] = 0.05f * numbers[2 * i + 1];
++    }
++    const int frames = 6000;
++    const std::vector<CSAMPLE> in = noise(frames);
++    for (const int size : {1, 100, 256, 512, 777, 2048}) {
++        std::vector<CSAMPLE> sound = in;
++        WaxLiveFilter filter;
++        int at = 0;
++        const auto play = [&](int until) {
++            for (; at < until; at += size) {
++                filter.process(sound.data() + 2 * at, std::min(size, frames - at));
++            }
++        };
++        play(1000);
++        filter.moveTo(taps);
++        EXPECT_TRUE(filter.isMoving());
++        play(frames);
++        EXPECT_FALSE(filter.isMoving());
++        EXPECT_FALSE(filter.isOpen());
++        for (int i = 4000; i < frames; i += 97) {
++            double middle = 0;
++            double side = 0;
++            for (int k = 0; k < WaxLiveFilter::kTaps; k++) {
++                middle += taps.middle[k] * 0.5 * (in[2 * (i - k)] + in[2 * (i - k) + 1]);
++                side += taps.side[k] * 0.5 * (in[2 * (i - k)] - in[2 * (i - k) + 1]);
++            }
++            ASSERT_NEAR(middle + side, sound[2 * i], 1e-5) << size << " " << i;
++            ASSERT_NEAR(middle - side, sound[2 * i + 1], 1e-5) << size << " " << i;
++        }
++    }
++}
++
++TEST(WaxLiveFilterTest, GoesFromOneToTheNextWithoutAStep) {
++    WaxLiveFilter filter;
++    WaxLiveFilter::Taps nothing;
++    nothing.isOpen = false;
++    std::vector<CSAMPLE> sound(2 * 3 * 1024, 0.5f);
++    filter.process(sound.data(), 1024);
++    filter.moveTo(nothing);
++    filter.process(sound.data() + 2 * 1024, 1024);
++    filter.moveTo({});
++    EXPECT_FALSE(filter.isOpen());
++    filter.process(sound.data() + 4 * 1024, 1024);
++    EXPECT_TRUE(filter.isOpen());
++    for (std::size_t i = 2; i < sound.size(); i++) {
++        ASSERT_LT(std::abs(sound[i] - sound[i - 2]), 0.5 / 512 + 1e-5) << i;
++    }
++    EXPECT_NEAR(0.25, sound[2 * (1024 + 256)], 0.002);
++    EXPECT_NEAR(0, sound[2 * (1024 + 600)], 1e-6);
++    EXPECT_EQ(0.5f, sound.back());
++}
++
++TEST(WaxLiveEarTest, MakesAFilterOfWhatIsSaid) {
++    WaxLiveEar ear;
++    std::istringstream stream(LiveNetFile::singingFrom(kThousand));
++    ASSERT_TRUE(ear.load(&stream));
++    const std::vector<CSAMPLE> in = waxtones::both(8192);
++    ear.hear(in.data());
++    const auto through = [&](Part part) {
++        WaxLiveFilter::Taps taps;
++        ear.make(part, &taps);
++        std::vector<CSAMPLE> sound = in;
++        WaxLiveFilter filter;
++        filter.moveTo(taps);
++        filter.process(sound.data(), static_cast<int>(sound.size() / 2));
++        return sound;
++    };
++    EXPECT_EQ(in, through(Part::All));
++    std::vector<CSAMPLE> sound = through(Part::NoVocals);
++    EXPECT_NEAR(0, levelOf(sound, kLow, 4096), 0.5);
++    EXPECT_GT(-35, levelOf(sound, kHigh, 4096));
++    sound = through(Part::OnlyVocals);
++    EXPECT_GT(-35, levelOf(sound, kLow, 4096));
++    EXPECT_NEAR(0, levelOf(sound, kHigh, 4096), 0.5);
++    // A tenth of what is low is drums. To take that out more of it goes, and to keep only that some
++    // more of the rest.
++    sound = through(Part::NoDrums);
++    EXPECT_NEAR(2.5 * 20 * std::log10(0.9), levelOf(sound, kLow, 4096), 0.3);
++    EXPECT_NEAR(0, levelOf(sound, kHigh, 4096), 0.3);
++    sound = through(Part::OnlyDrums);
++    EXPECT_NEAR(1.2 * 20 * std::log10(0.1), levelOf(sound, kLow, 4096), 0.5);
++    EXPECT_GT(-35, levelOf(sound, kHigh, 4096));
++}
++
++class WaxLivePartsTest : public MixxxTest {
++  protected:
++    WaxLivePartsTest()
++            : fileName(getTestDataDir().filePath(QStringLiteral("live.net"))),
++              parts(fileName, QStringLiteral("test")) {
++    }
++
++    void start() {
++        QFile file(fileName);
++        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
++        const std::string numbers = LiveNetFile::singingFrom(kThousand);
++        file.write(numbers.data(), static_cast<qint64>(numbers.size()));
++        file.close();
++        parts.begin();
++        for (int i = 0; i < 2000 && !parts.isReady(); i++) {
++            QThread::msleep(1);
++        }
++        ASSERT_TRUE(parts.isReady());
++    }
++
++    /// From `in`, so many frames more, and what comes out is at the end of `out`.
++    void play(Part part, int count) {
++        for (const int end = at + count; at < end; at += 256) {
++            std::vector<CSAMPLE> buffer(in.begin() + 2 * at, in.begin() + 2 * (at + 256));
++            parts.process(buffer.data(), 256, part);
++            out.insert(out.end(), buffer.begin(), buffer.end());
++            for (int i = 0; i < 5000 && parts.isBehind(); i++) {
++                QThread::usleep(200);
++            }
++        }
++    }
++    bool isTheSame(int from) const {
++        return std::equal(out.begin() + 2 * from, out.end(), in.begin() + 2 * from);
++    }
++
++    const QString fileName;
++    WaxLiveParts parts;
++    const std::vector<CSAMPLE> in{waxtones::both(64 * 1024)};
++    std::vector<CSAMPLE> out;
++    int at{};
++};
++
++TEST_F(WaxLivePartsTest, WithoutTheFileItIsNeverReady) {
++    parts.begin();
++    for (int i = 0; i < 2000 && parts.isRunning(); i++) {
++        QThread::msleep(1);
++    }
++    EXPECT_FALSE(parts.isRunning());
++    EXPECT_FALSE(parts.isReady());
++    play(Part::NoVocals, 8192);
++    EXPECT_TRUE(isTheSame(0));
++}
++
++TEST_F(WaxLivePartsTest, TakesTheVoiceOutAndBringsItBack) {
++    start();
++    play(Part::All, 16384);
++    EXPECT_TRUE(isTheSame(0));
++    play(Part::NoVocals, 16384);
++    EXPECT_NEAR(0, levelOf(out, kLow, 8192), 0.5);
++    EXPECT_GT(-35, levelOf(out, kHigh, 8192));
++    // It was gone soon after it was asked for.
++    const int soon = 16384 + 3 * 512 + 256;
++    out.resize(2 * (soon + 1024));
++    EXPECT_GT(-20, levelOf(out, kHigh, 1024));
++    out.assign(in.begin(), in.begin() + 2 * at);
++    play(Part::OnlyVocals, 8192);
++    EXPECT_GT(-35, levelOf(out, kLow, 4096));
++    EXPECT_NEAR(0, levelOf(out, kHigh, 4096), 0.5);
++    const int back = at;
++    play(Part::All, 8192);
++    EXPECT_TRUE(isTheSame(back + 512 + 256));
++    EXPECT_TRUE(parts.isOpen());
++}
++
++TEST_F(WaxLivePartsTest, AfterARestItBeginsAnew) {
++    start();
++    play(Part::NoVocals, 8192);
++    EXPECT_FALSE(parts.isOpen());
++    parts.rest();
++    const int again = at;
++    play(Part::All, 4096);
++    EXPECT_TRUE(isTheSame(again));
++}
++
++TEST_F(WaxLivePartsTest, EndedTheRecordComesBack) {
++    start();
++    play(Part::NoVocals, 8192);
++    parts.end();
++    EXPECT_FALSE(parts.isReady());
++    const int back = at;
++    play(Part::All, 4096);
++    EXPECT_TRUE(isTheSame(back + 512 + 256));
++    // And it can be had again.
++    start();
++    play(Part::NoVocals, 8192);
++    EXPECT_GT(-35, levelOf(out, kHigh, 4096));
++}
++
++} // namespace
+diff --git a/src/test/waxtones.h b/src/test/waxtones.h
+new file mode 100644
+index 0000000..ee4b12a
+--- /dev/null
++++ b/src/test/waxtones.h
+@@ -0,0 +1,44 @@
++#pragma once
++
++#include <cmath>
++#include <numbers>
++#include <vector>
++
++#include "util/types.h"
++
++/// Two tones at once, one below a thousand Hz and one above: for tests of something that is to leave
++/// only one of them.
++namespace waxtones {
++
++constexpr double kRate = 48000;
++constexpr double kLow = 187.5;
++constexpr double kHigh = 6000;
++// Of 2048 samples, where a thousand Hz is.
++constexpr int kThousand = 43;
++
++/// Each of them a quarter as loud as it can be, and the high one is not quite in the middle.
++inline std::vector<CSAMPLE> both(int frames) {
++    std::vector<CSAMPLE> sound(2 * static_cast<std::size_t>(frames));
++    for (int i = 0; i < frames; i++) {
++        const double low = 0.25 * std::sin(2 * std::numbers::pi * kLow * i / kRate);
++        const double high = 0.25 * std::sin(2 * std::numbers::pi * kHigh * i / kRate);
++        sound[2 * i] = static_cast<float>(low + high);
++        sound[2 * i + 1] = static_cast<float>(low + 0.7 * high);
++    }
++    return sound;
++}
++
++/// How loud that one is on the left in the last so many frames, in dB: 0 is as it was.
++inline double levelOf(const std::vector<CSAMPLE>& sound, double frequency, int frames) {
++    double real = 0;
++    double imaginary = 0;
++    const int end = static_cast<int>(sound.size() / 2);
++    for (int i = end - frames; i < end; i++) {
++        const double angle = 2 * std::numbers::pi * frequency * i / kRate;
++        real += sound[2 * i] * std::cos(angle);
++        imaginary += sound[2 * i] * std::sin(angle);
++    }
++    return 20 * std::log10(std::hypot(real, imaginary) / frames / 0.125 + 1e-9);
++}
++
++} // namespace waxtones
+-- 
+2.50.0
+

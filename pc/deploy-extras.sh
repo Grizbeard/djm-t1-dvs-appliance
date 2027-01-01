@@ -11,6 +11,8 @@
 #   pc/deploy-extras.sh live-loop            the Mixxx with the live loop (docs/live-loop.md),
 #                                            beside the box's own, and all that goes with it:
 #                                            stems too, which takes sampled loops apart
+#   pc/deploy-extras.sh live-net             what the experiment "live stems" has learned
+#                                            (docs/live-stems.md); then restart Mixxx. live-loop does it too
 #   pc/deploy-extras.sh stock                back to the box's own Mixxx
 #
 # The skin and the mixer's mapping are pc/deploy.sh. The panel link's mapping is read when
@@ -50,6 +52,14 @@ for part in "$@"; do
         rm -r "$new"
         ssh "$PI" 'bash /tmp/extras/bridge/install.sh /tmp/extras/bridge/djm_midi' ;;
     stems)  put stems pi/stems; ssh "$PI" 'bash /tmp/extras/stems/install.sh' ;;     # the first time, 345 MB
+    live-net)   # not in this repository
+        net=${LIVE_NET:-$(cd "$(git rev-parse --path-format=absolute --git-common-dir)/../.." && pwd)/appliance-live-stems/live-parts.net}
+        if [ -f "$net" ]; then
+            scp -q "$net" "$PI:.mixxx/live-parts.net.new"
+            ssh "$PI" 'mv ~/.mixxx/live-parts.net.new ~/.mixxx/live-parts.net'
+        else
+            echo "   $net is not there, so there are no live stems on the options page."
+        fi ;;
     live-loop)  # made by pc/build/mac-mixxx.sh deb
         debs=${DEBS:-$(cd "$(git rev-parse --path-format=absolute --git-common-dir)/../.." && pwd)/appliance-debs}
         deb=$(ls "$debs"/mixxx-appliance-live_*_arm64.deb 2>/dev/null | sort -V | tail -1)
@@ -68,10 +78,12 @@ for part in "$@"; do
         # From here on Mixxx does not hear the mixer's buttons, until it is started again below.
         PI=$PI bash pc/deploy-extras.sh bridge ||
             echo "   Without it all is as before, but the screen does not know of SHIFT." >&2
+        PI=$PI bash pc/deploy-extras.sh live-net ||
+            echo "   Without it all is as before, but there are no live stems." >&2
         PI=$PI bash pc/deploy.sh                # the skin and the mapping, which know both; restarts Mixxx
         PI=$PI bash pc/deploy-extras.sh stems ||
             echo "   Loops will not be taken apart until this has worked: PI=$PI pc/deploy-extras.sh stems" >&2
         echo "   The first time, it starts when the Pi does: ssh $PI sudo reboot, or switch the box off and on." ;;
-    *)      sed -n '5,14p' "$0" | sed 's/^# //' >&2; exit 2 ;;
+    *)      sed -n '5,16p' "$0" | sed 's/^# //' >&2; exit 2 ;;
     esac
 done

@@ -69,6 +69,7 @@ git clone --recurse-submodules https://github.com/Grizbeard/djm-t1-dvs-appliance
 | `docs/day-one.md` | What the branch `day-one` adds, how it works, how to install it |
 | `docs/backlog.md` | Open ideas and known problems |
 | `docs/live-loop.md` | Looping a record that is playing, loops of it in the pads, their drums, bass and vocals, split cue: how to play it, switch it off, put it on the box. `live-loop-build.md`: how it is made |
+| `docs/live-stems.md` | An experiment: the running record without its vocals or its drums, while it plays |
 | `docs/superpowers/` | The designs and plans of the pads, the parts and split cue: what was decided, and by whom |
 | `docs/decisions.md` | Why a kernel driver, why external mixing |
 | `docs/lean-build.md` | Why Pi OS Lite, Mixxx built on the PC, and a read-only root |

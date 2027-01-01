@@ -11,7 +11,7 @@ samplers take such loops by themselves, unheard, start them with the bar, and ca
 
 ## Where it is
 
-Three repositories, a branch `live-loop` in each. Mixxx's is on the owner's Mac only, and all of it is in the patches 0024 to 0034 (below).
+Three repositories, a branch `live-loop` in each. Mixxx's is on the owner's Mac only, and all of it is in the patches 0024 to 0035 (below).
 
 | | |
 |---|---|
@@ -19,6 +19,7 @@ Three repositories, a branch `live-loop` in each. Mixxx's is on the owner's Mac 
 | Mixxx: the throw | `WaxThrow` (the deck's side of it), `WaxCatcher` (the sampler as the deck sees it), `WaxRound` and `WaxShelf` (one round of the loop, as a file), `src/mixer/waxlooploader` (makes a track of the file and loads it, on the main thread), `WaxSampler` (the sampler's side), `WaxEncore`, `WaxPace`, `WaxCompany` and `WaxDeckBeat` (a loop played another time: when it starts, how it keeps up, with whom, and what a deck's beat is). In Mixxx's own code: `EngineBuffer::playExactlyFrom()`, `isCached()` and `keepCached()` |
 | Mixxx: the pads | `WaxTake` (what a pad takes from the record), `WaxPad` (what it shows), `WaxSamplerPad` (what a press does), `WaxGiven` (the loops that a deck has given away, and where their one is), `WaxTwin` and `WaxTwins` (hear how far a loop is off its own record), `src/mixer/waxstoredloop` (reads a loop's file again), `src/widget/wwaxpad` (the skin's `<WaxPad>`: a field of the strip). All of them together, with all of Mixxx but its windows: `src/test/waxpads_test.cpp` |
 | Mixxx: the parts | `WaxParts` (a loop less what is off), `WaxHandover` (from the main thread to the audio thread and back), `src/mixer/waxpartsloader` (asks for the parts, and gets them). In Mixxx's own code: `CachingReader::read()` lets `WaxParts` have what it has read |
+| Mixxx: the record without its vocals | `WaxLiveParts`, `WaxLiveEar`, `WaxLiveFilter`, `WaxLiveNet` and `waxproduct`: [live-stems.md](live-stems.md#how-it-works) |
 | Mixxx: the headphones | `WaxSplit`, called at the end of `EngineMixer::process()` (split cue, and a pad in the place of a deck), and `WaxListen` (which pad that is) |
 | djm-t1-linux | `bpm/`: the detector, also as a library (`djmt1_bpm.h`). Mixxx has a copy in `lib/djmt1-bpm`; **change it here and copy it over**. The mapping: `tools/mapping-studio/mapping_studio/banks.py`, `profiles/djm-t1-custom.json` |
 | this one | the skin (`deck.xml`, `options.xml`, `waveform.xml`, the strip in `pads.xml`), `pi/stems` (takes loops apart), `pi/panel-link` (SYNC), `pi/kiosk` (which Mixxx), `pc/build/mac-mixxx.sh`, `pc/deploy-extras.sh`. The designs, with what was decided by whom: `docs/superpowers/specs/2026-12-31-*` |
@@ -27,11 +28,11 @@ Mixxx's branch, from the appliance's own and [the patches](../skin/patches/READM
 
 ```sh
 git -C ../mixxx switch -c live-loop origin/appliance/integration-skin
-git -C ../mixxx am "$PWD"/skin/patches/002[4-9]-*.patch "$PWD"/skin/patches/003[0-4]-*.patch
+git -C ../mixxx am "$PWD"/skin/patches/002[4-9]-*.patch "$PWD"/skin/patches/003[0-5]-*.patch
 ```
 
 0024 is the whole branch in one commit as it was on the morning of 31 December 2026, and 0029 the pads, the parts and split cue in another. 0030 has nothing to do with records: it is for Rubber Band. 0031 is a pad in the headphones.
-0032 is what came after the first evening with the pads, 0033 the filter of a DJ mixer, 0034 a filter for each sampler.
+0032 is what came after the first evening with the pads, 0033 the filter of a DJ mixer, 0034 a filter for each sampler, 0035 live stems.
 A change after that is a patch of its own.
 
 ## Rules
@@ -160,6 +161,11 @@ only of the record under it and of the next one.
 | `[SamplerN],wax_part_1` to `_4` | 1: heard. Drums, bass, vocals, other |
 | `[Wax],parts_change` | how a part goes: 0 cut, 1 fade, 2 echo; kept; 2 to begin with |
 | `[ChannelN],wax_parts_of` | the sampler whose parts the four pads of this deck are, or 0. Anybody may write it: that leads there and back |
+| **Live stems** ([live-stems.md](live-stems.md)) | |
+| `[Wax],live_parts` | the switch; kept; **0** to begin with |
+| `[Wax],live_net` | 1: the network is there, `live-parts.net` beside `mixxx.cfg`. Looked up when Mixxx starts |
+| `[ChannelN],wax_live_ready` | 1 while the deck is on thru, the switch is on and the network has been read: whose is the row of the title? |
+| `[ChannelN],wax_no_vocals`, `wax_only_vocals`, `wax_no_drums`, `wax_only_drums` | one of them is 1, or none. The one pressed last counts, and all are 0 when `wax_live_ready` is |
 | **Split cue** | |
 | `[Wax],split` | the switch; kept; **0** to begin with |
 | `[ChannelN],wax_can_split` | 1: the fader is down and the room hears something; 2: the switch is on and nobody has said where the fader is; else 0 |

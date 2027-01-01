@@ -26,7 +26,7 @@ All but 0024 and 0029 are small, and they touch quiet corners, so they usually
 rebase onto a newer `main` without trouble. (0024 is 22,000 lines and 0029
 11,000, nearly all of them in files of their own.) Nothing here is required to
 *build*: drop any patch you do not want and the rest still apply, but for 0026
-to 0029 and 0031 to 0034, which go on from 0024 and from each other (0033 from
+to 0029 and 0031 to 0035, which go on from 0024 and from each other (0033 from
 0025 as well).
 
 ## What each one is for
@@ -66,8 +66,9 @@ to 0029 and 0031 to 0034, which go on from 0024 and from each other (0033 from
 | 0032 the pads after their first evening | a pad's loop stops at the end of the bar and never at once, and one press too many with SHIFT empties it. A stem can only be cut, not ring out, and its page cannot be opened before the stems are there. The pads do not say what a press with SHIFT would do, and most of the switches on the options page's *sampler pads* do nothing |
 | 0033 the filter of a DJ mixer | *dj* for the filter knob on the options page does nothing: it is Mixxx's own, 12 dB an octave, and silent at both ends |
 | 0034 every sampler has a quick effect of its own | there is no filter for one loop: *filter knob, in the stems* on the options page does nothing |
+| 0035 live stems, an experiment | there are no [live stems](../../docs/live-stems.md): no row for them on the options page, and no buttons on the deck for a record without its vocals or its drums. With it, but without the file of its network, it is the same |
 
-0007, 0013 to 0034 cost features. The rest are cosmetic, and the skin is built to
+0007, 0013 to 0035 cost features. The rest are cosmetic, and the skin is built to
 degrade quietly without them.
 
 There is no 0012 here. It was wet-only effect units, for post-fader effects
