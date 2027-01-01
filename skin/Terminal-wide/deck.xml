@@ -12,6 +12,7 @@
 
   Variables:
     ChanNum: deck number, 1 or 2
+    OtherNum: the other deck's
     Side:    Left or Right, for the QSS to tell the two columns apart
 -->
 <Template>
@@ -138,34 +139,91 @@
         </Connection>
       </WidgetGroup>
 
-      <!-- Track title. No artist row: at this size the title is what
-           identifies the track across the booth, and the row it cost was
-           better spent on the title being bigger. -->
+      <!-- SYNC was pressed here and does nothing: for a few seconds this says why, where
+           the title is otherwise. The mapping of pi/panel-link knows (syncNote in its
+           script); any change of sync_note_tap is a tap, which turns vinyl sync on if that
+           is what was missing. -->
       <WidgetGroup>
-        <ObjectName>DeckTextBox</ObjectName>
+        <ObjectName>SyncNoteRow</ObjectName>
+        <Layout>horizontal</Layout>
+        <Size>0me,48f</Size>
+        <Connection>
+          <ConfigKey>[TerminalWide],sync_note_<Variable name="ChanNum"/></ConfigKey>
+          <BindProperty>visible</BindProperty>
+        </Connection>
+        <!-- How wide the column is: style.qss has a size of letters for each. -->
+        <Connection>
+          <ConfigKey>[TerminalWide],deck_width</ConfigKey>
+          <BindProperty>highlight</BindProperty>
+        </Connection>
+        <Children>
+          <PushButton>
+            <ObjectName>SyncNote</ObjectName>
+            <SizePolicy>me,me</SizePolicy>
+            <Size>0me,46f</Size>
+            <NumberStates>7</NumberStates>
+            <State><Number>0</Number></State>
+            <State><Number>1</Number><Text>vinyl sync is off: tap to turn on</Text></State>
+            <State><Number>2</Number><Text>hold SYNC on deck <Variable name="OtherNum"/> instead</Text></State>
+            <State><Number>3</Number><Text>no tempo from the record yet</Text></State>
+            <State><Number>4</Number><Text>the tempos are too far apart</Text></State>
+            <State><Number>5</Number><Text>now it is on: hold SYNC again</Text></State>
+            <State><Number>6</Number><Text>a record cannot follow a record</Text></State>
+            <Connection>
+              <ConfigKey>[TerminalWide],sync_note_tap_<Variable name="ChanNum"/></ConfigKey>
+              <ButtonState>LeftButton</ButtonState>
+              <ConnectValueToWidget>false</ConnectValueToWidget>
+            </Connection>
+            <Connection>
+              <ConfigKey>[TerminalWide],sync_note_<Variable name="ChanNum"/></ConfigKey>
+              <ConnectValueFromWidget>false</ConnectValueFromWidget>
+            </Connection>
+          </PushButton>
+        </Children>
+      </WidgetGroup>
+
+      <WidgetGroup>
+        <ObjectName>DeckTitlePlace</ObjectName>
         <Layout>vertical</Layout>
         <Size>0me,48f</Size>
-        <Children>
-          <TrackProperty>
-            <ObjectName>DeckTitle</ObjectName>
-            <TooltipId>track_title</TooltipId>
-            <Size>0me,46f</Size>
-            <Property>title</Property>
-            <Channel><Variable name="ChanNum"/></Channel>
-            <Elide>right</Elide>
-          </TrackProperty>
-        </Children>
         <Connection>
-          <ConfigKey><Variable name="Group"/>,wax_live_ready</ConfigKey>
+          <ConfigKey>[TerminalWide],sync_note_<Variable name="ChanNum"/></ConfigKey>
           <Transform><Not/></Transform>
           <BindProperty>visible</BindProperty>
         </Connection>
-      </WidgetGroup>
+        <Children>
 
-      <!-- In its place while a record plays on thru that can be heard without its vocals. -->
-      <Template src="skin:templates/wax_live.xml">
-        <SetVariable name="Group"><Variable name="Group"/></SetVariable>
-      </Template>
+          <!-- Track title. No artist row: at this size the title is what
+               identifies the track across the booth, and the row it cost was
+               better spent on the title being bigger. -->
+          <WidgetGroup>
+            <ObjectName>DeckTextBox</ObjectName>
+            <Layout>vertical</Layout>
+            <Size>0me,48f</Size>
+            <Children>
+              <TrackProperty>
+                <ObjectName>DeckTitle</ObjectName>
+                <TooltipId>track_title</TooltipId>
+                <Size>0me,46f</Size>
+                <Property>title</Property>
+                <Channel><Variable name="ChanNum"/></Channel>
+                <Elide>right</Elide>
+              </TrackProperty>
+            </Children>
+            <Connection>
+              <ConfigKey><Variable name="Group"/>,wax_live_ready</ConfigKey>
+              <Transform><Not/></Transform>
+              <BindProperty>visible</BindProperty>
+            </Connection>
+          </WidgetGroup>
+
+          <!-- In its place while a record plays on thru that can be heard without its vocals. -->
+          <Template src="skin:templates/wax_live.xml">
+            <SetVariable name="Group"><Variable name="Group"/></SetVariable>
+          </Template>
+
+        </Children>
+      </WidgetGroup>
 
       <!-- Time and tempo on one row: the two numbers that are read together
            while beat-matching, so they belong in one glance rather than two.

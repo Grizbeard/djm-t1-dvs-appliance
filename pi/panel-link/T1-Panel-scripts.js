@@ -309,6 +309,67 @@ T1Panel.fit = function (record, track) {
     return best;
 };
 
+// SYNC was pressed and does nothing. The deck it was pressed on says why, in the place of its
+// title, for a while (skin: deck.xml has the words).
+T1Panel.NOTE_OFF = 1;       // the switch on the options page is off: a tap on this turns it on
+T1Panel.NOTE_OTHER = 2;     // a record cannot follow, but the track on the other deck can
+T1Panel.NOTE_NO_TEMPO = 3;  // the record has none yet
+T1Panel.NOTE_APART = 4;     // the two tempos have nothing to do with each other
+T1Panel.NOTE_AGAIN = 5;     // it is switched on now: once more
+T1Panel.NOTE_ALONE = 6;     // two records
+T1Panel.NOTE_MS = 4000;
+T1Panel.noteTimer = [0, 0, 0];
+
+T1Panel.syncNote = function (n, note) {
+    if (T1Panel.noteTimer[n]) {
+        engine.stopTimer(T1Panel.noteTimer[n]);
+        T1Panel.noteTimer[n] = 0;
+    }
+    engine.setValue("[TerminalWide]", "sync_note_" + n, note);
+    if (note > 0) {
+        T1Panel.noteTimer[n] = engine.beginTimer(T1Panel.NOTE_MS, function () {
+            T1Panel.noteTimer[n] = 0;
+            engine.setValue("[TerminalWide]", "sync_note_" + n, 0);
+        }, true);
+    }
+};
+
+// Whether there is a record on that deck, and not just no track.
+T1Panel.hasRecord = function (n) {
+    var deck = "[Channel" + n + "]";
+    return engine.getValue(deck, "passthrough") > 0 || (T1Panel.onWax(deck) && T1Panel.wax[n].bpm > 0);
+};
+
+// What keeps deck N from following the record on the other one, or 0.
+T1Panel.whyNot = function (n) {
+    if (T1Panel.hasRecord(n)) {
+        return T1Panel.hasRecord(3 - n) ? T1Panel.NOTE_ALONE :
+            engine.getValue("[TerminalWide]", "wax_sync_on") > 0 ? T1Panel.NOTE_OTHER : T1Panel.NOTE_OFF;
+    }
+    if (!T1Panel.hasRecord(3 - n) || T1Panel.sync !== null) {
+        return 0;
+    }
+    if (!(engine.getValue("[TerminalWide]", "wax_sync_on") > 0)) {
+        return T1Panel.NOTE_OFF;
+    }
+    return T1Panel.wax[3 - n].bpm > 0 ? T1Panel.NOTE_APART : T1Panel.NOTE_NO_TEMPO;
+};
+
+// Mixxx does not let a deck on thru have SYNC, and counts how often it was asked to.
+T1Panel.syncRefused = function (_value, group) {
+    var n = group === "[Channel2]" ? 2 : 1;
+    T1Panel.syncNote(n, T1Panel.whyNot(n));
+};
+
+// Any change is a tap on the note.
+T1Panel.noteTapped = function (_value, _group, control) {
+    var n = control === "sync_note_tap_2" ? 2 : 1;
+    if (engine.getValue("[TerminalWide]", "sync_note_" + n) === T1Panel.NOTE_OFF) {
+        engine.setValue("[TerminalWide]", "wax_sync_on", 1);
+        T1Panel.syncNote(n, T1Panel.hasRecord(n) ? T1Panel.NOTE_OTHER : T1Panel.NOTE_AGAIN);
+    }
+};
+
 // Held down, SYNC stays on. A short press is on and off again: Mixxx's way of asking
 // for the tempo once, so give it all of it rather than the start of a glide.
 T1Panel.syncPressed = function (value, group) {
@@ -321,6 +382,9 @@ T1Panel.syncPressed = function (value, group) {
     var once = !(value > 0) && Date.now() - T1Panel.armed[n] < T1Panel.SYNC_ONCE_MS;
     T1Panel.armed[n] = value > 0 ? Date.now() : 0;
     T1Panel.syncTick();
+    if (value > 0) {
+        T1Panel.syncNote(n, T1Panel.whyNot(n));
+    }
     if (once && s !== null && s.n === n && !s.doubt) {
         engine.setValue(group, "bpm", s.target * s.m);
     }
@@ -771,9 +835,11 @@ T1Panel.connect = function () {
         if (T1Panel.hasWax) {
             engine.makeConnection("[Channel" + n + "]", "wax_count", T1Panel.countedBeat);
             engine.makeConnection("[Channel" + n + "]", "wax_thrown", T1Panel.thrown);
+            engine.makeConnection("[Channel" + n + "]", "sync_refused", T1Panel.syncRefused);
         }
         engine.makeConnection("[TerminalWide]", "wax_tap_" + n, T1Panel.waxTapped);
         engine.makeConnection("[Channel" + n + "]", "sync_enabled", T1Panel.syncPressed);
+        engine.makeConnection("[TerminalWide]", "sync_note_tap_" + n, T1Panel.noteTapped);
         engine.makeConnection("[Channel" + n + "]", "play", T1Panel.syncPlay);
     }
     engine.makeConnection("[TerminalWide]", "wax_sync_less", T1Panel.syncTrim);

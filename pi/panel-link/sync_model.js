@@ -124,7 +124,7 @@ class Mixxx {
         else { const o = this.only(); if (o) { this.unique(o); this.reinit(o); } }
     }
     askSync(d, on) {
-        if (on && this.get(d.g, "passthrough")) return;
+        if (on && this.get(d.g, "passthrough")) { this.put(d.g, "sync_refused", this.get(d.g, "sync_refused") + 1); return; }
         if (!this.playing(d)) this.request(d, on ? FOLLOWER : NONE);
         else d.req = on ? "on" : d.req === "on" ? "onoff" : "off";
     }
@@ -1010,6 +1010,39 @@ function scenarios(script, exe) {
         }
         row("two decks and a loop, 120 random sessions", `jumps of a track nobody has touched: ${jumps}; clock left leading: ${left}; sessions in which it led: ${led}`);
         check("random sessions", jumps === 0 && left === 0 && led > 40);
+    }
+    // 22. SYNC does nothing: the deck it was pressed on says why, for a while.
+    {
+        const OFF = 1, OTHER = 2, NO_TEMPO = 3, APART = 4, AGAIN = 5, ALONE = 6;
+        const press = (n) => [14, (m) => { m.set(`[Channel${n}]`, "sync_enabled", 1); }], tap = (t, n) => [t, (m) => m.set("[TerminalWide]", "sync_note_tap_" + n, 1)];
+        // What the decks say just before, soon after and long after SYNC was pressed on deck N.
+        const says = (n, o, more, when) => {
+            const at = when || [13.9, 14.5, 17, 18.6], seen = [];
+            const look = at.map((t) => [t, (m) => seen.push([m.get("[TerminalWide]", "sync_note_1"), m.get("[TerminalWide]", "sync_note_2"), m.get("[TerminalWide]", "wax_sync_on")])]);
+            const r = mix(script, null, Object.assign({ wax: true, tempo: steady(120), track: 121, seconds: 24 }, o, { also: [press(n), ...(more || []), ...look] }));
+            return { seen: seen.map((x) => x.slice(0, 2).join("")), on: seen.map((x) => x[2]), m: r.m };
+        };
+        const all = (what, got, want) => { row("SYNC, " + what, `the decks say ${got.seen.join(" ")}`); check("why not: " + what, got.seen.join() === want.join()); };
+        all("on the record's deck, switched off", says(2, { switchedOff: true }), ["00", "0" + OFF, "0" + OFF, "00"]);
+        all("on the track's deck, switched off", says(1, { switchedOff: true }), ["00", OFF + "0", OFF + "0", "00"]);
+        all("on the track's deck, switched off, a record on PHONO", says(1, { switchedOff: true, thru: false, wax: undefined }), ["00", OFF + "0", OFF + "0", "00"]);
+        all("on the record's deck, switched on", says(2, {}), ["00", "0" + OTHER, "0" + OTHER, "00"]);
+        all("on the track's deck, switched on", says(1, {}), ["00", "00", "00", "00"]);
+        all("no record has been put on yet", says(1, { silent: () => "gone" }), ["00", NO_TEMPO + "0", NO_TEMPO + "0", "00"]);
+        all("a track of 90 and a record of 120", says(1, { track: 90 }), ["00", APART + "0", APART + "0", "00"]);
+        all("on one of two records", says(2, { also: [] }, [[13, (m) => m.put("[Channel1]", "passthrough", 1)]]), ["00", "0" + ALONE, "0" + ALONE, "00"]);
+        all("nothing on the other deck", says(1, { switchedOff: true, thru: false, wax: undefined, silent: () => "gone" }), ["00", "00", "00", "00"]);
+        // A tap on that switches it on, and then it says what to press, for as long again.
+        const when = [14.5, 15.5, 18.8, 19.6];
+        const a = says(2, { switchedOff: true }, [tap(15, 2)], when), b = says(1, { switchedOff: true }, [tap(15, 1)], when);
+        all("... and a tap, on the record's deck", a, ["0" + OFF, "0" + OTHER, "0" + OTHER, "00"]);
+        all("... and a tap, on the track's deck", b, [OFF + "0", AGAIN + "0", AGAIN + "0", "00"]);
+        check("a tap switches it on", [a, b].every((x) => x.on.join() === "0,1,1,1"));
+        // On anything else a tap does nothing, and nobody is asked for what this Mixxx has not got.
+        const c = says(2, {}, [tap(15, 2), tap(20, 2)], [15.5, 18.6, 20.5]);
+        all("a tap on what is only to be read", c, ["0" + OTHER, "00", "00"]); check("... leaves the switch alone", c.on.join() === "1,1,1");
+        // Two presses, the second while the first is still answered.
+        all("pressed twice", says(2, {}, [[16, (m) => m.set("[Channel2]", "sync_enabled", 1)]], [15.9, 18.6, 19.8, 20.6]), ["0" + OTHER, "0" + OTHER, "0" + OTHER, "00"]);
     }
     // Nothing saved in a track is ever written, anywhere above.
     return { rows, fails };

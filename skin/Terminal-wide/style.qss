@@ -230,6 +230,24 @@ QToolTip {
   font-size: 19px;
 }
 
+/* Why SYNC did nothing: one line of up to 33 letters in the place of the title. */
+#SyncNoteRow WPushButton {
+  font-size: 22px;
+  font-weight: bold;
+  text-transform: none;
+  margin: 1px;
+  padding: 0px;
+}
+#SyncNoteRow[highlight="0"] WPushButton {
+  font-size: 17px;
+}
+#SyncNoteRow[highlight="1"] WPushButton {
+  font-size: 19px;
+}
+#SyncNoteRow[highlight="2"] WPushButton {
+  font-size: 20px;
+}
+
 /************** deck rows: hot cues, loop, beatjump **************************/
 
 #DeckHotcueRow,

@@ -29,6 +29,7 @@
 
           <Template src="skin:deck.xml">
             <SetVariable name="ChanNum">1</SetVariable>
+            <SetVariable name="OtherNum">2</SetVariable>
             <SetVariable name="Side">Left</SetVariable>
           </Template>
 
@@ -36,6 +37,7 @@
 
           <Template src="skin:deck.xml">
             <SetVariable name="ChanNum">2</SetVariable>
+            <SetVariable name="OtherNum">1</SetVariable>
             <SetVariable name="Side">Right</SetVariable>
           </Template>
 

@@ -154,6 +154,11 @@
       <attribute persist="true" config_key="[TerminalWide],wax_sync_ms">0</attribute>
       <!-- Whether SYNC follows a record at all (options page). -->
       <attribute persist="true" config_key="[TerminalWide],wax_sync_on">0</attribute>
+      <!-- Why SYNC did nothing, for a few seconds (deck.xml has the words), and a tap on that. -->
+      <attribute config_key="[TerminalWide],sync_note_1">0</attribute>
+      <attribute config_key="[TerminalWide],sync_note_2">0</attribute>
+      <attribute config_key="[TerminalWide],sync_note_tap_1">0</attribute>
+      <attribute config_key="[TerminalWide],sync_note_tap_2">0</attribute>
       <attribute config_key="[TerminalWide],wax_sync_less">0</attribute>
       <attribute config_key="[TerminalWide],wax_sync_more">0</attribute>
 

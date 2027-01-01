@@ -443,6 +443,19 @@ WTrackProperty,
   color: #000000;
 }
 
+/* Why it does nothing: words in its colour, and around those that are to be tapped a line. */
+#Mixxx #SyncNoteRow WPushButton#SyncNote,
+#Mixxx #SyncNoteRow WPushButton#SyncNote:hover {
+  background: transparent;
+  color: #ffb10a;
+}
+#Mixxx #SyncNoteRow WPushButton#SyncNote[displayValue="1"],
+#Mixxx #SyncNoteRow WPushButton#SyncNote[displayValue="1"]:hover {
+  background: #161106;
+  color: #ffb10a;
+  border: 2px solid #ffb10a;
+}
+
 #Mixxx WPushButton#KeylockDeck[displayValue="1"],
 #Mixxx WPushButton#QuantizeDeck[displayValue="1"] {
   background-color: #ffb10a;
