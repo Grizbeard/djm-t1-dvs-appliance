@@ -342,7 +342,8 @@ pc/deploy-extras.sh stock
 That one was never replaced: the two are installed side by side, with the same settings and library. If the
 new one crashes twice in a session, the box goes back to the old one by itself. The skin, the mapping and the
 panel link stay, and do in the old Mixxx what they did before. So do any newer Debian libraries that came with the package.
-`sudo apt remove mixxx-appliance-live` on the Pi takes the new one off for good.
+`sudo apt remove mixxx-appliance-live` on the Pi takes the new one off for good. The program between the mixer's buttons and Mixxx stays the
+new one too, which only says more than the old one did; `pc/deploy-extras.sh bridge stock` puts the old one back ([pi/bridge](../pi/bridge/README.md)).
 
 ## Putting it on the box
 
@@ -352,8 +353,10 @@ From the branch `live-loop` of this repository, after `git submodule update --in
 pc/build/mac-mixxx.sh image             # once: the container to build in
 pc/build/mac-mixxx.sh deb               # the package, in ../appliance-debs
 export PI=griz@djm-t1.local             # unless ~/.ssh/config has a djm-t1
-pc/deploy-extras.sh live-loop           # Mixxx, kiosk, skin, mapping, detector, panel link
+pc/deploy-extras.sh live-loop           # Mixxx, kiosk, skin, mapping, detector, panel link, bridge
 ```
+
+For some 15 seconds the mixer's buttons do nothing while the music goes on. Then Mixxx starts again: 20 seconds of silence, and thru is off.
 
 The first two are needed only after a change to Mixxx: the package that goes with this branch is
 `mixxx-appliance-live_2.7.0~live202701010214+g4d5f100b_arm64.deb`.

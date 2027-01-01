@@ -87,6 +87,7 @@ git clone --recurse-submodules https://github.com/Grizbeard/djm-t1-dvs-appliance
 | `pi/status-light/` | The power light and the fan |
 | `pi/usb-media/` | USB sticks mounted for Mixxx's library |
 | `pi/driver/` | The audio driver through DKMS, and updating the kernel safely |
+| `pi/bridge/` | The MIDI bridge that tells of SHIFT, beside the one that the box came with |
 | `pi/panel-link/` | Buttons on the panel that act on the Pi; tempo, key and SYNC for ordinary records |
 | `pi/radio/` | Listen to the mixer on a phone |
 | `pi/stems/` | Takes the loops in the pads apart: drums, bass, vocals, other |

@@ -132,7 +132,7 @@ the Pi.
 | Mixxx itself | the `mixxx` checkout, on `appliance/integration-skin` | commit, `pc/build/build-mixxx.sh`, `pc/deploy.sh --deb ../appliance-debs/mixxx-appliance_*.deb` |
 | The Mixxx with [the live loop](docs/live-loop.md) | the `mixxx` checkout, on `live-loop` ([how to get that branch](docs/live-loop-build.md#where-it-is)) | commit, `pc/build/mac-mixxx.sh deb` (on an Apple-silicon Mac), `pc/deploy-extras.sh live-loop`; back with `pc/deploy-extras.sh stock` |
 | The audio driver | `external/djm-t1-linux/kernel/` | `pc/deploy-extras.sh driver`, then reboot the Pi |
-| The MIDI bridge | `external/djm-t1-linux` (`djm_midi`) | `pc/build/build-djm.sh`, install the deb on the Pi, reboot |
+| The MIDI bridge | `external/djm-t1-linux` (`djm_midi`) | `pc/build/build-djm.sh`, install the deb on the Pi, reboot; or beside the one that is there: `pc/deploy-extras.sh bridge` ([pi/bridge](pi/bridge/README.md)) |
 | Tempo and key, panel link, radio, lights | `external/djm-t1-linux/bpm/`, `pi/panel-link/`, `pi/radio/`, `pi/wled-ddp/` | `pc/deploy-extras.sh` |
 | What takes sampled loops apart | `pi/stems/` | `pc/deploy-extras.sh stems` |
 | The Pi's system | `pi/` | the install script in that folder, on the Pi |

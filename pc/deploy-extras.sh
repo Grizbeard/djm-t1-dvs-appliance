@@ -5,6 +5,8 @@
 #   pc/deploy-extras.sh                      tempo, radio, lights, panel link
 #   pc/deploy-extras.sh driver               the audio driver, through DKMS; then reboot
 #   pc/deploy-extras.sh tempo|radio|lights|panel|stems ...
+#   pc/deploy-extras.sh bridge [stock]       the MIDI bridge that tells of SHIFT (pi/bridge), or the
+#                                            box's own again; then restart Mixxx
 #   WLED=name.local pc/deploy-extras.sh lights    which strip (default: search for it)
 #   pc/deploy-extras.sh live-loop            the Mixxx with the live loop (docs/live-loop.md),
 #                                            beside the box's own, and all that goes with it:
@@ -38,6 +40,15 @@ for part in "$@"; do
     radio)  put radio pi/radio; ssh "$PI" 'bash /tmp/extras/radio/install.sh' ;;
     lights) put wled-ddp pi/wled-ddp; ssh "$PI" "bash /tmp/extras/wled-ddp/install.sh ${WLED:-}" ;;
     panel)  put panel-link pi/panel-link; ssh "$PI" 'bash /tmp/extras/panel-link/install.sh' ;;
+    bridge)     # compiled in the container of pc/build/mac-mixxx.sh: the Pi lacks the headers
+        put bridge pi/bridge
+        if [ "${2:-}" = stock ]; then ssh "$PI" 'bash /tmp/extras/bridge/install.sh stock'; exit; fi
+        new=$(mktemp -d)
+        docker run --rm -v "$PWD/$T1/midi":/src:ro -v "$new":/out mixxx-appliance-build bash -c \
+            'cp -r /src /tmp/midi && make -s -C /tmp/midi clean djm_midi && install -m755 /tmp/midi/djm_midi /out/'
+        scp -q "$new/djm_midi" "$PI:/tmp/extras/bridge/"
+        rm -r "$new"
+        ssh "$PI" 'bash /tmp/extras/bridge/install.sh /tmp/extras/bridge/djm_midi' ;;
     stems)  put stems pi/stems; ssh "$PI" 'bash /tmp/extras/stems/install.sh' ;;     # the first time, 345 MB
     live-loop)  # made by pc/build/mac-mixxx.sh deb
         debs=${DEBS:-$(cd "$(git rev-parse --path-format=absolute --git-common-dir)/../.." && pwd)/appliance-debs}
@@ -54,10 +65,13 @@ for part in "$@"; do
                        if [ -e ~/.local/bin/$f ]; then install -m755 $f ~/.local/bin/; fi; done'
         PI=$PI bash pc/deploy-extras.sh tempo panel
         ssh "$PI" '~/.local/bin/mixxx-kiosk use live later'
+        # From here on Mixxx does not hear the mixer's buttons, until it is started again below.
+        PI=$PI bash pc/deploy-extras.sh bridge ||
+            echo "   Without it all is as before, but the screen does not know of SHIFT." >&2
         PI=$PI bash pc/deploy.sh                # the skin and the mapping, which know both; restarts Mixxx
         PI=$PI bash pc/deploy-extras.sh stems ||
             echo "   Loops will not be taken apart until this has worked: PI=$PI pc/deploy-extras.sh stems" >&2
         echo "   The first time, it starts when the Pi does: ssh $PI sudo reboot, or switch the box off and on." ;;
-    *)      sed -n '5,12p' "$0" | sed 's/^# //' >&2; exit 2 ;;
+    *)      sed -n '5,14p' "$0" | sed 's/^# //' >&2; exit 2 ;;
     esac
 done
