@@ -140,6 +140,7 @@ only of the record under it and of the next one.
 | `[SamplerN],wax_pad_state` | 0 empty, 1 taking, 2 ready, 3 about to start, 4 playing, 5 about to stop, 6 refused (for a moment), 7 a sample that is no loop, 8 it stands for a part of another one's loop, 9 it plays, and only the DJ hears it |
 | `[SamplerN],wax_pad_why` | why it was refused: 1 no beat, 2 the beat was lost, 3 the needle was up too soon, 4 it could not be kept, 5 the deck's loop is just on its way to another pad; and for the headphones 6 that channel's fader is up, 7 nobody has said where it is |
 | `[SamplerN],wax_pad_lamp` | its light. The mixer's lights and the strip go by it |
+| `[SamplerN],wax_pad_cued` | 1 as long as the DJ has it in the headphones, whether the room hears it (then the state is 4 or 5) or not (9) |
 | `[SamplerN],wax_pad_beats`, `_fill`, `_in` | beats of what is in there or coming; how much of that is there, 0 to 1; so many beats until it starts or stops |
 | `[SamplerN],wax_pad_from`, `_length` | while it takes: which piece of the record, in frames of the deck's `WaxLane`, for the picture |
 | `[ChannelN],wax_mixer_trim`, `wax_mixer_fader` | what the mixer's own knobs do to that channel, as a factor. The mapping writes them. Trim is 1 until the mixer has said otherwise, the fader −1: then nobody knows, and the mapping writes that as well when it starts and when it ends |
@@ -554,6 +555,11 @@ press the pads, CUE, the fader and the switches at random and compare every buff
 
 `WaxSplit` gets its sound and puts it in the place of the deck's, over 5 ms and back, divided by the mixer's TRIM if that is above 1. It does so before it
 splits: so with split cue on, the loop is on the left and the room on the right.
+
+**The pads say so beforehand.** 0.3 s after CUE went down `WWaxPad` has *listen* in place of a full pad's word, or what is in the way of it
+(`WaxListen::whyNot()`, the same answer that a press would get). That is there because of the one thing nobody can see otherwise: whether the mixer has
+told the box of CUE at all. The wait is for those who tap CUE for its light: then the word never changes. A fader that moves does not make the pads
+paint themselves. The one that is in the headphones says *listening*, by `wax_pad_cued`: the word is for the headphones, the light for the room.
 
 **Nobody goes by it:** `wax_leads` is 0, and `WaxCompany` takes it for a leader only if the room hears nobody, as it does with a deck that is only cued.
 

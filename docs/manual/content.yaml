@@ -179,7 +179,7 @@ pages:
       - head: How loud
         text: "The samplers come into the mixer after its faders. A loop starts as loud as the record was on its channel, if CH1 and CH2 MIDI are lit, and [SHIFT] + AUTO LOOP turns it from then on."
       - head: A pad in the headphones
-        text: "With a channel's fader all the way down, hold its headphone CUE (TAP), lit, and press a pad: you hear it at once, and the room does not. Let go of CUE and it is over. CH1 and CH2 MIDI have to be lit, or the pad plays in the room."
+        text: "With a channel's fader all the way down, hold its headphone CUE (TAP), lit: the pads say listen. Press one, and you hear it at once, and the room does not. Let go of CUE and it is over. If they still say ready, light CH1 and CH2 MIDI: a press would be for the room."
       - head: Split cue
         text: "Options → controller → cue: split, on. While a channel's fader is all the way down, its deck is on your left ear and what the room hears on the right one, and [split] is lit on the screen. CH1 and CH2 MIDI have to be lit and stay lit, and HEADPHONES MIXING turned to CUE."
 

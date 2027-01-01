@@ -26,7 +26,8 @@ in the room as well.
 ## What the DJ does
 
 1. Pull the fader of one channel all the way down (the next record's, most of the time), or have it there already.
-2. Hold its headphone CUE and press a pad of the sampler. Its loop plays in the headphones from that moment on, in the same place of the bar as the
+2. Hold its headphone CUE. Every pad with something in it says **listen** in place of *ready* or *playing*.
+   Press one: its loop plays in the headphones from that moment on, in the same place of the bar as the
    room. The channel's own deck is quiet there meanwhile; whatever it plays goes on.
 3. Another pad: that one instead. The same pad again: quiet. Let go of CUE: quiet, and the deck is back.
 
@@ -35,14 +36,16 @@ The mixer's own CUE goes on or off with the same press. If its lamp goes out, pr
 A loop that the room hears already is heard in the headphones too, alone, and the room does not notice. A pad that is held opens its loop's parts as
 ever, and what is turned off there is off in the headphones too: so a loop can be made ready before anybody hears it.
 
-On the pad's field it says **listening**, and its lamp flashes shortly on the beat; for a loop that the room hears it is the other way round, lit and
-off shortly on the beat. If it cannot be, the field says why: **fader up**, or **fader?** when the mixer has not said yet where that fader is (its
-MIDI button has to be lit; then move the fader once).
+On the pad's field it says **listening**, and its lamp flashes shortly on the beat. For a loop that the room hears it is the other way round, lit and
+off shortly on the beat; if the DJ has that one in the headphones as well, it is lit and says *listening*. If it cannot be, the fields say why as soon as CUE is held: **fader up**, or **fader?** when the mixer has not said yet
+where that fader is (its MIDI button has to be lit; then move the fader once). If they still say *ready* while CUE is held, the box does not know
+that it is, and a press is for the room. So nobody has to find that out by trying. The words change after 0.3 s: whoever only taps CUE, for the
+mixer, sees nothing of it.
 
 ## Rules
 
 - **Only with CH 1 and CH 2 lit in the mixer's MIDI section.** It sends neither its faders nor its two CUE buttons without (manual, p. 23), so then
-  nobody knows that CUE is held, and the pad plays in the room.
+  nobody knows that CUE is held, and the pad plays in the room. One can see it: the pads do not say *listen*.
 - **Only with the fader all the way down**: the mixer has said 0. Once it says anything else the loop fades out with the next buffer.
 - **Never in the room:** as long as it plays for the DJ alone, the sampler is not in what goes to USB 5/6, from its first buffer to its last.
 - **In time:** it goes along with what the room hears, like every loop, but nobody goes along with it.

@@ -253,19 +253,22 @@ headphones, and the room hears nothing of it.
    plays in the room**.
 2. Pull the fader of one channel all the way down. The next record's is there most of the time.
 3. Hold that channel's **CUE**, with its light on. (The mixer turns its CUE on and off with every press. If the light goes out, press once more and
-   hold it then.)
+   hold it then.) Every pad with something in it says ***listen*** now. **If they still say *ready*, the box does not know that you hold it,** and a
+   press is for the room.
 4. Press a pad. It plays at once, just where the room is in its bar, and its field says *listening*. What is on that deck is not in the
    headphones meanwhile. It goes on all the same.
 5. Another pad: that one instead. The same one again: nothing. Let go of CUE: the deck is back.
 
-![Strip by strip: fader?, fader up, A1 listening, A2 listening, both ready again](live-loop/listening.png)
+![From top to bottom: both pads ready; CUE held with the fader up; CUE held with the fader down; A1 listening; A2 listening](live-loop/listening.png)
 
 - **Nothing of it gets into the room.** In the pad's field the number is not lit, and its light is the other way round: it only flashes on the
   beat. A pad that the room hears is lit, and off for a moment on the beat.
-- **It says why not:** *fader up*, if that fader is not all the way down, or *fader?*, if the mixer has not said yet where it is: then move
-  it once. As soon as the fader opens, the loop is gone.
-- **CUE first, then the pad.** A pad that is pressed without it is for the room, as ever.
-- **A loop that the room hears already** goes on there. You have it in the headphones by itself.
+- **It says why not,** also before you press: *fader up*, if that fader is not all the way down, or *fader?*, if the mixer has not said yet
+  where it is: then move it once. As soon as the fader opens, the loop is gone.
+- **CUE first, then the pad.** A pad that is pressed without it is for the room, as ever. You need not wait for the word *listen*: it
+  comes after 0.3 s, so that the strip does not flicker with every tap on CUE.
+- **A loop that the room hears already** goes on there. You have it in the headphones by itself. Its field stays lit for the room, and the word
+  is *listening* for you.
 - **Getting one ready:** held for 0.4 s the pad leads to its [parts](#drums-bass-vocals-other) as ever, and what you turn off there is off. So
   the room gets it without the vocals from its first beat.
 - That channel's EQ works on it, as on everything there. Its TRIM does not make it louder than it will be.
@@ -335,7 +338,7 @@ pc/deploy-extras.sh live-loop           # Mixxx, kiosk, skin, mapping, detector,
 ```
 
 The first two are needed only after a change to Mixxx: the package that goes with this branch is
-`mixxx-appliance-live_2.7.0~live202701010149+g8b12076f_arm64.deb`.
+`mixxx-appliance-live_2.7.0~live202701010214+g4d5f100b_arm64.deb`.
 
 The box needs internet for that. The last command ends with the program that takes loops apart, which fetches 345 MB the first time
 (460 MB on the card); if that fails, the rest is installed all the same. If the kiosk itself has changed, restart the Pi. After that
@@ -425,8 +428,8 @@ begin as loud as it was with the crossfader half way over.
 - **The pads, their parts, the two ways to cue and the filter on the box.** The owner has looped, made loops longer and shorter, and let them go. Slices and
   loops in a sampler have only been heard from a Mac, and split cue and a pad in the headphones have only been measured.
 - **Whether the mixer says when a headphone CUE is let go of,** and not just after the press. For the effect buttons it says so when the finger
-  comes off, and nobody has held one of these two for longer yet. If it does not, holding one cannot be told from pressing it: the pad would play in the
-  room as ever, and hearing it first has to be done another way.
+  comes off, and nobody has held one of these two for longer yet. If it does not, holding one cannot be told from pressing it: the pads would never
+  say *listen*, a press would be for the room as ever, and hearing it first has to be done another way.
 - **Whether a channel whose fader is at 0 is really silent in the room.** Both ways to cue count on it.
 - **How well the parts are separated,** to the ear, on vinyl; and whether taking a loop apart ever disturbs the sound on the Pi. This morning's test of the
   same model beside Mixxx had no dropout.
