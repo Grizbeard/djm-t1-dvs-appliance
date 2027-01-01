@@ -160,28 +160,30 @@ pages:
       - caption: The pads on SAMPLER hold loops of the record
         head: [The pad, Press, "[SHIFT] + press", Lamp]
         rows:
-          - ["is empty", "Takes 4, 8 or 16 beats from the nearest 1. Nobody hears it.", "—", "Dim."]
+          - ["is empty", "Takes 4, 8 or 16 beats from the nearest 1. Nobody hears it.", "Held for 0.8 s: what was in it last is back.", "Dim."]
           - ["is taking", "That is enough: ends with the nearest of 1, 2 or 4 bars.", "Drops it.", "Blinks fast."]
-          - ["is ready", "Starts on the next 1.", "Empties the pad.", "On."]
-          - ["plays", "Stops at the end of the bar.", "Stops at once and empties the pad.", "Off for a moment on every beat."]
-          - ["is about to start or stop", "Does not start. Or stops at once.", "Empties the pad.", "Blinks fast."]
-      - caption: "The parts of a loop: hold its pad until the screen shows drums, bass, vocals, other"
+          - ["is ready", "Starts on the next 1.", "Held for 0.8 s: empties the pad.", "On."]
+          - ["is about to start", "Does not start.", "Does not start.", "Blinks fast."]
+          - ["plays", "Stops, at once.", "Stops, at once.", "Off for a moment on every beat."]
+      - caption: "The stems of a loop: hold its pad until the screen shows drums, bass, vocals, other"
         head: ["", What it does]
         rows:
-          - ["Pad", "That part is off, or on again. Held: only for as long as it is held."]
-          - ["[SHIFT] + pad", "Only this part. Once more: all four."]
-          - ["BANK", "Back to the loops. What is off stays off. (PAD MODE leads to the hot cues, and once more to the loops.)"]
+          - ["Pad", "That stem rings out and is off, or is on again. Held: only for as long as it is held."]
+          - ["[SHIFT] + pad", "Only this stem. Once more: all four."]
+          - ["BANK or PAD MODE", "Back to the loops. What is off stays off."]
     notes:
       - head: While the deck itself loops
         text: "Tap an empty pad and the sampler goes on with the loop, while the record is quiet: lift the needle and the deck is free. Hold it and it gets a copy that nobody hears. AUTO LOOP brings the record back."
       - head: On the screen
-        text: "The strip along the bottom shows the eight pads. A touch on a field is a press on that pad. The letters D B V O light up when the loop's parts are ready, about 13 seconds after it was taken."
+        text: "The strip along the bottom shows the eight pads. A touch on a field is a press on that pad. A light goes round D B V O until the loop's stems are ready, about 13 seconds after it was taken. Then each is lit while that stem is on."
+      - head: To your taste
+        text: "Options → controller → sampler pads: whether a loop starts on the 1 or at once, stops at once or with the bar, and whether a stem rings out, fades or is cut."
       - head: How loud
         text: "The samplers come into the mixer after its faders. A loop starts as loud as the record was on its channel, if CH1 and CH2 MIDI are lit, and [SHIFT] + AUTO LOOP turns it from then on."
       - head: A pad in the headphones
         text: "With a channel's fader all the way down, hold its headphone CUE (TAP), lit: the pads say listen. Press one, and you hear it at once, and the room does not. Let go of CUE and it is over. If they still say ready, light CH1 and CH2 MIDI: a press would be for the room."
       - head: Split cue
-        text: "Options → controller → cue: split, on. While a channel's fader is all the way down, its deck is on your left ear and what the room hears on the right one, and [split] is lit on the screen. CH1 and CH2 MIDI have to be lit and stay lit, and HEADPHONES MIXING turned to CUE."
+        text: "Options → controller → split cue, on. While a channel's fader is all the way down, its deck is on your left ear and what the room hears on the right one, and [split] is lit on the screen. CH1 and CH2 MIDI have to be lit and stay lit, and HEADPHONES MIXING turned to CUE."
 
   - id: global
     title: Global, mixer and SHIFT
@@ -211,6 +213,7 @@ pages:
         name: SHIFT (LOCK) button
         entries:
           - [Hold, "Gives the other buttons their second function (small type)."]
+          - ["Two quick presses", "Locks it, until the next press. While it is on, the screen says shift at the top left."]
       - n: 4
         name: MIDI CH1 / CH2 buttons, UTILITY
         entries:

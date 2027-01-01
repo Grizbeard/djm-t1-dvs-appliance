@@ -15,7 +15,7 @@ Three repositories, a branch `live-loop` in each. Mixxx's is on the owner's Mac 
 
 | | |
 |---|---|
-| Mixxx: the loop | `src/engine/wax/`: `WaxHistory` (the memory), `WaxTracker` (the thread), `WaxMatch` (compares the record with its loop, on that thread), `WaxGrid` (beat and count), `WaxLoop`, `WaxSlicer` (which of its beats the four pads play), `WaxFade` (from one sound to another), `WaxPeaks` and `WaxLane` (for the picture), `WaxDeck` (all of them, and the controls). `EngineDeck` calls it. `waveformrendererwax` draws the lane. Tests `src/test/wax*` |
+| Mixxx: the loop | `src/engine/wax/`: `WaxHistory` (the memory), `WaxTracker` (the thread), `WaxMatch` (compares the record with its loop, on that thread), `WaxGrid` (beat and count), `WaxLoop`, `WaxSlicer` (which of its beats the four pads play), `WaxFade` (from one sound to another), `WaxEcho` (how something rings out), `WaxPeaks` and `WaxLane` (for the picture), `WaxDeck` (all of them, and the controls). `EngineDeck` calls it. `waveformrendererwax` draws the lane. Tests `src/test/wax*` |
 | Mixxx: the throw | `WaxThrow` (the deck's side of it), `WaxCatcher` (the sampler as the deck sees it), `WaxRound` and `WaxShelf` (one round of the loop, as a file), `src/mixer/waxlooploader` (makes a track of the file and loads it, on the main thread), `WaxSampler` (the sampler's side), `WaxEncore`, `WaxPace`, `WaxCompany` and `WaxDeckBeat` (a loop played another time: when it starts, how it keeps up, with whom, and what a deck's beat is). In Mixxx's own code: `EngineBuffer::playExactlyFrom()`, `isCached()` and `keepCached()` |
 | Mixxx: the pads | `WaxTake` (what a pad takes from the record), `WaxPad` (what it shows), `WaxSamplerPad` (what a press does), `WaxGiven` (the loops that a deck has given away, and where their one is), `WaxTwin` and `WaxTwins` (hear how far a loop is off its own record), `src/mixer/waxstoredloop` (reads a loop's file again), `src/widget/wwaxpad` (the skin's `<WaxPad>`: a field of the strip). All of them together, with all of Mixxx but its windows: `src/test/waxpads_test.cpp` |
 | Mixxx: the parts | `WaxParts` (a loop less what is off), `WaxHandover` (from the main thread to the audio thread and back), `src/mixer/waxpartsloader` (asks for the parts, and gets them). In Mixxx's own code: `CachingReader::read()` lets `WaxParts` have what it has read |
@@ -134,11 +134,16 @@ only of the record under it and of the next one.
 | `[SamplerN],wax_beats_half` | 1: its beats are half way between its lines. When that changes, a loop that plays jumps by half a beat. 0 again as soon as something else is loaded |
 | **The pads** | |
 | `[Wax],take` | the switch; kept; 1 to begin with. It needs `throw` and `enabled` |
+| `[Wax],pad_start`, `pad_stop` | 0 with the bar, 1 at once; kept; 0 and 1 to begin with |
+| `[Wax],shift` | 1 while the mixer's SHIFT is on, held or locked. Whoever knows it writes it, for the pictures: the bridge reads it from the mixer's HID reports, and the mapping passes it on. A button, or MIDI could not set it |
 | `[ChannelN],wax_can_take` | 1 while the samplers of that deck can take from its record |
 | `[SamplerN],wax_pad` | 1 when its pad is pressed, 0 when it is let go of: a button of the mixer, or a finger on the screen |
-| `[SamplerN],wax_pad_clear` | the same with SHIFT |
-| `[SamplerN],wax_pad_state` | 0 empty, 1 taking, 2 ready, 3 about to start, 4 playing, 5 about to stop, 6 refused (for a moment), 7 a sample that is no loop, 8 it stands for a part of another one's loop, 9 it plays, and only the DJ hears it |
-| `[SamplerN],wax_pad_why` | why it was refused: 1 no beat, 2 the beat was lost, 3 the needle was up too soon, 4 it could not be kept, 5 the deck's loop is just on its way to another pad; and for the headphones 6 that channel's fader is up, 7 nobody has said where it is |
+| `[SamplerN],wax_pad_shift` | the same with SHIFT. What plays stops, what does not has to be held for 0.8 s to be gone |
+| `[SamplerN],wax_pad_held` | how far that is, 0 to 1 |
+| `[SamplerN],wax_pad_last` | 1 while it is empty and what was in it last can come back |
+| `[SamplerN],wax_pad_clear` | empty it at once. No button does that any more; for scripts and tests |
+| `[SamplerN],wax_pad_state` | 0 empty, 1 taking, 2 ready, 3 about to start, 4 playing, 5 about to stop, 6 refused (for a moment), 7 a sample that is no loop, 8 it stands for a part of another one's loop, 9 it plays, and only the DJ hears it, 10 as 8, and the parts are still on their way |
+| `[SamplerN],wax_pad_why` | why it was refused: 1 no beat, 2 the beat was lost, 3 the needle was up too soon, 4 it could not be kept, 5 the deck's loop is just on its way to another pad; for the headphones 6 that channel's fader is up, 7 nobody has said where it is; 8 it has no parts; 9 with SHIFT it has to be held |
 | `[SamplerN],wax_pad_lamp` | its light. The mixer's lights and the strip go by it |
 | `[SamplerN],wax_pad_cued` | 1 as long as the DJ has it in the headphones, whether the room hears it (then the state is 4 or 5) or not (9) |
 | `[SamplerN],wax_pad_beats`, `_fill`, `_in` | beats of what is in there or coming; how much of that is there, 0 to 1; so many beats until it starts or stops |
@@ -150,6 +155,7 @@ only of the record under it and of the next one.
 | `[Wax],parts` | the switch; kept; 1 to begin with. It needs `take` |
 | `[SamplerN],wax_parts` | 0 none, 1 somebody is at work on them, 2 ready, 3 it could not be done |
 | `[SamplerN],wax_part_1` to `_4` | 1: heard. Drums, bass, vocals, other |
+| `[Wax],parts_change` | how a part goes: 0 cut, 1 fade, 2 echo; kept; 2 to begin with |
 | `[ChannelN],wax_parts_of` | the sampler whose parts the four pads of this deck are, or 0. Anybody may write it: that leads there and back |
 | **Split cue** | |
 | `[Wax],split` | the switch; kept; **0** to begin with |
@@ -522,7 +528,12 @@ first. `WaxPartsLoader` looks every half a second, only while something is wante
 
 **Mixxx plays the loop less what is off,** not the sum of what is on: `out = g_other · loop + Σ (g_part − g_other) · part`, for the three that are stored. With all of them on
 that is the loop, bit for bit, and it is not even computed. It is done where the sampler reads its file (`CachingReader::read()`), so tempo, key lock, the loop's join and
-its fades come after it and need to know nothing. A part goes on or off within 240 frames, 5 ms, at the place where it is heard.
+its fades come after it and need to know nothing. A part goes on or off within 240 frames, 5 ms, at the place where it is heard (`parts_change` 0), or within a beat (1).
+
+**As an echo** (2) it is off within 5 ms too, and rings out: what it was for the last beat comes back after three quarters of a beat, half as loud each time, without its
+lowest and highest notes, and is gone after four beats. That is `WaxEcho`, the same that the deck's loop leaves with. It is put together from the parts at the moment that
+one goes off, since nobody knows beforehand, and a part that goes off while others still ring is added to them. What was read twice, as a player does at the
+loop's end, gets the very same echo: `WaxParts` remembers the last frames with theirs.
 
 The parts are floats in memory, 9 MB for 8 s. `WaxHandover` gives them to the audio thread, which neither waits for them nor frees them.
 

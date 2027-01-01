@@ -138,7 +138,7 @@
                   </Label>
                   <PushButton>
                     <ObjectName>OptPartsChange</ObjectName>
-                    <Tooltip>echo: it rings out, every half beat a little quieter. fade: it is gone within a beat. cut: it is gone at once.</Tooltip>
+                    <Tooltip>echo: it rings out over four beats. fade: it is gone within a beat. cut: it is gone at once.</Tooltip>
                     <Size>220f,54f</Size>
                     <NumberStates>3</NumberStates>
                     <State><Number>0</Number><Text>cut</Text></State>

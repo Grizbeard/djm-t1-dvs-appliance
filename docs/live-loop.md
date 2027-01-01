@@ -144,29 +144,36 @@ four, B1 to B4, for deck 2.
 
 | The pad | a press | SHIFT + press | its light |
 |---|---|---|---|
-| is empty, and the deck is on thru | **takes** 4, 8 or 16 beats from the nearest 1, unheard. How many: the number on the loop knob | nothing | dim |
+| is empty, and the deck is on thru | **takes** 4, 8 or 16 beats from the nearest 1, unheard. How many: the number on the loop knob | held for 0.8 s: what was in it last **is back** | dim |
 | is taking | that is enough: it ends with the nearest of 1, 2 or 4 bars | drops it | blinks fast |
-| is ready | **starts** on the next 1 | empties it | on |
-| is about to start | does not start | empties it | blinks fast |
-| plays | **stops** at the end of the bar | stops at once and empties it | off for a moment on every beat |
-| is about to stop | stops at once | stops at once and empties it | blinks fast |
+| is ready | **starts** on the next 1 | **held for 0.8 s: empties it.** A tap does nothing | on |
+| is about to start | does not start | does not start | blinks fast |
+| plays | **stops**, at once | stops, at once | off for a moment on every beat |
 
-![Deck 1's half of the strip, one below the other: A1 is ready; its parts are too; it plays; its parts; drums and vocals off; back](live-loop/pads.png)
+![Deck 1's half of the strip, one below the other: A1 takes a loop; its stems are on their way; they are ready; it plays; its stems, the vocals off; back among the loops, with the drums off](live-loop/pads.png)
 
 The strip along the bottom of the panel shows all eight, and a touch on a field is a press on that pad. A deck with a track keeps its overview
 there. (With options > track overview *in each deck* the strip has a row of its own, and the overviews are 36 px high at most.)
 
+- **How a pad starts and stops is up to you:** options > **sampler pads** has a page for it. *A loop starts* on the 1 (to begin with) or at once: then
+  it comes in as you press, in step, and where it would be had it been playing all along. *A loop stops* at once (to begin with) or with the
+  bar. A loop that has [taken the place of the record](#when-the-deck-loops) always stops with the bar, for there the record is back; pressed
+  once more, at once.
+- **SHIFT can be on without anybody holding it:** two quick presses lock it, until the next one, and a button that sticks does that by itself. So
+  nothing is ever emptied by a tap. While SHIFT is on, the word **shift** is at the top left of every page, and every pad says what a press would
+  do: *stop*, *hold: empty*, *hold: back*.
+- **A button that sticks** comes twice with one press. What comes within 50 ms after it was let go of does not count: nobody is that fast.
 - **The nearest 1** is up to half a bar back or ahead. Pressed late, nothing is lost: the box remembers the last 43 seconds. If nobody has
   said where the 1 is since the needle came down, the press says it.
-- **A little late is in time:** up to a quarter of a beat after the 1, a pad starts or stops at once, and in step.
+- **A little late is in time:** up to a quarter of a beat after the 1, a pad starts at once, and in step. What counts is when your finger came down.
 - **Several at once:** pads take one after the other and overlap, and they play together. To change from one to the other press both; both
-  changes come on the same 1.
+  changes come on the same 1, if *a loop stops* is set to *with the bar*.
 - **1 or 2 on the loop knob:** a pad takes that many beats, from the nearest beat.
 - **No beat yet:** three blinks, and the field says *no beat*. [Tap along](#tapping-along) and press again.
 - **The deck has a track and is not on thru:** an empty pad loads the track that is selected in the library.
 - **ACTIVE lit:** a full pad plays for as long as it is held, at once, from its 1 on the nearest beat.
 
-**While the deck itself loops:**
+<a id="when-the-deck-loops"></a>**While the deck itself loops:**
 
 | | |
 |---|---|
@@ -215,31 +222,38 @@ there. (With options > track overview *in each deck* the strip has a row of its 
   the loop stays in the library under *Live loops*. After a restart the pads are as they were when the box was last shut down. If it was
   only unplugged, they are as they were the time before that, and what came later is in the library.
 
-With options > controller > **pads: loops** *off* the pads do what they did before: an empty one takes only the loop that the deck is
+With options > sampler pads > **take loops from the record** *off* the pads do what they did before: an empty one takes only the loop that the deck is
 playing at that moment, a full one starts and stops at once on the nearest beat, and SHIFT + a pad whose loop plays moves it over by half a beat.
 
 ## Drums, bass, vocals, other
 
-Every loop in a pad is taken apart by itself, in the background. Its field shows four letters, **D B V O**: dark while the box works on it, lit when
-the parts are ready. That takes 13 s on the box (26 s for 16 beats slower than 116 bpm), the newest loop first.
+Every loop in a pad is taken apart by itself, in the background. Its field has four lamps, **D B V O**. While the box works on it a light goes
+round them. Then they are lit: one for each of the four that is on. That takes 13 s on the box (26 s for 16 beats slower than 116 bpm), the newest
+loop first. The first one after the box was switched on takes about 8 s more.
 
-**Hold the pad for 0.4 s**, and the four pads of that side are the parts of its loop. The strip says so in large letters:
+**Hold the pad for 0.4 s**, and the four pads of that side are the stems of its loop. The strip says so in large letters. You need not wait for the
+light to have gone round: held before, the page is there, *drums…*, and a tap does nothing until the stems are there too.
 
 | | |
 |---|---|
-| tap | that part is off, or on again, at once |
+| tap | that stem is off, or on again |
 | hold | it is off (or on) for as long as your finger stays |
-| SHIFT + tap | only this part. Once more: all four |
-| **ACTIVE**, or a touch on **◀ A1** at the left of the strip | back to the loops |
-| SELECT | the hot cues; once more, the loops |
+| SHIFT + tap | only this stem. Once more: all four |
+| **SELECT**, **ACTIVE**, or a touch on **◀ A1** at the left of the strip | back to the loops |
 
-- **What you turned off stays off,** also back among the loops: its letter is struck out. So a loop can wait in its pad as "drums only".
-- **A loop whose parts are ready starts and stops when your finger comes up,** not when it goes down. So holding it never starts or stops
-  anything. When it is heard is the same: the next 1.
-- **With ACTIVE lit** a pad plays for as long as it is held, so there the way to the parts is the field on the screen, held.
-- **All four on is the loop itself,** bit for bit, not the sum of its parts.
-- **Emptying the pad deletes the parts.** They are big, 6 MB for 16 beats. Loaded into a pad again, the loop is taken apart again.
-- Off with options > controller > **pads: parts**. Then nothing is computed, and a hold does nothing.
+- **It rings out.** A stem that you turn off comes back as an echo every three quarters of a beat, softer each time, and after four beats it is gone.
+  One that you turn on is there within half a beat. options > sampler pads > **a stem goes off** has two other ways: *fade* (gone within a beat) and *cut* (at once).
+- **SELECT, in detail:** with that button the mixer goes to its hot cues by itself, and nobody can tell it not to. So from then on those buttons are
+  the loops', and the lights on them are green instead of orange. SELECT once more, and they are orange again; the press after that is the hot
+  cues. You need not think of it: after the stems come the loops, whatever you press.
+- **What you turned off stays off,** also back among the loops: its lamp is dark and struck out. So a loop can wait in its pad as "drums only".
+- **A loop starts and stops when your finger comes up,** not when it goes down. So holding it never starts or stops anything. When it is heard is
+  the same, for what counts is when your finger came down.
+- **With ACTIVE lit** a pad plays for as long as it is held, so there the way to the stems is the field on the screen, held.
+- **All four on is the loop itself,** bit for bit, not the sum of its stems.
+- **Emptying the pad deletes the stems.** They are big, 6 MB for 16 beats. Brought back or loaded into a pad again, the loop is taken apart again.
+- **If it could not be taken apart** the lamps are gone, and a hold does nothing but say *no stems*.
+- Off with options > sampler pads > **split loops into stems**. Then nothing is computed, a hold does nothing, and a pad starts and stops as it is pressed.
 
 It works on loops in the pads only: a whole track or the running record would take longer to take apart than it lasts.
 The program that does it is [pi/stems](../pi/stems/README.md).
@@ -276,7 +290,7 @@ headphones, and the room hears nothing of it.
 
 ## Split cue
 
-The mixer plays the same into both ears of the headphones. With options > controller > **cue: split** on (it is *off* to begin with), a
+The mixer plays the same into both ears of the headphones. With options > controller > **split cue** on (it is *off* to begin with), a
 channel whose fader is all the way down has **the next record on the left ear and what the room hears on the right one**, in time with each other.
 
 1. The buttons **CH 1** and **CH 2** in the mixer's MIDI section have to be lit. Without them the mixer does not say where its faders are.
@@ -309,10 +323,14 @@ Each part has a switch on the options page, and all of them take effect at once:
 | record waveform > **beats ahead** | no dashed lines to the right of "now" |
 | records > **loop exit** | how it goes back: *echo* (the loop rings out), *fade* (over one beat), or *cut* |
 | records > **loop exit**, throw / no throw | *no throw*: an empty pad does what it did before, loads the track that is selected in the library; and loops in samplers are samples like any other |
-| controller > **pads: loops** (the left button) | the pads [do not take loops](#loops-that-wait-in-the-pads) and do not wait for the bar |
-| controller > **pads: parts** (the right one) | no loop is taken apart |
-| controller > **cue: split** (the left button) | *off* to begin with: every channel has its own stereo, always |
-| controller > **cue: pads** (the right one) | the headphone CUE and the pads [have nothing to do with each other](#hearing-a-pad-first) |
+| sampler pads > **take loops from the record** | the pads [do not take loops](#loops-that-wait-in-the-pads) and do not wait for the bar |
+| sampler pads > **split loops into stems** | no loop is taken apart |
+| sampler pads > **headphones only, with cue held** | the headphone CUE and the pads [have nothing to do with each other](#hearing-a-pad-first) |
+| controller > **split cue** | *off* to begin with: every channel has its own stereo, always |
+
+The page behind options > controller > sampler pads > **how they work**:
+
+![The page of the sampler's pads](live-loop/pads-page.png)
 
 **All the way back** to the Mixxx that was on the box, from the Mac:
 

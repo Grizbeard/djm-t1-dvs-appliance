@@ -123,32 +123,47 @@ the list from the handover.
   the extra lane smoothly.
 - **Loops of the record waiting in the sampler pads** (the owner's idea,
   2026-12-31): built the same day
-  ([live-loop.md](live-loop.md#loops-that-wait-in-the-pads)), not on the box
-  yet. Left for later: solo; and once a loop's place over its record is known to
+  ([live-loop.md](live-loop.md#loops-that-wait-in-the-pads)), on the box since
+  that evening and played for an hour. What came of that, 2027-01-01: SELECT leads
+  from the stems back to the loops, a stem rings out, a pad stops at once, holding
+  one whose stems are not ready yet is harmless, and nothing is emptied by a tap
+  any more (built, not on the box yet). Ideas of the same night, for the owner to
+  choose from: loops in the *hot cue* pads too, which play in place of the record,
+  on its channel, one at a time and changing with the phrase, while the sampler's
+  are for on top; and a filter and the loop knob for the one pad whose stems are
+  open. Left for later: once a loop's place over its record is known to
   the tenth of a millisecond, write it into the loop's own beats, so that two
   loops of one record still fit each other that well when the record is gone.
 - **Drums, bass, vocals, other of a sampled loop** (the owner's idea,
   2026-12-31): built the same day
-  ([live-loop.md](live-loop.md#drums-bass-vocals-other), `pi/stems`), not on the
-  box yet. A test of the model on the box that morning: 16 beats at 128 BPM in
+  ([live-loop.md](live-loop.md#drums-bass-vocals-other), `pi/stems`), on the box
+  since that evening. The first loop after the box was switched on took 21 s, the
+  others 13. A test of the model on the box that morning: 16 beats at 128 BPM in
   12.1 s on three cores (13.1 s on two, 21.0 s on one), 1.1 GB of memory, no
   dropout while Mixxx played, 53 C. Left: a volume or an effect for one part; and
   who holds the rights to the model's weights has to be settled before a card with
   them on it goes to somebody else (`pi/stems/README.md`).
 - **Split cue** (the owner's wish, 2026-12-31): built the same day
-  ([live-loop.md](live-loop.md#split-cue)), not on the box yet, and off to begin
-  with. It trusts what the mixer says of its faders, and that says nothing while
+  ([live-loop.md](live-loop.md#split-cue)), on the box since that evening, and off
+  to begin with. It trusts what the mixer says of its faders, and that says nothing while
   CH 1 or CH 2 is not lit. Two ways out of that, neither tried: the HID reports
   (below), or listening on REC OUT (USB 5/6) for whether the deck is in it.
 - **A loop in the headphones alone, to remember which it is** (the owner's
   wish, 2026-12-31): built the same evening
-  ([live-loop.md](live-loop.md#hearing-a-pad-first)), not on the box yet. Hold the
+  ([live-loop.md](live-loop.md#hearing-a-pad-first)), on the box since. Hold the
   headphone CUE of a channel whose fader is down and press a pad. To find out at
   the mixer: does that button say when it is let go of (notes 47 and 48)? If not:
   pressed within the last second counts as held, and the next press ends it. The
   mixer sends these two buttons only with CH 1 or CH 2 lit, and else the pad plays
   in the room: here too the HID reports (below) may know more. Left: one part of a
   loop (only its vocals) in the headphones while the room hears the others.
+- **SELECT's layer** (2027-01-01): that button makes the mixer change what its
+  eight pads send, and no HID report says which of the two it is at. One test of
+  ten seconds could make the mapping simpler: does the mixer change it when it is
+  *sent* notes 25 and 26? Then the mapping can just put it back.
+- **The microphone/AUX strip** hears only its own jacks: nothing that the
+  computer plays can be put on it from inside (tried with the owner, 2027-01-01,
+  knobs up, every USB channel in turn).
 - **The samplers on a channel of their own** (the owner's wish, 2026-12-31: "just
   like my Roland 505"): a USB sound card at the box for the centre bus, its cable
   into the mixer's AUX IN. Then the LEVEL and the HI and LOW of that section are
@@ -201,7 +216,9 @@ the list from the handover.
   Mixxx's settings, which the kiosk does not show. A pad controller could take
   over the sampler pads. It has to be plugged in before Mixxx starts, which
   looks for controllers only then (`ControllerManager::updateControllerList()`).
-- **Where every knob stands at start, and with CH 1 and CH 2 dark:** the mixer
+- **Where every knob stands at start, and with CH 1 and CH 2 dark:** (some of it
+  is known since 2027-01-01: the CH2 fader comes by HID with CH2 dark, 10 bits;
+  the table is in djm-t1-linux `docs/hid-analysis.md`) the mixer
   sends a knob's position only when it moves, and trim, EQ and fader only while
   the channel's MIDI button is lit. Its HID reports may carry them all
   (djm-t1-linux `docs/hid-analysis.md`), and `djm_midi` reads those already. To
