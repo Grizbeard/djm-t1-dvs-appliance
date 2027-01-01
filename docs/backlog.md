@@ -156,10 +156,28 @@ the list from the handover.
   earlier by as much as that card is later than the mixer: a shift in `WaxPace`.
   No headphone CUE there either, and a drum machine would want the same jack.
 - **A loop's parts as a filter for the running record** (the owner's idea,
-  2026-12-31: "drums only on the live vinyl"): while the drums go on as they are
-  in the loop, what the loop's parts say about each place of the bar could tell
-  which of the record's sound is drums. To be tried on the owner's songs first,
-  against the real parts: how clean, and how late.
+  2026-12-31: "drums only on the live vinyl"). Tried the same evening, on the
+  Mac, with 72 s of each of 18 of the owner's songs: the first 16 beats are the
+  loop, and what follows is filtered with what its parts say about the same place
+  of the loop. Measured against the drums that the model finds in the whole
+  piece (the same one as in `pi/stems`):
+
+  | what the filter goes by | the rest goes down by | error beside the drums | drums to error |
+  |---|---|---|---|
+  | nothing: the record as it is | 0 dB | none | 0.3 dB |
+  | the place in the loop, 47 bands | 10.5 | -9.5 dB | 6.5 |
+  | the drums' sounds (24 spectra from the loop's drums, 24 from its rest) | 8.0 | -11.1 | 6.4 |
+  | both | 10.2 | -11.8 | 7.7 |
+  | the best that any such filter could do | 15.1 | -17.8 | 14.2 |
+
+  So it is no stem, but "everything else turned down by 10 dB". It is good where
+  the drums are a machine's (Solomun 14 dB, Chemical Brothers and Stanton
+  Warriors 11), and poor where the loop has few drums or the band plays freely
+  (Portishead, Cerrone 2.5). 47 bands are as good as 1025, so it is an equalizer
+  that changes 90 times a second, which costs the box next to nothing. By the
+  place alone it knows its curve ahead of time and need not be late; the drums'
+  sounds have to be heard first, which takes 20 to 40 ms. Nobody has judged it by
+  ear yet: the owner has a minute of it to listen to.
 - **A drum machine in time with the record** (the owner's question,
   2026-12-31). Mixxx sends no MIDI clock and drops an incoming one, but the box
   knows the beat and the 1 of a record on thru, of its loop and of a track (it
