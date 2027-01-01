@@ -198,7 +198,7 @@
                 <SetVariable name="Pad2">2</SetVariable>
                 <SetVariable name="Pad3">3</SetVariable>
                 <SetVariable name="Pad4">4</SetVariable>
-                <SetVariable name="PadHeight">48</SetVariable>
+                <SetVariable name="PadHeight">44</SetVariable>
               </Template>
             </Children>
           </WidgetGroup>
@@ -214,7 +214,7 @@
                 <SetVariable name="Pad2">6</SetVariable>
                 <SetVariable name="Pad3">7</SetVariable>
                 <SetVariable name="Pad4">8</SetVariable>
-                <SetVariable name="PadHeight">48</SetVariable>
+                <SetVariable name="PadHeight">44</SetVariable>
               </Template>
             </Children>
           </WidgetGroup>

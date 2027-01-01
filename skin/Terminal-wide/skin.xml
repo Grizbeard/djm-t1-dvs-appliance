@@ -48,7 +48,8 @@
            a page of a WidgetStack, so the values are indices, not sizes.
              waveform_columns  0 two horizontal rows, 1 two vertical columns
              deck_width        0..6 -> 360..600 px in 40s     (deck.xml)
-             overview_height   0..3 -> 24, 36, 52, 72 px       (both placements)
+             overview_height   0..3 -> 24, 36, 52, 72 px       (inside each deck 36 at most
+                                                                 while the pads take loops)
              overview_place    0 under the waveforms, 1 inside each deck,
                                2 a full-width row under the whole page
              -->

@@ -849,7 +849,8 @@
 
       <!-- Looping the record that plays on thru (engine/wax, docs/live-loop.md): from the
            nearest beat, or what just played; and how many beats. The loop button says what
-           is going on, and is the way back out. -->
+           is going on, and is the way back out. The widths add up to 356 px: the
+           narrowest deck has 358. -->
       <WidgetGroup>
         <ObjectName>WaxLoopRow</ObjectName>
         <Layout>horizontal</Layout>
@@ -868,7 +869,7 @@
           <PushButton>
             <ObjectName>WaxLoop</ObjectName>
             <Tooltip>Loop the record from the nearest beat. Again: back to it at the end of the bar.</Tooltip>
-            <Size>136f,42me</Size>
+            <Size>120f,42me</Size>
             <NumberStates>6</NumberStates>
             <State><Number>0</Number><Text>loop</Text></State>
             <State><Number>1</Number><Text>filling</Text></State>
@@ -896,7 +897,7 @@
           <PushButton>
             <ObjectName>WaxThrown</ObjectName>
             <Tooltip>The loop plays in this sampler, and the deck is quiet until the needle is lifted. Press it to go back to the record at the end of the bar.</Tooltip>
-            <Size>136f,42me</Size>
+            <Size>120f,42me</Size>
             <NumberStates>9</NumberStates>
             <State><Number>0</Number><Text>sampler</Text></State>
             <State><Number>1</Number><Text>in A1</Text></State>
@@ -925,7 +926,7 @@
           <PushButton>
             <ObjectName>WaxLast</ObjectName>
             <Tooltip>Loop the beats that just played. While it loops: back to the record on the next beat.</Tooltip>
-            <Size>84f,42me</Size>
+            <Size>66f,42me</Size>
             <NumberStates>1</NumberStates>
             <State><Number>0</Number><Text>last</Text></State>
             <Connection>
@@ -971,7 +972,7 @@
           <BeatSpinBox>
             <ObjectName>LoopSize</ObjectName>
             <Tooltip>Beats in the loop</Tooltip>
-            <Size>64f,42me</Size>
+            <Size>54f,42me</Size>
             <Value><Variable name="Group"/>,wax_loop_size</Value>
           </BeatSpinBox>
           <PushButton>
@@ -1037,23 +1038,69 @@
               <BindProperty>visible</BindProperty>
             </Connection>
           </WidgetGroup>
+          <!-- 52 and 72 px only while the pads are off (options > controller > pads:
+               loops): their row under the decks takes 44 px of this column, and
+               with more than 36 here the lines above would lie over each other. -->
           <WidgetGroup>
-            <ObjectName>OverviewHeightStrut</ObjectName>
-            <Size>0f,52f</Size>
-            <Children/>
+            <ObjectName>OverviewHeightStruts</ObjectName>
+            <Layout>horizontal</Layout>
+            <SizePolicy>f,f</SizePolicy>
+            <Children>
+              <WidgetGroup>
+                <ObjectName>OverviewHeightStrut</ObjectName>
+                <Size>0f,52f</Size>
+                <Children/>
+                <Connection>
+                  <ConfigKey persist="true">[TerminalWide],overview_height</ConfigKey>
+                  <Transform><IsEqual>2</IsEqual></Transform>
+                  <BindProperty>visible</BindProperty>
+                </Connection>
+              </WidgetGroup>
+              <WidgetGroup>
+                <ObjectName>OverviewHeightStrut</ObjectName>
+                <Size>0f,72f</Size>
+                <Children/>
+                <Connection>
+                  <ConfigKey persist="true">[TerminalWide],overview_height</ConfigKey>
+                  <Transform><IsEqual>3</IsEqual></Transform>
+                  <BindProperty>visible</BindProperty>
+                </Connection>
+              </WidgetGroup>
+            </Children>
             <Connection>
-              <ConfigKey persist="true">[TerminalWide],overview_height</ConfigKey>
-              <Transform><IsEqual>2</IsEqual></Transform>
+              <ConfigKey>[Wax],take</ConfigKey>
+              <Transform><Not/></Transform>
               <BindProperty>visible</BindProperty>
             </Connection>
           </WidgetGroup>
           <WidgetGroup>
-            <ObjectName>OverviewHeightStrut</ObjectName>
-            <Size>0f,72f</Size>
-            <Children/>
+            <ObjectName>OverviewHeightStruts</ObjectName>
+            <Layout>horizontal</Layout>
+            <SizePolicy>f,f</SizePolicy>
+            <Children>
+              <WidgetGroup>
+                <ObjectName>OverviewHeightStrut</ObjectName>
+                <Size>0f,36f</Size>
+                <Children/>
+                <Connection>
+                  <ConfigKey persist="true">[TerminalWide],overview_height</ConfigKey>
+                  <Transform><IsEqual>2</IsEqual></Transform>
+                  <BindProperty>visible</BindProperty>
+                </Connection>
+              </WidgetGroup>
+              <WidgetGroup>
+                <ObjectName>OverviewHeightStrut</ObjectName>
+                <Size>0f,36f</Size>
+                <Children/>
+                <Connection>
+                  <ConfigKey persist="true">[TerminalWide],overview_height</ConfigKey>
+                  <Transform><IsEqual>3</IsEqual></Transform>
+                  <BindProperty>visible</BindProperty>
+                </Connection>
+              </WidgetGroup>
+            </Children>
             <Connection>
-              <ConfigKey persist="true">[TerminalWide],overview_height</ConfigKey>
-              <Transform><IsEqual>3</IsEqual></Transform>
+              <ConfigKey>[Wax],take</ConfigKey>
               <BindProperty>visible</BindProperty>
             </Connection>
           </WidgetGroup>
