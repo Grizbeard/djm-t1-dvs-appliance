@@ -122,7 +122,8 @@ restart_mixxx() {
     pid=$(pgrep -x mixxx) || { echo "Mixxx is not running"; return 1; }
     # Over SSH there is no session to take these from.
     export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
-    touch "$RESTART_FLAG"
+    # Without this note the supervisor takes it for the shut down button, and switches the Pi off.
+    touch "$RESTART_FLAG" || { echo "Mixxx is not restarted: cannot write $RESTART_FLAG" >&2; return 1; }
     close_mixxx "$pid"
 }
 

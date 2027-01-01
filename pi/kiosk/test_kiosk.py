@@ -117,6 +117,16 @@ class Kiosk(unittest.TestCase):
         self.assertEqual(self.use("stock", "now")[0], 2)
         self.assertEqual(self.use()[1][0], self.env["LIVE"])
 
+    def test_without_its_note_a_restart_would_switch_the_pi_off(self):
+        self.start()
+        self.wait(lambda: self.starts() == ["stock"])
+        r = subprocess.run([KIOSK, "restart"], env=dict(self.env, XDG_RUNTIME_DIR=os.path.join(self.t, "nowhere")),
+                           capture_output=True, text=True, timeout=30)
+        time.sleep(0.5)
+        self.assertEqual((self.starts(), self.read("off")), (["stock"], []))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("not restarted", r.stderr)
+
     def test_it_is_remembered(self):
         self.assertEqual(self.use("live")[0], 0)        # with no Mixxx running
         self.start()
