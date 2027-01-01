@@ -95,11 +95,16 @@ each cost hours the first time.
 
 - There can be two Mixxxes: `/opt/mixxx`, the box's own, and `/opt/mixxx-live`. `mixxx-kiosk use` says which
   one runs. The skin, the mapping and the panel link have to work in both, so ask for `[Wax],present`
-  (or, in the mapping, `wax_can_loop`, `wax_can_count` and `wax_can_slice`) before relying on anything named `wax`.
+  (or, in the mapping, `wax_can_loop`, `wax_can_count`, `wax_can_slice` and `[Wax],take`) before relying on anything
+  named `wax`.
 - The beat detector is one source, djm-t1-linux `bpm/djmt1_bpm.c`. `lib/djmt1-bpm` in the Mixxx fork is a
   copy: change the first, copy it over, build both.
-- `src/engine/wax` runs on Mixxx's audio thread and is heard by the room. Run `pc/build/mac-mixxx.sh test 'Wax*'`
+- `src/engine/wax` runs on Mixxx's audio thread and is heard by the room. Run `pc/build/mac-mixxx.sh test 'Wax*:WWaxPad*'`
   after any change, and listen.
+- Mixxx and `pi/stems`, which takes loops apart, talk through files in `Loops/.parts`. The folder is hidden because Mixxx's
+  library scan would list the parts as tracks otherwise. The model there (304 MB) is downloaded by `install.sh`, never put into
+  this repository or on a card for somebody else before its licence is settled.
+- Split cue goes by the mixer's faders, which it tells only while its buttons CH 1 and CH 2 are lit.
 
 ## Editing Mixxx's settings on the Pi
 
@@ -169,7 +174,9 @@ channel 1, exactly as the mixer would (its releases are note-on with velocity
 - Skin-owned state is `[TerminalWide],<name>` controls declared as
   `<attribute config_key=...>` in `skin.xml`; visibility switches use
   `<Connection><ConfigKey>...</ConfigKey><BindProperty>visible</BindProperty>`
-  (with `<Transform><Not/></Transform>` to invert).
+  (with `<Transform><Not/></Transform>` to invert). Only a value above 0 shows the widget: −1 hides it, too.
+- A `<PushButton>` toggles only a control that Mixxx has made as a toggle button (`ControlPushButton`, Toggle). On a plain
+  `ControlObject` it writes 1 while it is held and then 0.
 - A skin is read only when Mixxx starts: deploy, then restart Mixxx.
 - On Windows, `skin/scripts/preview-terminal-wide.ps1` shows the skin at the
   panel's real size against a local Mixxx build. It closes every running

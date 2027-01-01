@@ -10,14 +10,17 @@ Nothing here has been ordered or tried yet. Unplug the mixer before opening it.
 ## The dark lamp: hot cue 2 of deck B
 
 It is not a bulb. Each pad has two small LEDs, a green and an orange one, soldered to the board
-under the pads; for deck B that is **PNLR Assy, DWX3263** (deck A: PNLL Assy, DWX3262).
+under the pads; for deck B that is **PNLR Assy, DWX3263** (deck A: PNLL Assy, DWX3262). Only the
+green one is dark; in sampler mode the pad lights up orange (the owner, 2026-12-31).
 
-First look which of the two is out: the pads are green in hot cue mode and orange in sampler mode.
-
-- **Only one colour dark:** that LED. It is a small round one with legs, so any repair shop can
-  replace it, and the part costs cents. Its own number is only in the full manual.
-- **Both dark:** two LEDs hardly die on the same day. More likely a cracked solder joint they
-  share: solder those again first.
+- **The kind:** small, round and with legs through the board, not surface mount. That is from the
+  drawing (page 70); nobody has looked at the board yet. Measure the old one: 3 mm is likely. Its own
+  number and its colour's voltage are not on the parts pages.
+- **First solder its two joints again.** A cracked joint looks the same as a dead LED.
+- **Which of the two it is:** let pads 1, 3 and 4 light up green and see which place glows.
+- **The new one** has to be the same kind of green: yellowish green takes about 2 V, emerald green
+  about 3 V, and the wrong one is too dim or too bright. Its flat side goes where the old one's was.
+- **If a good LED stays dark there,** it is the resistor or the driver before it.
 - **No soldering:** the whole board, new, $45.03 at
   [Instrumental Parts](https://instrumentalparts.com/pnlr-assy/) (other pages of the shop said
   $55.80 and $63.00; whether it is in stock is not said).

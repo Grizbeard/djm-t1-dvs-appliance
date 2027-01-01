@@ -140,16 +140,39 @@ the list from the handover.
   with. It trusts what the mixer says of its faders, and that says nothing while
   CH 1 or CH 2 is not lit. Two ways out of that, neither tried: the HID reports
   (below), or listening on REC OUT (USB 5/6) for whether the deck is in it.
+- **A loop in the headphones alone, to remember which it is** (the owner's
+  wish, 2026-12-31): hold the headphone CUE of a channel whose fader is down and
+  press a pad. The mixer has only CH 1, CH 2 and the master for the headphones,
+  and none for the samplers (USB 5/6), so the loop has to go out through that
+  deck's channel, as split cue does. To find out at the mixer first: does that
+  button say when it is let go of (notes 47 and 48)? If not: ACTIVE with a pad.
+  The press switches that channel's CUE in the mixer as well, so it is off
+  again if it was on.
+- **The samplers on a channel of their own** (the owner's wish, 2026-12-31: "just
+  like my Roland 505"): a USB sound card at the box for the centre bus, its cable
+  into the mixer's AUX IN. Then the LEVEL and the HI and LOW of that section are
+  the sampler's, after the crossfader. Mixxx can play to two cards, and puts
+  right what their clocks are apart. What it lacks is a way to play the loops
+  earlier by as much as that card is later than the mixer: a shift in `WaxPace`.
+  No headphone CUE there either, and a drum machine would want the same jack.
+- **A loop's parts as a filter for the running record** (the owner's idea,
+  2026-12-31: "drums only on the live vinyl"): while the drums go on as they are
+  in the loop, what the loop's parts say about each place of the bar could tell
+  which of the record's sound is drums. To be tried on the owner's songs first,
+  against the real parts: how clean, and how late.
 - **A drum machine in time with the record** (the owner's question,
   2026-12-31). Mixxx sends no MIDI clock and drops an incoming one, but the box
   knows the beat and the 1 of a record on thru, of its loop and of a track (it
   drives the lights with them). A small service could send a steady MIDI clock
   over USB, with start on the 1, so that the drum machine follows. Its sound
-  goes into a channel's line input. Which devices there are has to be known.
+  goes into the mixer's AUX IN: a level and a two-band EQ of its own, mixed in
+  after the crossfader (Pioneer's manual, page 23), so it takes no channel.
+  Which devices there are has to be known.
 - **Other MIDI controllers** (the same day): Mixxx runs several at once and has
   mappings for about 144; for others one can be written. One is chosen in
   Mixxx's settings, which the kiosk does not show. A pad controller could take
-  over the sampler pads. Not tried: plugging one in while Mixxx runs.
+  over the sampler pads. It has to be plugged in before Mixxx starts, which
+  looks for controllers only then (`ControllerManager::updateControllerList()`).
 - **Where every knob stands at start, and with CH 1 and CH 2 dark:** the mixer
   sends a knob's position only when it moves, and trim, EQ and fader only while
   the channel's MIDI button is lit. Its HID reports may carry them all

@@ -43,7 +43,8 @@ for part in "$@"; do
         debs=${DEBS:-$(cd "$(git rev-parse --path-format=absolute --git-common-dir)/../.." && pwd)/appliance-debs}
         deb=$(ls "$debs"/mixxx-appliance-live_*_arm64.deb 2>/dev/null | sort -V | tail -1)
         [ -n "$deb" ] || { echo "no mixxx-appliance-live_*_arm64.deb in $debs" >&2; exit 1; }
-        [ -f $T1/bpm/djmt1_bpm.h ] || { echo "$T1 is too old: git submodule update" >&2; exit 1; }
+        # The mapping of the mixer's buttons is there, and has to be the one for this Mixxx.
+        grep -q wax_pad $T1/mixxx/DJM-T1_Custom-scripts.js || { echo "$T1 is too old: git submodule update" >&2; exit 1; }
         echo "   $(basename "$deb")"
         scp -q "$deb" "$PI:/tmp/"
         ssh "$PI" "bash -c 'set -o pipefail; sudo -n apt-get update -qq && sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y /tmp/$(basename "$deb") | tail -1'" ||

@@ -91,5 +91,6 @@ if [ -n "$MAPPING_ON" ]; then
 fi
 
 echo "==> restarting Mixxx"
-remote "XDG_RUNTIME_DIR=/run/user/\$(id -u) WAYLAND_DISPLAY=wayland-0 ~/.local/bin/mixxx-kiosk restart"
+remote "XDG_RUNTIME_DIR=/run/user/\$(id -u) WAYLAND_DISPLAY=wayland-0 ~/.local/bin/mixxx-kiosk restart" ||
+    echo "It has not been restarted, and reads the new files when it starts the next time."
 echo "done; the previous files are in ~/.cache/deploy-$stamp on $PI"

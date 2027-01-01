@@ -1,0 +1,184 @@
+From ac6278312460bcbda8392303e7f8afbae16ba0c5 Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Thu, 31 Dec 2026 18:31:46 -0600
+Subject: [PATCH 30/30] Rubber Band: no gap in the sound when the first track
+ is loaded
+
+A player's stretcher is made in the real-time thread, with its first track or the
+first loop that a pad takes. For the first one of a process FFTW has to make its
+plans: 6 ms on a Raspberry Pi 5, with a buffer of 5.3 ms. On the box that was a gap
+in everything, a record on thru too (31 December, 17:18:00). The plans are there for
+as long as there is a stretcher, so now one is made when Mixxx starts, and the others
+take less than 1 ms.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ CMakeLists.txt                                |  1 +
+ .../enginebufferscalerubberband.cpp           | 28 ++++++++--
+ .../enginebufferscalerubberband.h             |  6 ++-
+ src/test/enginebufferscalerubberbandtest.cpp  | 52 +++++++++++++++++++
+ 4 files changed, 81 insertions(+), 6 deletions(-)
+ create mode 100644 src/test/enginebufferscalerubberbandtest.cpp
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 4f35599..6a83ca7 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2963,6 +2963,7 @@ if(BUILD_TESTING)
+     #TODO: write useful tests for refactored effects system
+     #src/test/effectchainslottest.cpp
+     src/test/enginebufferscalelineartest.cpp
++    src/test/enginebufferscalerubberbandtest.cpp
+     src/test/enginebuffertest.cpp
+     src/test/enginefilterbiquadtest.cpp
+     src/test/enginemixertest.cpp
+diff --git a/src/engine/bufferscalers/enginebufferscalerubberband.cpp b/src/engine/bufferscalers/enginebufferscalerubberband.cpp
+index 9a42e02..c37c4d2 100644
+--- a/src/engine/bufferscalers/enginebufferscalerubberband.cpp
++++ b/src/engine/bufferscalers/enginebufferscalerubberband.cpp
+@@ -17,9 +17,29 @@ using RubberBand::RubberBandStretcher;
+ #define RUBBERBANDV3 (RUBBERBAND_API_MAJOR_VERSION >= 3 || \
+         (RUBBERBAND_API_MAJOR_VERSION == 2 && RUBBERBAND_API_MINOR_VERSION >= 7))
+ 
++namespace {
++
++/// Rubber Band has FFTW make plans for the first stretcher there is, and with the last one they are
++/// gone. On a Raspberry Pi 5 that takes 5 of its 6 ms, which is more than a short buffer.
++/// onSignalChanged() makes the stretchers in the real-time thread, and the first one when the first
++/// track is loaded. So there is always another one, made before anything plays.
++std::shared_ptr<const RubberBandStretcher> keepOne() {
++    static std::weak_ptr<const RubberBandStretcher> s_pStretcher;
++    auto pStretcher = s_pStretcher.lock();
++    if (!pStretcher) {
++        pStretcher = std::make_shared<const RubberBandStretcher>(
++                48000, 2, RubberBandStretcher::OptionProcessRealTime);
++        s_pStretcher = pStretcher;
++    }
++    return pStretcher;
++}
++
++} // namespace
++
+ EngineBufferScaleRubberBand::EngineBufferScaleRubberBand(
+         ReadAheadManager* pReadAheadManager)
+         : m_pReadAheadManager(pReadAheadManager),
++          m_pAny(keepOne()),
+           m_buffers(),
+           m_bufferPtrs(),
+           m_interleavedReadBuffer(MAX_BUFFER_LEN),
+@@ -32,8 +52,8 @@ EngineBufferScaleRubberBand::EngineBufferScaleRubberBand(
+ }
+ 
+ void EngineBufferScaleRubberBand::setScaleParameters(double base_rate,
+-                                                     double* pTempoRatio,
+-                                                     double* pPitchRatio) {
++        double* pTempoRatio,
++        double* pPitchRatio) {
+     // Negative speed means we are going backwards. pitch does not affect
+     // the playback direction.
+     m_bBackwards = *pTempoRatio < 0;
+@@ -59,7 +79,7 @@ void EngineBufferScaleRubberBand::setScaleParameters(double base_rate,
+     double pitchScale = fabs(base_rate * *pPitchRatio);
+ 
+     if (pitchScale > 0) {
+-        //qDebug() << "EngineBufferScaleRubberBand setPitchScale" << *pitch << pitchScale;
++        // qDebug() << "EngineBufferScaleRubberBand setPitchScale" << *pitch << pitchScale;
+         m_rubberBand.setPitchScale(pitchScale);
+     }
+ 
+@@ -69,7 +89,7 @@ void EngineBufferScaleRubberBand::setScaleParameters(double base_rate,
+     // 2.
+     double timeRatioInverse = base_rate * speed_abs;
+     if (timeRatioInverse > 0) {
+-        //qDebug() << "EngineBufferScaleRubberBand setTimeRatio" << 1 / timeRatioInverse;
++        // qDebug() << "EngineBufferScaleRubberBand setTimeRatio" << 1 / timeRatioInverse;
+         m_rubberBand.setTimeRatio(1.0 / timeRatioInverse);
+     }
+ 
+diff --git a/src/engine/bufferscalers/enginebufferscalerubberband.h b/src/engine/bufferscalers/enginebufferscalerubberband.h
+index 478d782..1427c90 100644
+--- a/src/engine/bufferscalers/enginebufferscalerubberband.h
++++ b/src/engine/bufferscalers/enginebufferscalerubberband.h
+@@ -34,8 +34,8 @@ class EngineBufferScaleRubberBand final : public EngineBufferScale {
+     void useOptionWindowShort(bool enable);
+ 
+     void setScaleParameters(double base_rate,
+-                            double* pTempoRatio,
+-                            double* pPitchRatio) override;
++            double* pTempoRatio,
++            double* pPitchRatio) override;
+ 
+     double scaleBuffer(
+             CSAMPLE* pOutputBuffer,
+@@ -66,6 +66,8 @@ class EngineBufferScaleRubberBand final : public EngineBufferScale {
+     // The read-ahead manager that we use to fetch samples
+     ReadAheadManager* m_pReadAheadManager;
+ 
++    /// While there is one of these it does not take long to make another.
++    const std::shared_ptr<const RubberBand::RubberBandStretcher> m_pAny;
+     RubberBandWrapper m_rubberBand;
+ 
+     /// The audio buffers samples used to send audio to Rubber Band and to
+diff --git a/src/test/enginebufferscalerubberbandtest.cpp b/src/test/enginebufferscalerubberbandtest.cpp
+new file mode 100644
+index 0000000..954304e
+--- /dev/null
++++ b/src/test/enginebufferscalerubberbandtest.cpp
+@@ -0,0 +1,52 @@
++#ifdef __RUBBERBAND__
++
++#include <gtest/gtest.h>
++
++#include <algorithm>
++#include <ctime>
++#include <memory>
++#include <vector>
++
++#include "engine/bufferscalers/enginebufferscalerubberband.h"
++#include "engine/bufferscalers/rubberbandworkerpool.h"
++#include "engine/readaheadmanager.h"
++#include "test/mixxxtest.h"
++
++namespace {
++
++class EngineBufferScaleRubberBandTest : public MixxxTest {
++  protected:
++    void SetUp() override {
++        RubberBandWorkerPool::createInstance();
++    }
++    void TearDown() override {
++        RubberBandWorkerPool::destroy();
++    }
++
++    /// What the real-time thread does when the first track gets to a player: milliseconds.
++    double setUpAnother() {
++        m_scalers.push_back(std::make_unique<EngineBufferScaleRubberBand>(&m_reader));
++        const std::clock_t from = std::clock();
++        m_scalers.back()->setSignal(mixxx::audio::SampleRate(48000),
++                mixxx::audio::ChannelCount::stereo());
++        return 1000.0 * static_cast<double>(std::clock() - from) / CLOCKS_PER_SEC;
++    }
++
++    ReadAheadManager m_reader;
++    std::vector<std::unique_ptr<EngineBufferScaleRubberBand>> m_scalers;
++};
++
++// Run by itself, for it is about the first one of a process.
++TEST_F(EngineBufferScaleRubberBandTest, TheFirstOneDoesNotKeepTheRealTimeThread) {
++    const double first = setUpAnother();
++    std::vector<double> others;
++    for (int i = 0; i < 9; i++) {
++        others.push_back(setUpAnother());
++    }
++    std::sort(others.begin(), others.end());
++    EXPECT_LT(first, 4 * others[others.size() / 2]);
++}
++
++} // namespace
++
++#endif
+-- 
+2.50.0
+

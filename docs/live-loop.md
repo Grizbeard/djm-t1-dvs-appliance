@@ -154,7 +154,7 @@ four, B1 to B4, for deck 2.
 ![Deck 1's half of the strip, one below the other: A1 is ready; its parts are too; it plays; its parts; drums and vocals off; back](live-loop/pads.png)
 
 The strip along the bottom of the panel shows all eight, and a touch on a field is a press on that pad. A deck with a track keeps its overview
-there.
+there. (With options > track overview *in each deck* the strip has a row of its own, and the overviews are 36 px high at most.)
 
 - **The nearest 1** is up to half a bar back or ahead. Pressed late, nothing is lost: the box remembers the last 43 seconds. If nobody has
   said where the 1 is since the needle came down, the press says it.
@@ -212,9 +212,10 @@ there.
 - **If it goes wrong:** the needle goes up while a pad takes, and it keeps 4, 2 or 1 whole bars, whichever there are; less than one is dropped. No room on
   the card or no beat any more: the pad blinks three times, its field says why, and the record plays on.
 - **The files** are in `Music/Mixxx/Loops`, named after the time, 2.5 MB for 16 beats. Nothing deletes them, also when a pad is emptied:
-  the loop stays in the library under *Live loops*. After a restart the loops are in their pads again.
+  the loop stays in the library under *Live loops*. After a restart the pads are as they were when the box was last shut down. If it was
+  only unplugged, they are as they were the time before that, and what came later is in the library.
 
-With options > controller > **pads: loops** *off* the pads are what they were before: an empty one takes only the loop that the deck is
+With options > controller > **pads: loops** *off* the pads do what they did before: an empty one takes only the loop that the deck is
 playing at that moment, a full one starts and stops at once on the nearest beat, and SHIFT + a pad whose loop plays moves it over by half a beat.
 
 ## Drums, bass, vocals, other
@@ -306,7 +307,7 @@ pc/deploy-extras.sh live-loop           # Mixxx, kiosk, skin, mapping, detector,
 ```
 
 The first two are needed only after a change to Mixxx: the package that goes with this branch is
-`@@DEB@@`.
+`mixxx-appliance-live_2.7.0~live202701010029+gceed3b84_arm64.deb`.
 
 The box needs internet for that. The last command ends with the program that takes loops apart, which fetches 345 MB the first time
 (460 MB on the card); if that fails, the rest is installed all the same. If the kiosk itself has changed, restart the Pi. After that
@@ -401,9 +402,10 @@ begin as loud as it was with the crossfader half way over.
   it is a guess. The crossfader is left out, because nobody has measured yet which way it counts. Nor is it known how loud USB 5/6 is
   beside the channels, or whether the faders go on mixing as ever with CH 1 and CH 2 lit. So the first time with the volume low, and
   that has to be measured then.
-- **Whether the Pi keeps up with key lock.** Every loop that comes back at another tempo needs one of its own. On the Mac that takes 0.4 ms
-  of a 5.3 ms buffer, one time in a thousand 1.3 ms. The Pi is about half as fast, so four of them at once would take more than half of
-  its time, and eight more than it has. If it crackles: live loop, *free*. Then a loop comes back at its own tempo and needs no key lock.
+- **Whether the Pi has the time for six key locks while everything else goes on.** Every loop that comes back at another tempo needs one of its
+  own. By itself one takes 0.24 ms of a 5.3 ms buffer on the box, and 1 ms when it begins; so no more than two begin with the same buffer, and
+  there are six at most. The seventh is in time as well, but a little higher or lower, like a record on the pitch fader. If it crackles all the same: live
+  loop, *free*. Then a loop comes back at its own tempo and needs no key lock.
 - How smoothly the panel draws the extra lane has not been measured. If it stutters: record waveform > waveform, off.
 - A whole evening of it, with scratching, needle drops and mixing in between.
 - A record changed by hand while a loop plays. In the tests it works: the loop goes on, and letting go leads into the new

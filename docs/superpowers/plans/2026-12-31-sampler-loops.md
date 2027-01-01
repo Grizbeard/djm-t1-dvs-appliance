@@ -208,5 +208,5 @@ In djm-t1-linux, for `DJM-T1_Custom` only.
 
 ### Task 12: the box
 
-- [ ] Time the key lock on the Pi with `nice -n 19 chrt -i 0`, and set how many loops may have it.
-- [ ] All wax tests, all of the mapping's; a review of the whole branch by somebody who has not seen it; the package. Then ask the owner.
+- [x] Time the key lock on the Pi with `nice -n 19 chrt -i 0`, and set how many loops may have it (six, and two begin with one buffer).
+- [x] All wax tests, all of the mapping's; a review of the whole branch by somebody who has not seen it; the package. Then ask the owner.

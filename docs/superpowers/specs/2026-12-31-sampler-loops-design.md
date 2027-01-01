@@ -174,11 +174,13 @@ Mine, to be corrected while reading:
    One of 16 beats is about 2.5 MB, and there is room for thousands. Nothing is deleted by itself. The parts, which are bigger, get a rule of
    their own.
 9. If more loops at another tempo play than the Pi can carry with key lock, the next one plays without: in time, but higher or lower, like a
-   record on the pitch fader.
+   record on the pitch fader. Timed on the box: that is the seventh, and no more than two of them begin with the same buffer.
 
 ## For the builder
 
-- One switch, `[Wax],take`, options > records, on by default. Off, everything is as it was on 31 December 2026.
+- One switch, `[Wax],take`, options > records, on by default. Off, the pads do what they did before. Three things stay whatever it says: a loop
+  that goes along with a deck jumps by whole beats when the 1 of that deck is said anew, it leads from the moment on which its leader is gone, and how
+  loud it is goes with its file.
 - The engine decides when something starts and stops, not the mapping: a script is too late by milliseconds. The mapping and the skin tell
   it which pad was pressed and show what it says. So a pad has a state that both can read, and one control to press.
 - `WaxPace::Beat` has a tempo and a place within the beat. It needs the place within the bar, or "unknown", from all three kinds of

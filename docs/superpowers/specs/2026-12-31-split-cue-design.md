@@ -50,6 +50,8 @@ CUE on the mixer, HEADPHONES MIXING to the left: split cue.
 
 - **The MIDI button of the channel is switched off while the fader is down.** Then the box does not hear that the fader opens, and the room gets the
   split. The word *split* on the screen shows it, a tap ends it. That is why it is off to begin with.
+- **The mapping stops or starts again** (Mixxx goes down, a controller is set up anew): then it says that nobody knows where the faders are, and nothing is split
+  until the mixer has spoken of that fader once more.
 - The mixer's EQ and TRIM of the channel work on both ears, because both go through that channel. With its bass killed, the room's bass is missing in the
   right ear as well.
 - The mixer's meter of that channel shows both sides, not the deck alone.

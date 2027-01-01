@@ -11,7 +11,7 @@ samplers take such loops by themselves, unheard, start them with the bar, and ca
 
 ## Where it is
 
-Three repositories, a branch `live-loop` in each. Mixxx's is on the owner's Mac only, and all of it is in the patches 0024 to 0029 (below).
+Three repositories, a branch `live-loop` in each. Mixxx's is on the owner's Mac only, and all of it is in the patches 0024 to 0030 (below).
 
 | | |
 |---|---|
@@ -21,16 +21,16 @@ Three repositories, a branch `live-loop` in each. Mixxx's is on the owner's Mac 
 | Mixxx: the parts | `WaxParts` (a loop less what is off), `WaxHandover` (from the main thread to the audio thread and back), `src/mixer/waxpartsloader` (asks for the parts, and gets them). In Mixxx's own code: `CachingReader::read()` lets `WaxParts` have what it has read |
 | Mixxx: split cue | `WaxSplit`, called at the end of `EngineMixer::process()` |
 | djm-t1-linux | `bpm/`: the detector, also as a library (`djmt1_bpm.h`). Mixxx has a copy in `lib/djmt1-bpm`; **change it here and copy it over**. The mapping: `tools/mapping-studio/mapping_studio/banks.py`, `profiles/djm-t1-custom.json` |
-| this one | the skin (`deck.xml`, `options.xml`, `waveform.xml`, the strip in `templates/`), `pi/stems` (takes loops apart), `pi/panel-link` (SYNC), `pi/kiosk` (which Mixxx), `pc/build/mac-mixxx.sh`, `pc/deploy-extras.sh`. The designs, with what was decided by whom: `docs/superpowers/specs/2026-12-31-*` |
+| this one | the skin (`deck.xml`, `options.xml`, `waveform.xml`, the strip in `pads.xml`), `pi/stems` (takes loops apart), `pi/panel-link` (SYNC), `pi/kiosk` (which Mixxx), `pc/build/mac-mixxx.sh`, `pc/deploy-extras.sh`. The designs, with what was decided by whom: `docs/superpowers/specs/2026-12-31-*` |
 
 Mixxx's branch, from the appliance's own and [the patches](../skin/patches/README.md):
 
 ```sh
 git -C ../mixxx switch -c live-loop origin/appliance/integration-skin
-git -C ../mixxx am "$PWD"/skin/patches/002[4-9]-*.patch
+git -C ../mixxx am "$PWD"/skin/patches/002[4-9]-*.patch "$PWD"/skin/patches/0030-*.patch
 ```
 
-0024 is the whole branch in one commit as it was on the morning of 31 December 2026, and 0029 the pads, the parts and split cue in another.
+0024 is the whole branch in one commit as it was on the morning of 31 December 2026, and 0029 the pads, the parts and split cue in another. 0030 has nothing to do with records: it is for Rubber Band.
 A change after that is a patch of its own.
 
 ## Rules
@@ -81,7 +81,8 @@ Each has its test in `src/test/wax*_test.cpp`.
     Nor is it surprised: a record that was changed or held under the loop before the throw stays quiet as well, until the
     needle is lifted or the knob is pushed.
 12. A loop that comes back is in time from its first hit, and nobody goes along with somebody who goes along: two that did
-    would wander off together. Nor does anybody go by one that nobody hears. `[SamplerN],wax_leads` says which can be gone by, and
+    would wander off together. Nor does anybody go by one that nobody hears; by a deck that only the DJ hears (its fader is known to be
+    down) no pad begins to go as long as anything else plays. `[SamplerN],wax_leads` says which loop can be gone by, and
     the panel link asks that too.
 13. A sampler is as it was before once a loop has left it: its speed, key lock, repeat, SYNC and volume.
 14. Whatever is done with the four pads, to everybody else it is the same loop: its place, length and speed, the lamp, the count, where the
@@ -141,7 +142,7 @@ only of the record under it and of the next one.
 | `[SamplerN],wax_pad_lamp` | its light. The mixer's lights and the strip go by it |
 | `[SamplerN],wax_pad_beats`, `_fill`, `_in` | beats of what is in there or coming; how much of that is there, 0 to 1; so many beats until it starts or stops |
 | `[SamplerN],wax_pad_from`, `_length` | while it takes: which piece of the record, in frames of the deck's `WaxLane`, for the picture |
-| `[ChannelN],wax_mixer_trim`, `wax_mixer_fader` | what the mixer's own knobs do to that channel, as a factor; −1 until it has said so. The mapping writes them |
+| `[ChannelN],wax_mixer_trim`, `wax_mixer_fader` | what the mixer's own knobs do to that channel, as a factor. The mapping writes them. Trim is 1 until the mixer has said otherwise, the fader −1: then nobody knows, and the mapping writes that as well when it starts and when it ends |
 | `[ChannelN],beats_downbeat_here` | the nearest beat of a *track* is the first of a bar. Pressed between two of them, its lines move by half a beat. Saved with the track. Not with a record on thru |
 | `[ChannelN],beat_count`, `beat_count_moved` | which beat of its bar a track is at, 1 to 4, as its waveform draws it; another number whenever somebody has said where the bars are |
 | **The parts** | |
@@ -432,15 +433,22 @@ decks and a sampler are then a different thing from two decks.
 
 **Key lock** is switched on when the tempo differs by more than 0.6 % (a tenth of a semitone), and is not switched off while the loop
 plays, because that would be heard. With the box's setting (Rubber Band, faster) hits stay where they belong to within 1.2 ms nine
-times out of ten. It costs time, though, for a buffer of 5.33 ms on the M5:
+times out of ten. It costs time, though. Every loop that comes back at another tempo has its own, and this is what Rubber Band alone takes of a
+buffer of 5.33 ms on the box (31 December, beside Mixxx playing, at the lowest priority):
 
-| | half of the buffers | nine in ten | 99 % | 99.9 % |
-|---|---|---|---|---|
-| without | 0.02 ms | 0.04 | 0.06 | 0.14 |
-| with key lock | 0.39 ms | 0.47 | 0.64 | 1.25 |
+| loops of 48 kHz | while they play, 99 % | when they begin, or go round, all with the same buffer |
+|---|---|---|
+| 1 | 0.3 ms | 0.8 to 1.0 ms |
+| 4 | about 1.0 | 3.2 to 4 |
+| 8 | 2.1, at worst 4.1 | 6.8 to 8.6: more than there is |
 
-Every loop that comes back at another tempo has its own. At 1.9 times that, four at once would take the Pi 3 ms of those 5.33, and eight
-more than there is. It has not been timed there. `[Wax],follow` at 0 is the way out: then none needs any.
+A file of 44.1 kHz takes twice as long. So `WaxCompany` sees to it that what begins with one buffer takes no more than 2.6 ms (two with
+256 frames, one with 128), and that there are never more than six; whoever has to wait for that begins a buffer later and is put where it
+belongs by then. The seventh loop plays without: in time, but higher or lower. `[Wax],follow` at 0 is the way out: then none needs any.
+
+**The first one of a process** took 6 ms, because Rubber Band has FFTW make its plans then, and Mixxx makes it in the real-time thread: a gap at the
+first track after every start. The plans last as long as there is a stretcher, so `EngineBufferScaleRubberBand` keeps one from the start. The others then take
+less than 1 ms to make.
 
 The volume knob (SHIFT + AUTO LOOP) turns `pregain`, the knob that the panel shows for each sampler. In the mapping
 (`banks.py`), a loop that was turned down to nothing is as loud as it was made the next time that it is started: on a pad there
@@ -468,7 +476,7 @@ record that is the count (`WaxGrid::count()`), for a loop the beats since its on
 grid, as patch 0016 draws them). `WaxEncore::startOnOne()` starts the sampler in the buffer in which the leader's one comes, from the quiet before the loop's own
 one, so that its first hit is whole; `endsBar()` stops it in the quiet before the next one. A player fades in and out over one buffer, and that is where these fades are.
 
-**Who leads** is whoever has played the longest and goes along with nobody. When that one is gone the loop leads from the very next buffer (before, it was 8 s until
+**Who leads** is whoever has played the longest and goes along with nobody. When that one is gone the loop leads from that very buffer on (before, it was 8 s until
 others could go by it, and a second pad that was pressed meanwhile started out of step). One that others go by keeps its own time when it is started again.
 
 **CUE is the one for all of them.** `WaxGiven` keeps for each loop of the record on the deck by how many beats its one is wrong. What is of this record
@@ -529,7 +537,7 @@ split is gone, in which a fader hardly opens.
 ```sh
 pc/build/mac-mixxx.sh image            # once
 pc/build/mac-mixxx.sh build            # Mixxx and its tests
-pc/build/mac-mixxx.sh test 'Wax*'      # these; without an argument all of Mixxx's
+pc/build/mac-mixxx.sh test 'Wax*:WWaxPad*'   # these; without an argument all of Mixxx's
 pc/build/mac-mixxx.sh deb              # the package
 ```
 
