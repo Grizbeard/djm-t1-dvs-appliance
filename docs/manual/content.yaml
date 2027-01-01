@@ -89,7 +89,7 @@ pages:
       - n: 1
         name: FX AMOUNT knob
         entries:
-          - [Turn, "With unit 1 (deck B: unit 3) picked: the deck's filter. Left takes the highs away, right the lows, either end cuts, the centre detent is off. It is where the knob is, at once."]
+          - [Turn, "With unit 1 (deck B: unit 3) picked: the deck's filter. Left takes the highs away, right the lows, the centre detent is off. It is where the knob is, at once. Options → controller → filter: dj is steep and rings where it cuts, and the kick or the hats are left at the ends; soft is gentler, and either end cuts."]
           - ["", "With the deck's other unit picked: that unit's super knob, which moves all three effects at once. Each unit's 'knob' button on the fx page changes which it is: filter, super or dry/wet."]
       - n: 2
         name: ON (NEXT CHAIN) button
@@ -183,7 +183,7 @@ pages:
       - head: A pad in the headphones
         text: "With a channel's fader all the way down, hold its headphone CUE (TAP), lit: the pads say listen. Press one, and you hear it at once, and the room does not. Let go of CUE and it is over. If they still say ready, light CH1 and CH2 MIDI: a press would be for the room."
       - head: Split cue
-        text: "Options → controller → split cue, on. While a channel's fader is all the way down, its deck is on your left ear and what the room hears on the right one, and [split] is lit on the screen. CH1 and CH2 MIDI have to be lit and stay lit, and HEADPHONES MIXING turned to CUE."
+        text: "Options → controller → split cue, filter: the left one on. While a channel's fader is all the way down, its deck is on your left ear and what the room hears on the right one, and [split] is lit on the screen. CH1 and CH2 MIDI have to be lit and stay lit, and HEADPHONES MIXING turned to CUE."
 
   - id: global
     title: Global, mixer and SHIFT

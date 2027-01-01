@@ -290,7 +290,7 @@ headphones, and the room hears nothing of it.
 
 ## Split cue
 
-The mixer plays the same into both ears of the headphones. With options > controller > **split cue** on (it is *off* to begin with), a
+The mixer plays the same into both ears of the headphones. With options > controller > **split cue** on (the left one of the two; it is *off* to begin with), a
 channel whose fader is all the way down has **the next record on the left ear and what the room hears on the right one**, in time with each other.
 
 1. The buttons **CH 1** and **CH 2** in the mixer's MIDI section have to be lit. Without them the mixer does not say where its faders are.
@@ -326,7 +326,8 @@ Each part has a switch on the options page, and all of them take effect at once:
 | sampler pads > **take loops from the record** | the pads [do not take loops](#loops-that-wait-in-the-pads) and do not wait for the bar |
 | sampler pads > **split loops into stems** | no loop is taken apart |
 | sampler pads > **headphones only, with cue held** | the headphone CUE and the pads [have nothing to do with each other](#hearing-a-pad-first) |
-| controller > **split cue** | *off* to begin with: every channel has its own stereo, always |
+| controller > **split cue, filter** (the left button) | *off* to begin with: every channel has its own stereo, always |
+| controller > **split cue, filter** (the right one) | not a part of this, but a choice as well: what the filter knob sounds like, on records and tracks. *dj*: as on a DJ mixer, 24 dB an octave, 5 dB louder where it cuts, and at the ends the kick or the hats are left. *soft*: Mixxx's own, half as steep, and silent at both ends |
 
 The page behind options > controller > sampler pads > **how they work**:
 

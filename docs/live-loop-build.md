@@ -135,6 +135,7 @@ only of the record under it and of the next one.
 | **The pads** | |
 | `[Wax],take` | the switch; kept; 1 to begin with. It needs `throw` and `enabled` |
 | `[Wax],pad_start`, `pad_stop` | 0 with the bar, 1 at once; kept; 0 and 1 to begin with |
+| `[Wax],filter` | which filter the knob on a deck is: 0 Mixxx's own, 1 the one of `DjFilter` (`src/effects/backends/builtin`); kept; 1 to begin with. Nothing to do with records: it is for tracks too |
 | `[Wax],shift` | 1 while the mixer's SHIFT is on, held or locked. Whoever knows it writes it, for the pictures: the bridge reads it from the mixer's HID reports, and the mapping passes it on. A button, or MIDI could not set it |
 | `[ChannelN],wax_can_take` | 1 while the samplers of that deck can take from its record |
 | `[SamplerN],wax_pad` | 1 when its pad is pressed, 0 when it is let go of: a button of the mixer, or a finger on the screen |

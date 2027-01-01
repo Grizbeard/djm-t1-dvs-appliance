@@ -339,18 +339,32 @@
                   <Label>
                     <ObjectName>OptionCaption</ObjectName>
                     <Size>0me,54f</Size>
-                    <Text>split cue</Text>
+                    <Text>split cue, filter</Text>
                   </Label>
 
                   <PushButton>
                     <ObjectName>OptWaxSplit</ObjectName>
                     <Tooltip>on: while a channel's fader is all the way down, its cue is that deck on the left ear and the room on the right one. It needs the MIDI buttons of CH 1 and CH 2 lit, or the mixer does not say where its faders are.</Tooltip>
-                    <Size>220f,54f</Size>
+                    <Size>108f,54f</Size>
                     <NumberStates>2</NumberStates>
                     <State><Number>0</Number><Text>off</Text></State>
                     <State><Number>1</Number><Text>on</Text></State>
                     <Connection>
                       <ConfigKey>[Wax],split</ConfigKey>
+                      <ButtonState>LeftButton</ButtonState>
+                    </Connection>
+                  </PushButton>
+
+                  <!-- What the filter knob sounds like, on a record and on a track. -->
+                  <PushButton>
+                    <ObjectName>OptWaxFilter</ObjectName>
+                    <Tooltip>dj: as on a DJ mixer, steep, ringing a little where it cuts, and the kick or the hats are left at the ends. soft: Mixxx's own, half as steep, and silent at both ends.</Tooltip>
+                    <Size>108f,54f</Size>
+                    <NumberStates>2</NumberStates>
+                    <State><Number>0</Number><Text>soft</Text></State>
+                    <State><Number>1</Number><Text>dj</Text></State>
+                    <Connection>
+                      <ConfigKey>[Wax],filter</ConfigKey>
                       <ButtonState>LeftButton</ButtonState>
                     </Connection>
                   </PushButton>
