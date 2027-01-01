@@ -6,7 +6,7 @@
 #   pc/deploy-extras.sh driver               the audio driver, through DKMS; then reboot
 #   pc/deploy-extras.sh tempo|radio|lights|panel|stems ...
 #   pc/deploy-extras.sh bridge [stock]       the MIDI bridge that tells of SHIFT (pi/bridge), or the
-#                                            box's own again; then restart Mixxx
+#                                            box's own again; the kiosk then restarts Mixxx
 #   WLED=name.local pc/deploy-extras.sh lights    which strip (default: search for it)
 #   pc/deploy-extras.sh live-loop            the Mixxx with the live loop (docs/live-loop.md),
 #                                            beside the box's own, and all that goes with it:
@@ -75,12 +75,21 @@ for part in "$@"; do
                        if [ -e ~/.local/bin/$f ]; then install -m755 $f ~/.local/bin/; fi; done'
         PI=$PI bash pc/deploy-extras.sh tempo panel
         ssh "$PI" '~/.local/bin/mixxx-kiosk use live later'
-        # From here on Mixxx does not hear the mixer's buttons, until it is started again below.
-        PI=$PI bash pc/deploy-extras.sh bridge ||
-            echo "   Without it all is as before, but the screen does not know of SHIFT." >&2
         PI=$PI bash pc/deploy-extras.sh live-net ||
             echo "   Without it all is as before, but there are no live stems." >&2
-        PI=$PI bash pc/deploy.sh                # the skin and the mapping, which know both; restarts Mixxx
+        PI=$PI bash pc/deploy.sh --no-restart   # the skin and the mapping
+        # The bridge last: within seconds the kiosk sees that it is another one, and starts Mixxx
+        # again by itself. That is the one restart, and by then all of it is there.
+        before=$(ssh "$PI" 'pgrep -x mixxx || true')
+        PI=$PI bash pc/deploy-extras.sh bridge ||
+            echo "   Without it all is as before, but the screen does not know of SHIFT." >&2
+        echo "==> Mixxx starts again"
+        ssh "$PI" "for _ in \$(seq 45); do
+                       now=\$(pgrep -x mixxx) && [ \"\$now\" != '$before' ] && exit 0
+                       sleep 1
+                   done
+                   ~/.local/bin/mixxx-kiosk restart" ||
+            echo "   It has not been restarted, and reads the new files when it starts the next time." >&2
         PI=$PI bash pc/deploy-extras.sh stems ||
             echo "   Loops will not be taken apart until this has worked: PI=$PI pc/deploy-extras.sh stems" >&2
         echo "   The first time, it starts when the Pi does: ssh $PI sudo reboot, or switch the box off and on." ;;

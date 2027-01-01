@@ -5,9 +5,9 @@
 #   install.sh FILE      this one from now on
 #   install.sh stock     the box's own again
 #
-# It starts the bridge again, and then Mixxx does not hear the mixer's buttons until it is started
-# again too: pc/deploy.sh --skin-only, or mixxx-kiosk restart. If the new one does not find the
-# mixer, the old one is back at once.
+# It starts the bridge again. Within seconds the kiosk sees that and starts Mixxx again too, for that
+# holds on to the old one's port: some 20 s without sound. If the new one does not find the mixer,
+# the old one is back at once.
 #
 # SPDX-License-Identifier: MIT
 set -euo pipefail

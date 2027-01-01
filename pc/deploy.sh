@@ -5,6 +5,7 @@
 #   pc/deploy.sh                       skin + mapping
 #   pc/deploy.sh --deb path/to.deb     ... and install that package first
 #   pc/deploy.sh --skin-only | --mapping-only
+#   pc/deploy.sh --no-restart          copy only, for the next time that Mixxx starts
 #
 # PI is the ssh destination (default djm-t1: a Host entry in ~/.ssh/config, or
 # use griz@djm-t1.local). SSH and SCP pick the programs; on Windows, Git Bash's
@@ -35,13 +36,15 @@ MAPPING=$HERE/external/djm-t1-linux/mixxx
 DEB=
 SKIN_ON=1
 MAPPING_ON=1
+RESTART=1
 
 while [ $# -gt 0 ]; do
     case $1 in
     --deb) DEB=$2; shift ;;
     --skin-only) MAPPING_ON= ;;
     --mapping-only) SKIN_ON= ;;
-    -h | --help) sed -n '2,23p' "$0"; exit 0 ;;
+    --no-restart) RESTART= ;;
+    -h | --help) sed -n '2,24p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
     esac
     shift
@@ -90,7 +93,9 @@ if [ -n "$MAPPING_ON" ]; then
         "$(local_path "$MAPPING/DJM-T1_Custom-scripts.js")" "$PI:.mixxx/controllers/"
 fi
 
-echo "==> restarting Mixxx"
-remote "XDG_RUNTIME_DIR=/run/user/\$(id -u) WAYLAND_DISPLAY=wayland-0 ~/.local/bin/mixxx-kiosk restart" ||
-    echo "It has not been restarted, and reads the new files when it starts the next time."
+if [ -n "$RESTART" ]; then
+    echo "==> restarting Mixxx"
+    remote "XDG_RUNTIME_DIR=/run/user/\$(id -u) WAYLAND_DISPLAY=wayland-0 ~/.local/bin/mixxx-kiosk restart" ||
+        echo "It has not been restarted, and reads the new files when it starts the next time."
+fi
 echo "done; the previous files are in ~/.cache/deploy-$stamp on $PI"

@@ -368,7 +368,9 @@ export PI=griz@djm-t1.local             # unless ~/.ssh/config has a djm-t1
 pc/deploy-extras.sh live-loop           # Mixxx, kiosk, skin, mapping, detector, panel link, bridge
 ```
 
-For some 15 seconds the mixer's buttons do nothing while the music goes on. Then Mixxx starts again: 20 seconds of silence, and thru is off.
+At the end Mixxx starts again, once: 20 seconds of silence, and thru is off. A few seconds before that the mixer's buttons stop doing anything.
+Stop the pads and the decks first: while one plays, Mixxx asks on the panel whether to exit, and if nobody answers for 30 seconds, it is ended
+without saving its settings and what is in the pads.
 
 The first two are needed only after a change to Mixxx: the package that goes with this branch is
 `mixxx-appliance-live_2.7.0~live202701011238+gb52369e2_arm64.deb`.

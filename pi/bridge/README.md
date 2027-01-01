@@ -9,10 +9,10 @@ sends note 127 on channel 16, which the mixer does not use. The mapping passes i
 export PI=griz@djm-t1.local             # unless ~/.ssh/config has a djm-t1
 pc/deploy-extras.sh bridge              # compiled on the Mac, put beside the one of the package djm-midi
 pc/deploy-extras.sh bridge stock        # that one again
-ssh $PI ~/.local/bin/mixxx-kiosk restart
 ```
 
-After either Mixxx has to be started again: it holds on to the port of the bridge that was there when it started.
+Either way the kiosk sees within seconds that the bridge is another one, and starts Mixxx again, which holds on to the port of the one that was
+there when it started: some 20 seconds without sound, and thru is off.
 
 The package is not touched. One file points the service `djm-midi-kernel` to the new program in `~/.local/bin`:
 `~/.config/systemd/user/djm-midi-kernel.service.d/bridge.conf`. If the new one does not find the mixer, `install.sh` removes that file at once and
