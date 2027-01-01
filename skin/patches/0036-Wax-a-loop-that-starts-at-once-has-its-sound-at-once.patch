@@ -1,4 +1,4 @@
-From 5da6e4797140a3f7c6c81ed76a26023aaa236072 Mon Sep 17 00:00:00 2001
+From 4b69657125b487600535ec72e8ba5c15c9d5b544 Mon Sep 17 00:00:00 2001
 From: Blaine Booher <bgbooher@gmail.com>
 Date: Fri, 1 Jan 2027 07:31:11 -0600
 Subject: [PATCH 36/36] Wax: a loop that starts at once has its sound at once
@@ -22,8 +22,9 @@ Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
  src/engine/wax/waxencore.h    |  2 ++
  src/engine/wax/waxsampler.cpp | 37 ++++++++++++++++------------
  src/test/waxdeck_test.cpp     | 46 ++++++++++++++++++++++-------------
+ src/test/waxpads_test.cpp     |  3 ++-
  src/test/waxsampler_test.cpp  | 19 +++++++++++++++
- 6 files changed, 94 insertions(+), 36 deletions(-)
+ 7 files changed, 96 insertions(+), 37 deletions(-)
 
 diff --git a/src/engine/wax/waxdeck.cpp b/src/engine/wax/waxdeck.cpp
 index cd91ecc..9f47164 100644
@@ -216,6 +217,20 @@ index 716c340..52d1e16 100644
  }
  
  TEST_F(WaxDeckLiveTest, NotOnPassthroughTheButtonsAreOff) {
+diff --git a/src/test/waxpads_test.cpp b/src/test/waxpads_test.cpp
+index e6469ab..c11656d 100644
+--- a/src/test/waxpads_test.cpp
++++ b/src/test/waxpads_test.cpp
+@@ -522,7 +522,8 @@ TEST_F(WaxPadsTest, PressedWhileItIsStoredItStartsOnceItIsThere) {
+     press(1);
+     letGo(1);
+     ASSERT_TRUE(playUntilItIs(State::Playing, 1, 5));
+-    const double from = 4 * std::floor(beat() / 4);
++    // At once if there was time for that, or else a little before the next one.
++    const double from = 4 * std::round(beat() / 4);
+     playTo(from + 2.5);
+     EXPECT_EQ(2, kickOf(1, from + 1));
+     // Pressed twice it is as if it had not been.
 diff --git a/src/test/waxsampler_test.cpp b/src/test/waxsampler_test.cpp
 index 2a01732..6d7d9c8 100644
 --- a/src/test/waxsampler_test.cpp
