@@ -1,0 +1,567 @@
+From 547e7d0fe45bb069cc2e754092996082dc2bead0 Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Fri, 1 Jan 2027 04:46:02 -0600
+Subject: [PATCH 34/34] Every sampler has a quick effect of its own, for a
+ loop's filter
+
+It does nothing until somebody enables it. Whether the filter knob is for a loop
+while the buttons are its parts is [Wax],filter_loop, off to begin with; the
+mapping does the rest. A pad shows how far its filter is turned, and a loop takes
+its filter along when it goes. In the headphones alone it is heard through it as
+well.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ src/effects/effectsmanager.cpp | 12 +++++++
+ src/effects/effectsmanager.h   |  2 ++
+ src/engine/enginemixer.cpp     | 11 +++++++
+ src/engine/wax/waxdeck.cpp     |  1 +
+ src/engine/wax/waxdeck.h       |  3 ++
+ src/mixer/playermanager.cpp    | 30 +++++++++--------
+ src/mixer/waxlooploader.cpp    | 13 +++++++-
+ src/mixer/waxlooploader.h      |  2 ++
+ src/test/waxpads_test.cpp      | 59 ++++++++++++++++++++++++++++++++++
+ src/test/wwaxpad_test.cpp      | 43 +++++++++++++++++++++++++
+ src/widget/wwaxpad.cpp         | 38 ++++++++++++++++++++--
+ src/widget/wwaxpad.h           |  8 +++++
+ 12 files changed, 206 insertions(+), 16 deletions(-)
+
+diff --git a/src/effects/effectsmanager.cpp b/src/effects/effectsmanager.cpp
+index 49ed402..7038676 100644
+--- a/src/effects/effectsmanager.cpp
++++ b/src/effects/effectsmanager.cpp
+@@ -3,6 +3,7 @@
+ #include <QDir>
+ #include <QMetaType>
+ 
++#include "control/controlobject.h"
+ #include "effects/chains/equalizereffectchain.h"
+ #include "effects/chains/outputeffectchain.h"
+ #include "effects/chains/quickeffectchain.h"
+@@ -146,6 +147,17 @@ void EffectsManager::addDeck(const ChannelHandleAndGroup& deckHandleGroup) {
+     }
+ }
+ 
++void EffectsManager::addSampler(const ChannelHandleAndGroup& samplerHandleGroup) {
++    addQuickEffectChain(samplerHandleGroup);
++    ControlObject::set(
++            ConfigKey(QuickEffectChain::formatEffectChainGroup(samplerHandleGroup.name()),
++                    QStringLiteral("enabled")),
++            0);
++    if (m_initializedFromEffectsXml) {
++        readEffectsXmlSingleDeck(samplerHandleGroup.m_name);
++    }
++}
++
+ void EffectsManager::addStem(const ChannelHandleAndGroup& stemHandleGroup) {
+     VERIFY_OR_DEBUG_ASSERT(!m_quickStemEffectChains.contains(
+             QuickEffectChain::formatEffectChainGroup(stemHandleGroup.name()))) {
+diff --git a/src/effects/effectsmanager.h b/src/effects/effectsmanager.h
+index cf63855..e207b1a 100644
+--- a/src/effects/effectsmanager.h
++++ b/src/effects/effectsmanager.h
+@@ -28,6 +28,8 @@ class EffectsManager {
+     void setup();
+     void addDeck(const ChannelHandleAndGroup& deckHandleGroup);
+     void addStem(const ChannelHandleAndGroup& stemHandleGroup);
++    /// It gets a QuickEffect chain, which does nothing until somebody enables it.
++    void addSampler(const ChannelHandleAndGroup& samplerHandleGroup);
+     void resetStemQuickFxKnob(const ChannelHandleAndGroup& stemHandleGroup);
+ 
+     void loadDefaultEqsAndQuickEffects();
+diff --git a/src/engine/enginemixer.cpp b/src/engine/enginemixer.cpp
+index 990bdac..a4332ac 100644
+--- a/src/engine/enginemixer.cpp
++++ b/src/engine/enginemixer.cpp
+@@ -804,6 +804,17 @@ void EngineMixer::process(const std::size_t bufferSize) {
+             // The first place is empty if nobody leads.
+             const WaxSampler* const pSampler = pChannelInfo ? pChannelInfo->m_pWaxSampler : nullptr;
+             if (pSampler && pSampler->listenedAt() != WaxListen::kNowhere) {
++                if (pSampler->isOnlyCued() && m_pEngineEffectsManager) {
++                    // It was left out of the room's mix, and with that its effects were.
++                    m_pEngineEffectsManager->processPostFaderInPlace(pChannelInfo->m_handle,
++                            m_mainHandle.handle(),
++                            pChannelInfo->m_pBuffer.data(),
++                            bufferSize,
++                            m_sampleRate,
++                            pChannelInfo->m_features,
++                            CSAMPLE_GAIN_ONE,
++                            CSAMPLE_GAIN_ONE);
++                }
+                 m_pWaxSplit->listen(pSampler->listenedAt(),
+                         pChannelInfo->m_pBuffer.span().first(bufferSize));
+             }
+diff --git a/src/engine/wax/waxdeck.cpp b/src/engine/wax/waxdeck.cpp
+index 2f958dd..5bc7eb2 100644
+--- a/src/engine/wax/waxdeck.cpp
++++ b/src/engine/wax/waxdeck.cpp
+@@ -91,6 +91,7 @@ WaxSwitches::WaxSwitches()
+           pSplit(makeSwitch(QStringLiteral("split"), 2, 0)),
+           pListen(makeSwitch(QStringLiteral("listen"), 2, 1)),
+           pFilter(makeSwitch(QStringLiteral("filter"), 2, 1)),
++          pFilterLoop(makeSwitch(QStringLiteral("filter_loop"), 2, 0)),
+           pShift(std::make_unique<ControlPushButton>(
+                   ConfigKey(kGroup, QStringLiteral("shift")))) {
+     show(pPresent, 1);
+diff --git a/src/engine/wax/waxdeck.h b/src/engine/wax/waxdeck.h
+index d9b7c12..ce81b39 100644
+--- a/src/engine/wax/waxdeck.h
++++ b/src/engine/wax/waxdeck.h
+@@ -71,6 +71,9 @@ class WaxSwitches {
+     const std::unique_ptr<ControlPushButton> pListen;
+     // Which filter the knob is, of a record and of a track: Mixxx's own, or that of a DJ mixer.
+     const std::unique_ptr<ControlPushButton> pFilter;
++    // Whether that knob is for a loop while the buttons are its parts. It is the mapping that does
++    // that: every sampler has a quick effect of its own.
++    const std::unique_ptr<ControlPushButton> pFilterLoop;
+     /// Whether the mixer's SHIFT is on: whoever knows that says so. By MIDI that only works with a
+     /// button.
+     const std::unique_ptr<ControlPushButton> pShift;
+diff --git a/src/mixer/playermanager.cpp b/src/mixer/playermanager.cpp
+index 8279211..0314ce6 100644
+--- a/src/mixer/playermanager.cpp
++++ b/src/mixer/playermanager.cpp
+@@ -119,19 +119,24 @@ PlayerManager::PlayerManager(UserSettingsPointer pConfig,
+           m_pTrackAnalysisScheduler(TrackAnalysisScheduler::NullPointer()) {
+     m_pCONumDecks->addAlias(ConfigKey(kLegacyGroup, QStringLiteral("num_decks")));
+     m_pCONumDecks->connectValueChangeRequest(this,
+-            &PlayerManager::slotChangeNumDecks, Qt::DirectConnection);
++            &PlayerManager::slotChangeNumDecks,
++            Qt::DirectConnection);
+     m_pCONumSamplers->addAlias(ConfigKey(kLegacyGroup, QStringLiteral("num_samplers")));
+     m_pCONumSamplers->connectValueChangeRequest(this,
+-            &PlayerManager::slotChangeNumSamplers, Qt::DirectConnection);
++            &PlayerManager::slotChangeNumSamplers,
++            Qt::DirectConnection);
+     m_pCONumPreviewDecks->addAlias(ConfigKey(kLegacyGroup, QStringLiteral("num_preview_decks")));
+     m_pCONumPreviewDecks->connectValueChangeRequest(this,
+-            &PlayerManager::slotChangeNumPreviewDecks, Qt::DirectConnection);
++            &PlayerManager::slotChangeNumPreviewDecks,
++            Qt::DirectConnection);
+     m_pCONumMicrophones->addAlias(ConfigKey(kLegacyGroup, QStringLiteral("num_microphones")));
+     m_pCONumMicrophones->connectValueChangeRequest(this,
+-            &PlayerManager::slotChangeNumMicrophones, Qt::DirectConnection);
++            &PlayerManager::slotChangeNumMicrophones,
++            Qt::DirectConnection);
+     m_pCONumAuxiliaries->addAlias(ConfigKey(kLegacyGroup, QStringLiteral("num_auxiliaries")));
+     m_pCONumAuxiliaries->connectValueChangeRequest(this,
+-            &PlayerManager::slotChangeNumAuxiliaries, Qt::DirectConnection);
++            &PlayerManager::slotChangeNumAuxiliaries,
++            Qt::DirectConnection);
+ 
+     // This is parented to the PlayerManager so does not need to be deleted
+     m_pSamplerBank = new SamplerBank(m_pConfig, this);
+@@ -175,20 +180,18 @@ void PlayerManager::bindToLibrary(Library* pLibrary) {
+             kNumberOfAnalyzerThreads,
+             AnalyzerModeFlags::WithWaveform);
+ 
+-    connect(m_pTrackAnalysisScheduler.get(), &TrackAnalysisScheduler::trackProgress,
+-            this, &PlayerManager::onTrackAnalysisProgress);
+-    connect(m_pTrackAnalysisScheduler.get(), &TrackAnalysisScheduler::finished,
+-            this, &PlayerManager::onTrackAnalysisFinished);
++    connect(m_pTrackAnalysisScheduler.get(), &TrackAnalysisScheduler::trackProgress, this, &PlayerManager::onTrackAnalysisProgress);
++    connect(m_pTrackAnalysisScheduler.get(), &TrackAnalysisScheduler::finished, this, &PlayerManager::onTrackAnalysisFinished);
+ 
+     // Connect the player to the analyzer queue so that loaded tracks are
+     // analyzed.
+-    foreach(Deck* pDeck, m_decks) {
++    foreach (Deck* pDeck, m_decks) {
+         connect(pDeck, &BaseTrackPlayer::newTrackLoaded, this, &PlayerManager::slotAnalyzeTrack);
+     }
+ 
+     // Connect the player to the analyzer queue so that loaded tracks are
+     // analyzed.
+-    foreach(Sampler* pSampler, m_samplers) {
++    foreach (Sampler* pSampler, m_samplers) {
+         connect(pSampler, &BaseTrackPlayer::newTrackLoaded, this, &PlayerManager::slotAnalyzeTrack);
+     }
+ 
+@@ -453,6 +456,7 @@ void PlayerManager::addSamplerInner() {
+ 
+     m_players[handleGroup.handle()] = pSampler;
+     m_samplers.append(pSampler);
++    m_pEffectsManager->addSampler(handleGroup);
+     if (m_pWaxLoopLoader) {
+         m_pWaxLoopLoader->addSampler(pSampler);
+     }
+@@ -596,7 +600,7 @@ Microphone* PlayerManager::getMicrophone(unsigned int microphone) const {
+     const auto locker = lockMutex(&m_mutex);
+     if (microphone < 1 || microphone >= static_cast<unsigned int>(m_microphones.size())) {
+         kLogger.warning() << "Warning getMicrophone() called with invalid index: "
+-                   << microphone;
++                          << microphone;
+         return nullptr;
+     }
+     return m_microphones[microphone - 1];
+@@ -606,7 +610,7 @@ Auxiliary* PlayerManager::getAuxiliary(unsigned int auxiliary) const {
+     const auto locker = lockMutex(&m_mutex);
+     if (auxiliary < 1 || auxiliary > static_cast<unsigned int>(m_auxiliaries.size())) {
+         kLogger.warning() << "Warning getAuxiliary() called with invalid index: "
+-                   << auxiliary;
++                          << auxiliary;
+         return nullptr;
+     }
+     return m_auxiliaries[auxiliary - 1];
+diff --git a/src/mixer/waxlooploader.cpp b/src/mixer/waxlooploader.cpp
+index 8ae050c..4ea6d62 100644
+--- a/src/mixer/waxlooploader.cpp
++++ b/src/mixer/waxlooploader.cpp
+@@ -12,6 +12,7 @@
+ 
+ #include "audio/frame.h"
+ #include "control/controlobject.h"
++#include "effects/chains/quickeffectchain.h"
+ #include "engine/channels/enginedeck.h"
+ #include "engine/engine.h"
+ #include "engine/enginebuffer.h"
+@@ -40,6 +41,8 @@ const QString kRateRatio = QStringLiteral("rate_ratio");
+ const QString kKeylock = QStringLiteral("keylock");
+ const QString kRepeat = QStringLiteral("repeat");
+ const QString kSync = QStringLiteral("sync_enabled");
++const QString kFilter = QStringLiteral("super1"); // of its quick effect
++const QString kIsFiltered = QStringLiteral("enabled");
+ 
+ double get(const QString& group, const QString& name) {
+     return ControlObject::get(ConfigKey(group, name));
+@@ -49,6 +52,10 @@ void set(const QString& group, const QString& name, double value) {
+     ControlObject::set(ConfigKey(group, name), value);
+ }
+ 
++QString quickEffectOf(const QString& group) {
++    return QuickEffectChain::formatEffectChainGroup(group);
++}
++
+ // Beside the recordings, wherever those are.
+ QString folderFor(const UserSettingsPointer& pConfig) {
+     QString recordings = pConfig->getValueString(ConfigKey(RECORDING_PREF_KEY, "Directory"));
+@@ -317,7 +324,9 @@ void WaxLoopLoader::slotHolds(Slot* pSlot, const TrackPointer& pTrack) {
+     pSlot->before = Settings{get(group, kRateRatio),
+             get(group, kKeylock),
+             get(group, kRepeat),
+-            get(group, kSync)};
++            get(group, kSync),
++            get(quickEffectOf(group), kFilter),
++            get(quickEffectOf(group), kIsFiltered)};
+     // With either of these on Mixxx would make it go by somebody else's beat: all the time, or
+     // every time round.
+     set(group, kSync, 0);
+@@ -406,6 +415,8 @@ void WaxLoopLoader::putBack(const Slot& slot) {
+     set(group, kRateRatio, slot.before->rateRatio);
+     set(group, kKeylock, slot.before->keylock);
+     set(group, kRepeat, slot.before->repeat);
++    set(quickEffectOf(group), kFilter, slot.before->filter);
++    set(quickEffectOf(group), kIsFiltered, slot.before->isFiltered);
+     // The last one: with this on, its speed is everybody's.
+     set(group, kSync, slot.before->sync);
+     slot.pSampler->getEngineDeck()->waxSampler()->takeLevelBack();
+diff --git a/src/mixer/waxlooploader.h b/src/mixer/waxlooploader.h
+index cd7e944..fb356b8 100644
+--- a/src/mixer/waxlooploader.h
++++ b/src/mixer/waxlooploader.h
+@@ -47,6 +47,8 @@ class WaxLoopLoader : public QObject {
+         double keylock{};
+         double repeat{};
+         double sync{};
++        double filter{};
++        double isFiltered{};
+     };
+     struct Slot {
+         Sampler* pSampler{};
+diff --git a/src/test/waxpads_test.cpp b/src/test/waxpads_test.cpp
+index 0222f75..e6469ab 100644
+--- a/src/test/waxpads_test.cpp
++++ b/src/test/waxpads_test.cpp
+@@ -1726,6 +1726,41 @@ TEST_F(WaxPadsTest, WhatWasThereLastStaysThatIfTheNextOneIsDropped) {
+     EXPECT_EQ(4, get(pad(1), "wax_loop"));
+ }
+ 
++// A deck has one of those. What is turned there is neither the record's nor the next loop's.
++TEST_F(WaxPadsTest, EachOfThemHasAFilterOfItsOwn) {
++    beginBar();
++    fill(1, 4);
++    fill(2, 4);
++    const QString filter = QStringLiteral("[QuickEffectRack1_[Sampler1]]");
++    EXPECT_EQ(0.5, get(filter, "super1"));
++    EXPECT_EQ(0, get(filter, "enabled")); // nobody has asked for it
++    playTo(4 * std::ceil(beat() / 4) + 0.5);
++    tap(1);
++    tap(2);
++    ASSERT_TRUE(playUntilItIs(State::Playing, 1));
++    const double one = 4 * std::round(beat() / 4);
++    playTo(one + 3.5);
++    const float whole = loudest(1, one + 1, one + 3.4);
++    set(filter, "enabled", 1);
++    playTo(one + 5.5);
++    EXPECT_EQ(1, kickOf(1, one + 4)); // in the middle it is nothing
++    set(filter, "super1", 1);         // and there only the click is left that they begin with
++    playTo(one + 10.5);
++    EXPECT_LT(loudest(1, one + 6, one + 10.4), 0.5 * whole);
++    EXPECT_EQ(3, kickOf(2, one + 10));
++    EXPECT_TRUE(isRecord(one + 4, one + 10.4));
++    set(filter, "super1", 0.5);
++    playTo(one + 14.5);
++    EXPECT_EQ(2, kickOf(1, one + 13));
++    // It goes with the loop.
++    set(filter, "super1", 0.2);
++    play(now() + 0.05);
++    clear(1);
++    ASSERT_TRUE(playUntil([] { return get(pad(1), "track_loaded") == 0; }, 2));
++    EXPECT_EQ(0.5, get(filter, "super1"));
++    EXPECT_EQ(0, get(filter, "enabled"));
++}
++
+ // The mixer sends another number with SHIFT, and that can be let go of before the pad is, or pressed
+ // after it.
+ TEST_F(WaxPadsTest, WhicheverIsLetGoOfFirstThePadIsNotHeldAnyMore) {
+@@ -2256,6 +2291,30 @@ TEST_F(WaxPadsListenTest, ItsPartsCanBeTurnedOffBeforeTheRoomHearsIt) {
+     expectQuiet(m_room, 0);
+ }
+ 
++// One gets it ready with that knob too, and then it has to sound as it will in the room.
++TEST_F(WaxPadsListenTest, ItGoesThroughItsFilter) {
++    beginBar();
++    fill(1, 4);
++    closeFader();
++    holdCue();
++    tap(1);
++    play(now() + 1.5);
++    const auto loudness = [this] {
++        return loudest(m_phones, beat() - 1.5, beat(), m_record.beat);
++    };
++    const float whole = loudness();
++    EXPECT_LT(0.1, whole);
++    const QString filter = QStringLiteral("[QuickEffectRack1_[Sampler1]]");
++    set(filter, "enabled", 1);
++    set(filter, "super1", 1); // only the click is left that the kicks begin with
++    play(now() + 1.5);
++    EXPECT_LT(loudness(), 0.5 * whole);
++    set(filter, "super1", 0.5);
++    play(now() + 1.5);
++    EXPECT_NEAR(loudness(), whole, 0.1 * whole);
++    expectQuiet(m_room, 0);
++}
++
+ TEST_F(WaxPadsListenTest, LetGoOfAfterTheCueAPadDoesNothing) {
+     beginBar();
+     fillWithParts(1);
+diff --git a/src/test/wwaxpad_test.cpp b/src/test/wwaxpad_test.cpp
+index cdfdc46..d7c025f 100644
+--- a/src/test/wwaxpad_test.cpp
++++ b/src/test/wwaxpad_test.cpp
+@@ -80,6 +80,12 @@ class WWaxPadTest : public MixxxTest {
+         m_pCanTake->set(1);
+         m_pPartsOf = std::make_unique<ControlObject>(
+                 ConfigKey(kDeck, QStringLiteral("wax_parts_of")));
++        for (int i = 0; i < 4; i++) {
++            m_filters.push_back(std::make_unique<ControlObject>(
++                    ConfigKey(QStringLiteral("[QuickEffectRack1_[Sampler%1]]").arg(5 + i),
++                            QStringLiteral("super1"))));
++            m_filters.back()->set(0.5);
++        }
+         for (const QString& group : {QStringLiteral("[Channel1]"), kDeck}) {
+             m_faders[group] = std::make_unique<ControlObject>(
+                     ConfigKey(group, QStringLiteral("wax_mixer_fader")),
+@@ -167,6 +173,7 @@ class WWaxPadTest : public MixxxTest {
+     std::map<QString, std::unique_ptr<ControlObject>> m_controls;
+     std::unique_ptr<ControlObject> m_pCanTake;
+     std::unique_ptr<ControlObject> m_pPartsOf;
++    std::vector<std::unique_ptr<ControlObject>> m_filters; // of the four of them
+     std::map<QString, std::unique_ptr<ControlObject>> m_faders;
+     QWidget m_window;
+     WWaxPad* m_pWidget;
+@@ -678,6 +685,42 @@ TEST_F(WWaxPadTest, TheFirstOneLeadsBackToTheLoops) {
+     EXPECT_EQ(1, second.get());
+ }
+ 
++// From the middle to where the knob is: to the left the highs are gone, and to the right the lows.
++TEST_F(WWaxPadTest, ShowsHowFarItsFilterIsTurned) {
++    hold(makeLoop());
++    setState(State::Ready);
++    EXPECT_EQ(0, count(picture(), kTaking, m_pWidget->rect()));
++    m_filters[0]->set(0.25);
++    const int half = count(picture(), kTaking, m_left);
++    EXPECT_GT(half, 100);
++    EXPECT_EQ(0, count(picture(), kTaking, m_right));
++    m_filters[0]->set(0);
++    EXPECT_NEAR(2, static_cast<double>(count(picture(), kTaking, m_left)) / half, 0.1);
++    m_filters[0]->set(0.75);
++    EXPECT_EQ(0, count(picture(), kTaking, m_left));
++    EXPECT_NEAR(1, static_cast<double>(count(picture(), kTaking, m_right)) / half, 0.1);
++    m_filters[0]->set(0.5);
++    m_filters[2]->set(0); // another one's
++    EXPECT_EQ(0, count(picture(), kTaking, m_pWidget->rect()));
++}
++
++// That is where one turns it.
++TEST_F(WWaxPadTest, OnTheWayBackItShowsTheFilterOfThatLoop) {
++    m_pPartsOf->set(7);
++    setState(State::Part);
++    const QRect left(0, 0, 20, 72);
++    const QRect all(0, 0, 48, 72);
++    m_filters[0]->set(0);
++    EXPECT_EQ(0, count(picture(), kTaking, all));
++    m_filters[2]->set(0);
++    EXPECT_GT(count(picture(), kTaking, left), 20);
++    m_filters[2]->set(1);
++    EXPECT_EQ(0, count(picture(), kTaking, left));
++    EXPECT_GT(count(picture(), kTaking, all), 20);
++    m_pPartsOf->set(5);
++    EXPECT_GT(count(picture(), kTaking, left), 20);
++}
++
+ // In the order of the pads that stand for them, and nobody has to look for them.
+ TEST_F(WWaxPadTest, FourLampsSayWhichOfItsPartsAreOn) {
+     hold(makeLoop());
+diff --git a/src/widget/wwaxpad.cpp b/src/widget/wwaxpad.cpp
+index e564884..50286ae 100644
+--- a/src/widget/wwaxpad.cpp
++++ b/src/widget/wwaxpad.cpp
+@@ -9,6 +9,7 @@
+ #include <utility>
+ 
+ #include "control/controlproxy.h"
++#include "effects/chains/quickeffectchain.h"
+ #include "engine/engine.h"
+ #include "engine/wax/waxlane.h"
+ #include "engine/wax/waxlisten.h"
+@@ -37,13 +38,18 @@ constexpr int kCueHeldMs = 300;
+ constexpr int kLampGap = 2;
+ constexpr int kRoundMs = 200; // from one lamp to the next
+ constexpr int kHeldHeight = 10;
++constexpr int kFilterHeight = 4;
+ 
+ const QString kBack = QStringLiteral("\u25c0");
+ 
+-int indexOf(const QString& group) {
++int numberOf(const QString& group) {
+     int number = 1;
+     PlayerManager::isSamplerGroup(group, &number);
+-    return (number - 1) % WaxParts::kParts;
++    return number;
++}
++
++int indexOf(const QString& group) {
++    return (numberOf(group) - 1) % WaxParts::kParts;
+ }
+ 
+ /// Of those from there to there, and at least of one.
+@@ -92,6 +98,10 @@ WWaxPad::WWaxPad(const QString& group,
+     for (int part = 0; part < WaxParts::kParts; part++) {
+         m_pPart[part] = follow(
+                 group, QStringLiteral("wax_part_%1").arg(part + 1), &WWaxPad::changed);
++        const QString other = PlayerManager::groupForSampler(numberOf(group) - 1 - m_index + part);
++        m_pFilters.push_back(follow(QuickEffectChain::formatEffectChainGroup(other),
++                QStringLiteral("super1"),
++                &WWaxPad::filterChanged));
+     }
+     m_cueHeld.setSingleShot(true);
+     m_cueHeld.setInterval(kCueHeldMs);
+@@ -415,6 +425,10 @@ void WWaxPad::placeChanged() {
+     }
+ }
+ 
++void WWaxPad::filterChanged() {
++    update();
++}
++
+ // The record as it comes in.
+ void WWaxPad::takingChanged() {
+     const double from = m_pFrom->get() / WaxPeaks::kFramesPerPeak;
+@@ -496,6 +510,11 @@ QRect WWaxPad::room() const {
+                              -kMargin - (hasLamps() ? lamp(0).height() + kLampGap : 0));
+ }
+ 
++double WWaxPad::filterOf(int index) const {
++    const ControlProxy& filter = *m_pFilters[index];
++    return filter.valid() ? 2 * filter.get() - 1 : 0;
++}
++
+ // All the width, and the picture has as much of the height at least.
+ QRect WWaxPad::lamp(int part) const {
+     const int line = fontMetrics().height();
+@@ -536,6 +555,16 @@ void WWaxPad::drawPicture(QPainter* pPainter, const QRect& room, const QColor& c
+     }
+ }
+ 
++void WWaxPad::drawFilter(QPainter* pPainter, const QRect& place, double filter) const {
++    const int middle = place.left() + place.width() / 2;
++    const int far = static_cast<int>(std::lround(filter * place.width() / 2));
++    pPainter->fillRect(std::min(middle, middle + far),
++            place.top(),
++            std::abs(far),
++            place.height(),
++            m_takingColor);
++}
++
+ void WWaxPad::drawLamps(QPainter* pPainter) const {
+     const std::array<QString, WaxParts::kParts> letters{tr("D", "drums"),
+             tr("B", "bass"),
+@@ -579,6 +608,10 @@ void WWaxPad::drawPart(QPainter* pPainter) const {
+         pPainter->drawText(back,
+                 Qt::AlignCenter,
+                 kBack + (isLow() ? QString() : QStringLiteral("\n")) + name);
++        drawFilter(pPainter,
++                {kMargin / 2, back.bottom() - kFilterHeight, back.width() - kMargin, kFilterHeight},
++                filterOf((static_cast<int>(m_pPartsOf->get()) + WaxParts::kParts - 1) %
++                        WaxParts::kParts));
+         field.setLeft(back.right() + 1);
+     }
+     if (isLit()) {
+@@ -625,6 +658,7 @@ void WWaxPad::paintEvent(QPaintEvent* pEvent) {
+         if (hasLamps()) {
+             drawLamps(&painter);
+         }
++        drawFilter(&painter, {room.left(), room.top(), room.width(), kFilterHeight}, filterOf(m_index));
+     }
+     if (const double held = m_pHeld->get(); held > 0) {
+         const int high = std::min(kHeldHeight, height() / 4);
+diff --git a/src/widget/wwaxpad.h b/src/widget/wwaxpad.h
+index 840c954..18da982 100644
+--- a/src/widget/wwaxpad.h
++++ b/src/widget/wwaxpad.h
+@@ -26,6 +26,9 @@ class WaxListen;
+ /// and then those are lit that are on. While the pads of a deck stand for those four, so do these,
+ /// and a touch on the first one's left end leads back.
+ ///
++/// If its filter is turned (its sampler's quick effect) there is a bar from the middle to where that is,
++/// and while the pads stand for the parts of a loop so it is beside the way back.
++///
+ /// While a headphone CUE is held (WaxListen) it says that a press is for listening, or what is in the
+ /// way of that, and not any more what the pad does. So it does while the mixer's SHIFT is on, for that
+ /// can be without anybody meaning it.
+@@ -79,6 +82,7 @@ class WWaxPad : public WWidget {
+     void partsChanged();
+     void placeChanged();
+     void takingChanged();
++    void filterChanged();
+     void trackChanged();
+     WaxPad::State state() const;
+     bool isPlaying() const;
+@@ -106,11 +110,14 @@ class WWaxPad : public WWidget {
+     WaxParts::State parts() const;
+     bool hasLamps() const;
+     QRect room() const;
++    /// Of this one of the four of its deck: from -1, where only the lowest is left, to 1.
++    double filterOf(int index) const;
+     /// Of the first one, while they stand for parts.
+     QRect wayBack() const;
+     void drawPicture(QPainter* pPainter, const QRect& room, const QColor& color) const;
+     void drawLamps(QPainter* pPainter) const;
+     void drawPart(QPainter* pPainter) const;
++    void drawFilter(QPainter* pPainter, const QRect& place, double filter) const;
+ 
+     const QString m_name;
+     // It is this one of the four of its deck.
+@@ -146,6 +153,7 @@ class WWaxPad : public WWidget {
+     std::unique_ptr<ControlProxy> m_pPartsOf;
+     std::unique_ptr<ControlProxy> m_pParts;
+     std::array<std::unique_ptr<ControlProxy>, WaxParts::kParts> m_pPart;
++    std::vector<std::unique_ptr<ControlProxy>> m_pFilters; // of the four of its deck
+     std::unique_ptr<ControlProxy> m_pPad;
+     std::unique_ptr<ControlProxy> m_pPadShift;
+     std::unique_ptr<ControlProxy> m_pShift;
+-- 
+2.50.0
+

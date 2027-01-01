@@ -368,7 +368,7 @@ pc/deploy-extras.sh live-loop           # Mixxx, kiosk, skin, mapping, detector,
 For some 15 seconds the mixer's buttons do nothing while the music goes on. Then Mixxx starts again: 20 seconds of silence, and thru is off.
 
 The first two are needed only after a change to Mixxx: the package that goes with this branch is
-`mixxx-appliance-live_2.7.0~live202701010214+g4d5f100b_arm64.deb`.
+`mixxx-appliance-live_2.7.0~live202701011046+g4097db1e_arm64.deb`.
 
 The box needs internet for that. The last command ends with the program that takes loops apart, which fetches 345 MB the first time
 (460 MB on the card); if that fails, the rest is installed all the same. If the kiosk itself has changed, restart the Pi. After that

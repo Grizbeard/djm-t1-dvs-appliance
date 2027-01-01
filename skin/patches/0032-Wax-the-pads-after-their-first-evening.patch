@@ -1,0 +1,3707 @@
+From c9437ae8d3b2f5fbb8fb428795ed3a9406dd97fa Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Fri, 1 Jan 2027 04:42:26 -0600
+Subject: [PATCH 32/34] Wax: the pads after their first evening
+
+What the owner missed when they played with loops in the sampler's pads, and
+what a review of that has found.
+
+- A tap on a loop that plays stops it at once, and not at the end of the bar.
+  [Wax],pad_stop and pad_start choose. In the place of the record it is still
+  the end of the bar, for there the record is back.
+- A press on a loop counts as it is let go of, for what the pad did as the
+  finger came, and a hold is never one. It opens the four parts also while
+  somebody is still taking the loop apart (state 10), and they come alive when
+  they are there. Without any it says so, also if nobody has answered for a
+  minute and a half.
+- With SHIFT ([SamplerN],wax_pad_shift) whatever plays stops at once, and
+  nothing else happens to it. What does not play has to be held for 0.8 s to be
+  gone (wax_pad_held), and held again it is back (wax_pad_last). So nothing is
+  emptied by mistake.
+- A part that is turned off rings out as the deck's own loop does, and on again
+  it comes in over half a beat. [Wax],parts_change: cut, fade over a beat, or
+  echo. The echo is a class of its own for that, WaxEcho.
+- On the screen the parts are four lamps along the bottom of a pad's field. While
+  somebody is taking the loop apart a light goes round. While the mixer's SHIFT
+  is on ([Wax],shift, said by whoever knows) every pad says what a press would do.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ CMakeLists.txt                   |   1 +
+ src/engine/wax/waxdeck.cpp       |  19 +-
+ src/engine/wax/waxdeck.h         |  15 +-
+ src/engine/wax/waxecho.cpp       |  67 +++++
+ src/engine/wax/waxecho.h         |  47 +++
+ src/engine/wax/waxencore.cpp     |  16 +-
+ src/engine/wax/waxencore.h       |  12 +-
+ src/engine/wax/waxloop.cpp       |  40 +--
+ src/engine/wax/waxloop.h         |   7 +-
+ src/engine/wax/waxpad.cpp        |   8 +-
+ src/engine/wax/waxpad.h          |  14 +-
+ src/engine/wax/waxparts.cpp      | 171 +++++++++--
+ src/engine/wax/waxparts.h        |  57 +++-
+ src/engine/wax/waxsampler.cpp    |  13 +-
+ src/engine/wax/waxsampler.h      |   6 +
+ src/engine/wax/waxsamplerpad.cpp | 184 ++++++++++--
+ src/engine/wax/waxsamplerpad.h   |  39 ++-
+ src/engine/wax/waxtake.h         |   2 +
+ src/mixer/waxlooploader.cpp      |  40 ++-
+ src/mixer/waxlooploader.h        |   4 +
+ src/mixer/waxpartsloader.cpp     |  29 +-
+ src/mixer/waxpartsloader.h       |  14 +-
+ src/test/waxlooploader_test.cpp  |   2 +
+ src/test/waxpad_test.cpp         |  20 ++
+ src/test/waxpads_test.cpp        | 494 +++++++++++++++++++++++++++++--
+ src/test/waxparts_test.cpp       | 346 +++++++++++++++++++---
+ src/test/waxpartsloader_test.cpp |  46 ++-
+ src/test/wwaxpad_test.cpp        | 209 +++++++++++--
+ src/widget/wwaxpad.cpp           | 190 +++++++++---
+ src/widget/wwaxpad.h             |  31 +-
+ 30 files changed, 1864 insertions(+), 279 deletions(-)
+ create mode 100644 src/engine/wax/waxecho.cpp
+ create mode 100644 src/engine/wax/waxecho.h
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 777c444..197b344 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1373,6 +1373,7 @@ add_library(
+   src/engine/wax/waxcompany.cpp
+   src/engine/wax/waxdeck.cpp
+   src/engine/wax/waxdeckbeat.cpp
++  src/engine/wax/waxecho.cpp
+   src/engine/wax/waxencore.cpp
+   src/engine/wax/waxfade.cpp
+   src/engine/wax/waxgiven.cpp
+diff --git a/src/engine/wax/waxdeck.cpp b/src/engine/wax/waxdeck.cpp
+index 88bb5af..7ae5fed 100644
+--- a/src/engine/wax/waxdeck.cpp
++++ b/src/engine/wax/waxdeck.cpp
+@@ -83,10 +83,15 @@ WaxSwitches::WaxSwitches()
+           pThrow(makeSwitch(QStringLiteral("throw"), 2, 1)),
+           pSlices(makeSwitch(QStringLiteral("slices"), 4, 1)),
+           pTake(makeSwitch(QStringLiteral("take"), 2, 1)),
++          pPadStart(makeSwitch(QStringLiteral("pad_start"), 2, 0)),
++          pPadStop(makeSwitch(QStringLiteral("pad_stop"), 2, 1)),
+           pParts(makeSwitch(QStringLiteral("parts"), 2, 1)),
++          pPartsChange(makeSwitch(QStringLiteral("parts_change"), 3, 2)),
+           // The only one of them that changes by itself what the mixer gets.
+           pSplit(makeSwitch(QStringLiteral("split"), 2, 0)),
+-          pListen(makeSwitch(QStringLiteral("listen"), 2, 1)) {
++          pListen(makeSwitch(QStringLiteral("listen"), 2, 1)),
++          pShift(std::make_unique<ControlPushButton>(
++                  ConfigKey(kGroup, QStringLiteral("shift")))) {
+     show(pPresent, 1);
+ }
+ 
+@@ -100,6 +105,10 @@ bool WaxSwitches::haveParts() const {
+     return pParts->toBool() && areTaking();
+ }
+ 
++WaxParts::Change WaxSwitches::partsChange() const {
++    return static_cast<WaxParts::Change>(static_cast<int>(pPartsChange->get()));
++}
++
+ bool WaxSwitches::canListen() const {
+     return pListen->toBool() && areTaking();
+ }
+@@ -776,10 +785,12 @@ bool WaxDeck::handOver(int sampler, int id, WaxCatcher* pCatcher) {
+     return true;
+ }
+ 
+-void WaxDeck::bringRecordBack(int sampler) {
+-    if (m_throw.isIn() == sampler) {
+-        m_loop.letGo(m_grid, WaxLoop::Exit::Cut);
++bool WaxDeck::bringRecordBack(int sampler) {
++    if (m_throw.isIn() != sampler) {
++        return false;
+     }
++    m_loop.letGo(m_grid, WaxLoop::Exit::Cut);
++    return true;
+ }
+ 
+ int WaxDeck::whyNot(int sampler) {
+diff --git a/src/engine/wax/waxdeck.h b/src/engine/wax/waxdeck.h
+index ae93a21..b524441 100644
+--- a/src/engine/wax/waxdeck.h
++++ b/src/engine/wax/waxdeck.h
+@@ -15,6 +15,7 @@
+ #include "engine/wax/waxhistory.h"
+ #include "engine/wax/waxloop.h"
+ #include "engine/wax/waxpace.h"
++#include "engine/wax/waxparts.h"
+ #include "engine/wax/waxshelf.h"
+ #include "engine/wax/waxslicer.h"
+ #include "engine/wax/waxtake.h"
+@@ -42,6 +43,8 @@ class WaxSwitches {
+     bool areTaking() const;
+     /// ... and whether those are taken apart.
+     bool haveParts() const;
++    /// What is heard as one of them is turned off or on.
++    WaxParts::Change partsChange() const;
+     /// ... and whether the DJ can listen to what is in them without the room hearing that.
+     bool canListen() const;
+     /// Whether a deck with its fader down is on the DJ's left ear, and the room on the right one.
+@@ -59,9 +62,16 @@ class WaxSwitches {
+     const std::unique_ptr<ControlPushButton> pThrow;
+     const std::unique_ptr<ControlPushButton> pSlices;
+     const std::unique_ptr<ControlPushButton> pTake;
++    // Whether a button starts and stops a loop at once, or with the bar.
++    const std::unique_ptr<ControlPushButton> pPadStart;
++    const std::unique_ptr<ControlPushButton> pPadStop;
+     const std::unique_ptr<ControlPushButton> pParts;
++    const std::unique_ptr<ControlPushButton> pPartsChange;
+     const std::unique_ptr<ControlPushButton> pSplit;
+     const std::unique_ptr<ControlPushButton> pListen;
++    /// Whether the mixer's SHIFT is on: whoever knows that says so. By MIDI that only works with a
++    /// button.
++    const std::unique_ptr<ControlPushButton> pShift;
+ };
+ 
+ /// What a deck on passthrough can do with the record on it: count its beats, loop it, play the
+@@ -140,8 +150,9 @@ class WaxDeck : public QObject {
+     /// The sampler has a loop with this id. If that is the one that the deck plays, the sampler
+     /// goes on with it, on the next beat.
+     bool handOver(int sampler, int id, WaxCatcher* pCatcher);
+-    /// The sampler goes on with the deck's loop, and stops with this bar: then the record is back.
+-    void bringRecordBack(int sampler);
++    /// If the sampler goes on with the deck's loop: that stops with this bar, and the record is back
++    /// there. False if it does not.
++    bool bringRecordBack(int sampler);
+     /// If nothing has come: why (WaxTake::Why, or that the deck's loop is on its way to another
+     /// sampler). It is said once.
+     int whyNot(int sampler);
+diff --git a/src/engine/wax/waxecho.cpp b/src/engine/wax/waxecho.cpp
+new file mode 100644
+index 0000000..8364066
+--- /dev/null
++++ b/src/engine/wax/waxecho.cpp
+@@ -0,0 +1,67 @@
++#include "engine/wax/waxecho.h"
++
++#include <algorithm>
++#include <cmath>
++
++namespace {
++
++constexpr float kFeedback = 0.5f;
++constexpr double kHighest = 4000; // Hz
++constexpr double kLowest = 250;
++constexpr float kFull = 0.99f;
++
++float partOf(double frequency, double sampleRate) {
++    return static_cast<float>(1 - std::exp(-2 * M_PI * frequency / sampleRate));
++}
++
++} // namespace
++
++WaxEcho::WaxEcho(int most)
++        : m_line(static_cast<std::size_t>(most) * 2, 0.0f) {
++    setSampleRate(48000);
++}
++
++void WaxEcho::setSampleRate(double sampleRate) {
++    m_below = partOf(kHighest, sampleRate);
++    m_above = partOf(kLowest, sampleRate);
++}
++
++void WaxEcho::begin(double later) {
++    m_later = std::clamp(static_cast<int>(later), 1, static_cast<int>(m_line.size() / 2));
++    std::fill_n(m_line.begin(), 2 * m_later, 0.0f);
++    m_at = 0;
++    m_low = m_high = {};
++}
++
++std::array<CSAMPLE, 2> WaxEcho::next(CSAMPLE left, CSAMPLE right) {
++    const std::array<CSAMPLE, 2> in{left, right};
++    std::array<CSAMPLE, 2> out;
++    for (int side = 0; side < 2; side++) {
++        CSAMPLE& cell = m_line[2 * m_at + side];
++        m_low[side] += m_below * (cell - m_low[side]);
++        m_high[side] += m_above * (m_low[side] - m_high[side]);
++        out[side] = m_low[side] - m_high[side];
++        cell = in[side] + kFeedback * out[side];
++    }
++    if (++m_at >= m_later) {
++        m_at = 0;
++    }
++    return out;
++}
++
++// static
++CSAMPLE WaxEcho::under(CSAMPLE sound, CSAMPLE echo) {
++    const float room = std::max(0.0f, kFull - std::abs(sound));
++    return sound + std::clamp(echo, -room, room);
++}
++
++void WaxEcho::add(int ago, CSAMPLE left, CSAMPLE right) {
++    // What has been back already is on its way for the second time.
++    float level = 1;
++    for (; ago > m_later; ago -= m_later) {
++        level *= kFeedback;
++    }
++    const int at = (m_at + m_later - ago) % m_later;
++    m_line[2 * at] += level * left;
++    m_line[2 * at + 1] += level * right;
++}
+diff --git a/src/engine/wax/waxecho.h b/src/engine/wax/waxecho.h
+new file mode 100644
+index 0000000..37d94ba
+--- /dev/null
++++ b/src/engine/wax/waxecho.h
+@@ -0,0 +1,47 @@
++#pragma once
++
++#include <array>
++#include <vector>
++
++#include "util/types.h"
++
++/// How something rings out: it comes back, again and again, and softer every time. Without the
++/// weight of a kick and the edge of a hat it stays behind what goes on.
++///
++/// For the audio thread.
++class WaxEcho {
++  public:
++    /// It comes back so much later, in beats, and only so loud, of 1. After so many beats it is gone:
++    /// during the second half of them it fades.
++    static constexpr double kLater = 0.75;
++    static constexpr float kLevel = 0.5f;
++    static constexpr double kBeats = 4;
++    /// What goes in begins and ends within this, seconds, and so nothing ticks as it comes back.
++    static constexpr double kEdge = 0.010;
++
++    /// It can come back up to so many frames later.
++    explicit WaxEcho(int most);
++    void setSampleRate(double sampleRate);
++
++    /// There is nothing in it, and what is put into it comes back so many frames later.
++    void begin(double later);
++    int later() const {
++        return m_later;
++    }
++    /// The next frame of it, and what goes into it now.
++    std::array<CSAMPLE, 2> next(CSAMPLE left, CSAMPLE right);
++    /// What it is heard with is as loud as it was. Where there is no room for both, this gives way.
++    static CSAMPLE under(CSAMPLE sound, CSAMPLE echo);
++    /// And as if this had gone into it too, so many frames ago: one for the last one. What is there
++    /// next has gone in `later` ago.
++    void add(int ago, CSAMPLE left, CSAMPLE right);
++
++  private:
++    std::vector<CSAMPLE> m_line;
++    int m_later{1};
++    int m_at{};
++    float m_below{}; // what is left of it below that frequency, and above the other one
++    float m_above{};
++    std::array<float, 2> m_low{};
++    std::array<float, 2> m_high{};
++};
+diff --git a/src/engine/wax/waxencore.cpp b/src/engine/wax/waxencore.cpp
+index aca5556..538ed93 100644
+--- a/src/engine/wax/waxencore.cpp
++++ b/src/engine/wax/waxencore.cpp
+@@ -176,20 +176,21 @@ bool WaxEncore::goAlong(const Loop& loop, double seconds, Playing* pPlaying) {
+ }
+ 
+ bool WaxEncore::startOnOne(
+-        const Loop& loop, double seconds, bool isGlued, Playing* pPlaying) {
+-    return startInTime(loop, seconds, isGlued, kLate, pPlaying);
++        const Loop& loop, double seconds, bool isGlued, Playing* pPlaying, double since) {
++    return startInTime(loop, seconds, isGlued, kLate, since, pPlaying);
+ }
+ 
+ void WaxEncore::startInBar(
+         const Loop& loop, double seconds, bool isGlued, Playing* pPlaying) {
+-    startInTime(loop, seconds, isGlued, WaxGrid::kBeatsPerBar, pPlaying);
++    startInTime(loop, seconds, isGlued, WaxGrid::kBeatsPerBar, 0, pPlaying);
+ }
+ 
+-// It is not too late if they are not more than so many beats into their bar.
++// It is not too late if they were not more than so many beats into their bar when it was wanted.
+ bool WaxEncore::startInTime(const Loop& loop,
+         double seconds,
+         bool isGlued,
+         double latest,
++        double since,
+         Playing* pPlaying) {
+     if (m_plays) {
+         stop(); // until now it did
+@@ -209,7 +210,7 @@ bool WaxEncore::startInTime(const Loop& loop,
+             tempo = m_pace.tempo();
+         }
+         const double framesPerBeat = loop.sampleRate * tempo * 60 / beat.bpm; // of the other's
+-        if (beat.beatsSinceOne() <= latest) {
++        if (beat.beatsSinceOne() - since * beat.bpm / 60 <= latest) {
+             at = line + beat.beatsSinceOne() * framesPerBeat;
+         } else {
+             at = line - beat.beatsToOne() * framesPerBeat;
+@@ -234,11 +235,12 @@ bool WaxEncore::startInTime(const Loop& loop,
+     return true;
+ }
+ 
+-bool WaxEncore::endsBar(const Loop& loop, double seconds, const Playing& playing) {
++bool WaxEncore::endsBar(
++        const Loop& loop, double seconds, const Playing& playing, double since) {
+     const double framesPerSecond = playing.speed * loop.sampleRate;
+     const WaxPace::Beat own = loop.beatAt(playing.at, playing.speed);
+     const WaxPace::Beat beat = partner() ? partner()->beat() : own;
+-    if (beat.beatsSinceOne() <= kLate) {
++    if (beat.beatsSinceOne() - since * beat.bpm / 60 <= kLate) {
+         return true;
+     }
+     m_beatsLeft = static_cast<int>(std::ceil(beat.beatsToOne()));
+diff --git a/src/engine/wax/waxencore.h b/src/engine/wax/waxencore.h
+index a7a94c0..a78a02a 100644
+--- a/src/engine/wax/waxencore.h
++++ b/src/engine/wax/waxencore.h
+@@ -55,13 +55,18 @@ class WaxEncore {
+     /// if this is the one, and from where and how fast. That is a little before its one, so that a
+     /// player has faded in when that comes. Shortly after the other's one it is at once, and
+     /// in the middle of its first beat. If they stop in the last moment, to make room for this, it
+-    /// is as if they had not. If they stop before that, or nobody is there, it is at once.
+-    bool startOnOne(const Loop& loop, double seconds, bool isGlued, Playing* pPlaying);
++    /// is as if they had not. If they stop before that, or nobody is there, it is at once. And the
++    /// DJ has wanted it for so long already, seconds: what is shortly goes by that.
++    bool startOnOne(const Loop& loop,
++            double seconds,
++            bool isGlued,
++            Playing* pPlaying,
++            double since = 0);
+     /// The same at once, and as far into its first bar as they are into theirs.
+     void startInBar(const Loop& loop, double seconds, bool isGlued, Playing* pPlaying);
+     /// It is to stop at the end of a bar, the other's or its own. After next(), before every buffer
+     /// until it does: true if this is the last, for a player to fade out.
+-    bool endsBar(const Loop& loop, double seconds, const Playing& playing);
++    bool endsBar(const Loop& loop, double seconds, const Playing& playing, double since = 0);
+     /// Either of them comes so many beats from now, counted down to one.
+     int beatsLeft() const {
+         return m_beatsLeft;
+@@ -91,6 +96,7 @@ class WaxEncore {
+             double seconds,
+             bool isGlued,
+             double latest,
++            double since,
+             Playing* pPlaying);
+     void start(const Loop& loop, double at, double tempo, Playing* pPlaying);
+     void goOver(const Loop& loop, Playing* pPlaying);
+diff --git a/src/engine/wax/waxloop.cpp b/src/engine/wax/waxloop.cpp
+index 271723d..c78455f 100644
+--- a/src/engine/wax/waxloop.cpp
++++ b/src/engine/wax/waxloop.cpp
+@@ -53,11 +53,6 @@ constexpr double kInTime = 0.1; // beats: a button pressed on the one's is press
+ // Beats: by less than this the grid may differ from what is told, and by more than this from half
+ // a beat. The latter is not believed at once: there is music that sounds the same half a beat on.
+ constexpr double kDiffers = 0.04;
+-constexpr float kEchoFeedback = 0.5f;
+-constexpr float kEchoLevel = 0.5f;
+-constexpr double kEchoBeats = 4;    // rings out over these
+-constexpr double kEchoFade = 0.010; // what goes in and what comes out, so that neither ticks
+-constexpr float kFull = 0.99f;
+ 
+ double wrapHalf(double x) {
+     return x - std::round(x);
+@@ -68,7 +63,7 @@ double wrapHalf(double x) {
+ WaxLoop::WaxLoop(const WaxHistory* pHistory)
+         : m_pHistory(pHistory),
+           m_sound(static_cast<std::size_t>(kMaxFrames + kLead) * 2, 0.0f),
+-          m_echo(static_cast<std::size_t>(kMaxSampleRate) * 2, 0.0f),
++          m_echo(static_cast<int>(kMaxSampleRate)),
+           m_new(kBlock * 2),
+           m_old(kBlock * 2),
+           m_work((static_cast<int>(2 * (kSearch + kQuietFrom + kHitRise) * kMaxSampleRate) + 64) *
+@@ -81,6 +76,7 @@ void WaxLoop::setSampleRate(double sampleRate) {
+     if (sampleRate > 0) {
+         m_sampleRate = std::min(sampleRate, kMaxSampleRate);
+         m_change.setSampleRate(m_sampleRate);
++        m_echo.setSampleRate(m_sampleRate);
+     }
+ }
+ 
+@@ -554,18 +550,13 @@ void WaxLoop::release(std::int64_t at, Exit exit, bool inTime) {
+ 
+ void WaxLoop::startEcho(double perBeat) {
+     if (m_echoLevel == 0) {
+-        m_echoDelay = std::clamp(static_cast<int>(perBeat * 0.75),
+-                1,
+-                static_cast<int>(m_echo.size() / 2));
+-        std::fill_n(m_echo.begin(), 2 * m_echoDelay, 0.0f);
+-        m_echoAt = 0;
+-        m_echoLow[0] = m_echoLow[1] = m_echoHigh[0] = m_echoHigh[1] = 0;
++        m_echo.begin(WaxEcho::kLater * perBeat);
+     } // else the last one still rings, and goes on under this one
+     m_echoing = true;
+     m_echoFrom = std::max(m_release - static_cast<std::int64_t>(perBeat), m_now);
+     m_echoUntil = m_release + m_releaseFade;
+     m_echoOn = m_release;
+-    m_echoEnd = m_release + static_cast<std::int64_t>(kEchoBeats * perBeat);
++    m_echoEnd = m_release + static_cast<std::int64_t>(WaxEcho::kBeats * perBeat);
+ }
+ 
+ void WaxLoop::quietEcho() {
+@@ -945,10 +936,8 @@ int WaxLoop::untilNext(std::int64_t now) const {
+ }
+ 
+ void WaxLoop::echo(CSAMPLE* pBuffer, const CSAMPLE* pLoop, std::int64_t now, int count) {
+-    const float low = static_cast<float>(1 - std::exp(-2 * M_PI * 4000 / m_sampleRate));
+-    const float high = static_cast<float>(1 - std::exp(-2 * M_PI * 250 / m_sampleRate));
+-    const float fade = static_cast<float>(kEchoFade * m_sampleRate);
+-    const float step = kEchoLevel / fade;
++    const float fade = static_cast<float>(WaxEcho::kEdge * m_sampleRate);
++    const float step = WaxEcho::kLevel / fade;
+     const float out = static_cast<float>(m_echoEnd - m_echoOn) / 2;
+     for (int i = 0; i < count; i++) {
+         const std::int64_t t = now + i;
+@@ -959,22 +948,13 @@ void WaxLoop::echo(CSAMPLE* pBuffer, const CSAMPLE* pLoop, std::int64_t now, int
+                 : 0.0f;
+         const float level = t < m_echoOn || t >= m_echoEnd
+                 ? 0.0f
+-                : kEchoLevel * std::min(static_cast<float>(m_echoEnd - t) / out, 1.0f);
++                : WaxEcho::kLevel * std::min(static_cast<float>(m_echoEnd - t) / out, 1.0f);
+         m_echoLevel += std::clamp(level - m_echoLevel, -step, step);
++        const auto back = send > 0 ? m_echo.next(send * pLoop[2 * i], send * pLoop[2 * i + 1])
++                                   : m_echo.next(0, 0);
+         for (int c = 0; c < 2; c++) {
+-            CSAMPLE& cell = m_echo[2 * m_echoAt + c];
+-            // Without the kick's weight and the hats' edge it stays behind the record.
+-            m_echoLow[c] += low * (cell - m_echoLow[c]);
+-            m_echoHigh[c] += high * (m_echoLow[c] - m_echoHigh[c]);
+-            const float y = m_echoLow[c] - m_echoHigh[c];
+-            cell = (send > 0 ? send * pLoop[2 * i + c] : 0.0f) + kEchoFeedback * y;
+-            // If there is no room for it, the echo gives way, not the record.
+             CSAMPLE& x = pBuffer[2 * i + c];
+-            const float room = std::max(0.0f, kFull - std::abs(x));
+-            x += std::clamp(m_echoLevel * y, -room, room);
+-        }
+-        if (++m_echoAt >= m_echoDelay) {
+-            m_echoAt = 0;
++            x = WaxEcho::under(x, m_echoLevel * back[c]);
+         }
+     }
+     if (now + count >= m_echoEnd && m_echoLevel == 0) {
+diff --git a/src/engine/wax/waxloop.h b/src/engine/wax/waxloop.h
+index d3c842a..a8c6dc6 100644
+--- a/src/engine/wax/waxloop.h
++++ b/src/engine/wax/waxloop.h
+@@ -6,6 +6,7 @@
+ #include <optional>
+ #include <vector>
+ 
++#include "engine/wax/waxecho.h"
+ #include "engine/wax/waxfade.h"
+ #include "engine/wax/waxslicer.h"
+ #include "util/types.h"
+@@ -375,16 +376,12 @@ class WaxLoop {
+     int m_muteFrames{}; // 0: it has yet to begin
+ 
+     bool m_echoing{};
+-    std::vector<CSAMPLE> m_echo;
+-    int m_echoDelay{};
+-    int m_echoAt{};
++    WaxEcho m_echo;
+     std::int64_t m_echoFrom{}; // it is given the loop from here
+     std::int64_t m_echoUntil{};
+     std::int64_t m_echoOn{}; // and heard from here
+     std::int64_t m_echoEnd{};
+     float m_echoLevel{};
+-    float m_echoLow[2]{};
+-    float m_echoHigh[2]{};
+ 
+     std::vector<CSAMPLE> m_new;
+     std::vector<CSAMPLE> m_old;
+diff --git a/src/engine/wax/waxpad.cpp b/src/engine/wax/waxpad.cpp
+index 0ea324f..9b6559d 100644
+--- a/src/engine/wax/waxpad.cpp
++++ b/src/engine/wax/waxpad.cpp
+@@ -64,6 +64,10 @@ int WaxPad::in() const {
+ }
+ 
+ bool WaxPad::isLit() const {
++    if (m_slot.heldFor > 0) {
++        const bool isFirst = std::fmod(m_slot.heldFor, 2 * kBlinkSeconds) < kBlinkSeconds;
++        return isFirst != m_slot.isFull;
++    }
+     // It begins with what it was not, so that one sees at once that a press was understood.
+     const bool isFirst = std::fmod(m_since, 2 * kBlinkSeconds) < kBlinkSeconds;
+     switch (m_state) {
+@@ -71,7 +75,6 @@ bool WaxPad::isLit() const {
+         return false;
+     case State::Ready:
+     case State::Sample:
+-    case State::Part:
+         return true;
+     case State::Playing:
+         return m_slot.beat >= kOnTheBeat;
+@@ -84,6 +87,9 @@ bool WaxPad::isLit() const {
+     case State::Starting:
+     case State::Stopping:
+         return !isFirst;
++    case State::Part:
++    case State::PartComing:
++        break; // that is for whoever knows the parts
+     }
+     return false;
+ }
+diff --git a/src/engine/wax/waxpad.h b/src/engine/wax/waxpad.h
+index 56c68ce..e35c4ae 100644
+--- a/src/engine/wax/waxpad.h
++++ b/src/engine/wax/waxpad.h
+@@ -6,6 +6,8 @@ class WaxPad {
+   public:
+     /// A button that is down for so long is not tapped, but held.
+     static constexpr double kHeldSeconds = 0.4;
++    /// With SHIFT that empties it, or brings back what was in it, and nobody does so by mistake.
++    static constexpr double kShiftSeconds = 0.8;
+ 
+     enum class State {
+         Empty = 0,
+@@ -13,11 +15,12 @@ class WaxPad {
+         Ready = 2,
+         Starting = 3, // with the next bar
+         Playing = 4,
+-        Stopping = 5,  // with the end of the bar
+-        Refused = 6,   // for a moment
+-        Sample = 7,    // no loop, but something
+-        Part = 8,      // it stands for a part of another one's loop
+-        Listening = 9, // it plays, and only the DJ hears that
++        Stopping = 5,    // with the end of the bar
++        Refused = 6,     // for a moment
++        Sample = 7,      // no loop, but something
++        Part = 8,        // it stands for a part of another one's loop
++        Listening = 9,   // it plays, and only the DJ hears that
++        PartComing = 10, // it will stand for one: somebody is still taking the loop apart
+     };
+     struct Slot {
+         bool isComing{};
+@@ -30,6 +33,7 @@ class WaxPad {
+         bool isWaiting{};  // to start or to stop,
+         int beatsLeft{};   // so many beats from now
+         bool isOnlyCued{}; // it plays in the headphones, and not in the room
++        double heldFor{};  // with SHIFT, seconds: and if that goes on, something happens to it
+     };
+ 
+     /// Before every buffer, so long.
+diff --git a/src/engine/wax/waxparts.cpp b/src/engine/wax/waxparts.cpp
+index 3d1b5b6..eaf918a 100644
+--- a/src/engine/wax/waxparts.cpp
++++ b/src/engine/wax/waxparts.cpp
+@@ -4,17 +4,44 @@
+ 
+ #include <QFile>
+ #include <algorithm>
++#include <array>
+ #include <utility>
+ 
+ #include "control/controlobject.h"
+ #include "control/controlpushbutton.h"
+ #include "engine/wax/waxcontrols.h"
++#include "engine/wax/waxround.h"
+ 
+ namespace {
+ 
+-// 5 ms.
++// Our loops have so many frames a second, and of anything else these are not much longer or shorter.
++constexpr double kSampleRate = 48000;
++// So fast something changes at most: in 5 ms.
+ constexpr CSAMPLE_GAIN kStep = 1 / 240.0f;
+ constexpr int kChannels = 2 * WaxParts::kStored;
++constexpr float kEdge = static_cast<float>(WaxEcho::kEdge * kSampleRate);
++constexpr int kMost = static_cast<int>(kSampleRate); // no more of it can ring out, and no later
++constexpr int kGone = 2 * static_cast<int>(kEdge);   // so long it takes an echo that has to go
++
++/// This part alone, of a frame of the loop that sounds like that.
++std::array<CSAMPLE, 2> alone(const WaxParts::Sound& sound,
++        int part,
++        SINT frame,
++        std::array<CSAMPLE, 2> loop) {
++    const bool isThere = frame >= 0 && frame < sound.frames;
++    const CSAMPLE* const pParts = isThere
++            ? &sound.samples[static_cast<std::size_t>(frame) * kChannels]
++            : nullptr;
++    if (part < WaxParts::kStored) {
++        return pParts ? std::array{pParts[2 * part], pParts[2 * part + 1]}
++                      : std::array<CSAMPLE, 2>{};
++    }
++    for (int other = 0; pParts && other < WaxParts::kStored; other++) {
++        loop[0] -= pParts[2 * other];
++        loop[1] -= pParts[2 * other + 1];
++    }
++    return loop;
++}
+ 
+ } // namespace
+ 
+@@ -41,6 +68,9 @@ std::unique_ptr<WaxParts::Sound> WaxParts::read(const QString& path, SINT frames
+ 
+ WaxParts::WaxParts(const QString& group)
+         : m_gains{1, 1, 1, 1},
++          m_goals(m_gains),
++          m_past(2 * kMost),
++          m_echo(kMost),
+           m_pState(waxcontrols::makeReadOnly(group, QStringLiteral("wax_parts"))) {
+     for (int part = 0; part < kParts; part++) {
+         m_pOn[part] = std::make_unique<ControlPushButton>(
+@@ -56,12 +86,14 @@ void WaxParts::give(std::unique_ptr<const Sound> pSound) {
+         turnAllOn();
+     }
+     const State state = pSound ? State::Ready : State::None;
++    m_isLeaving = false;
+     m_sound.give(std::move(pSound));
+     show(state);
+ }
+ 
+ void WaxParts::retire() {
+     show(State::None);
++    m_isLeaving = true; // that is no time for a fade
+     turnAllOn();
+ }
+ 
+@@ -79,6 +111,10 @@ bool WaxParts::areReady() const {
+     return m_pState->get() == static_cast<int>(State::Ready);
+ }
+ 
++bool WaxParts::areExpected() const {
++    return areReady() || m_pState->get() == static_cast<int>(State::Coming);
++}
++
+ bool WaxParts::isOn(int part) const {
+     return m_pOn[part]->toBool();
+ }
+@@ -99,10 +135,74 @@ void WaxParts::leaveOnly(int part) {
+     }
+ }
+ 
+-void WaxParts::goOn() {
++void WaxParts::goOn(double framesPerBeat, Change change, bool isPlaying) {
+     if (m_sound.take()) {
+-        m_gains = {1, 1, 1, 1};
++        beginAnew({1, 1, 1, 1});
+     }
++    m_framesPerBeat = framesPerBeat;
++    m_change = m_isLeaving || framesPerBeat <= 0 ? Change::Cut : change;
++    // Stopped, it fades out in one more buffer.
++    m_isRested = m_isRested || (!isPlaying && !m_isPlaying);
++    m_isPlaying = isPlaying;
++    if (m_isLeaving && m_echoLeft > kGone) {
++        m_echoLeft = m_echoFades = kGone;
++    }
++}
++
++void WaxParts::beginAnew(const Gains& gains) {
++    m_gains = m_goals = gains;
++    m_heardFor = {};
++    m_echoLeft = 0;
++    m_last = {};
++}
++
++// As if it had been put into the echo for the last beat, as a loop is on its deck. What that comes to
++// is worked out as it is due: all of it at once is too much for one buffer.
++void WaxParts::ringOut(int part) {
++    if (m_echoLeft == 0) {
++        m_echo.begin(WaxEcho::kLater * m_framesPerBeat);
++        m_echoLevel = 0;
++    } // else the last one still rings, and goes on under this one
++    m_echoLeft = static_cast<int>(WaxEcho::kBeats * m_framesPerBeat);
++    m_echoFades = std::max(m_echoLeft / 2, 1);
++    m_last[m_lastAt] = {part,
++            std::min({static_cast<int>(m_framesPerBeat), m_heardFor[part], kMost}),
++            m_gains[part],
++            0};
++    m_lastAt = (m_lastAt + 1) % m_last.size();
++}
++
++std::array<CSAMPLE, 2> WaxParts::nextOfEcho(const Sound& sound) {
++    if (m_echoLeft == 0) {
++        return {};
++    }
++    const int later = m_echo.later();
++    for (Last& last : m_last) {
++        if (last.since >= later || last.frames == 0) {
++            continue;
++        }
++        // For the first time there comes back what was heard so much earlier. And for the second time
++        // what was before that, until it is the first one's turn to come back.
++        int within = last.since;
++        for (int back = later; back - last.since <= last.frames; back += later) {
++            const int ago = back - last.since; // before it was turned off
++            const Past& past = m_past[(m_pastAt + m_past.size() - back) % m_past.size()];
++            const auto [left, right] = alone(sound, last.part, past.frame, past.sound);
++            const float fromEnds =
++                    static_cast<float>(std::min({ago, last.frames - ago, within})) + 0.5f;
++            const CSAMPLE_GAIN gain = last.gain * std::min(fromEnds / kEdge, 1.0f);
++            m_echo.add(back, gain * left, gain * right);
++            within = later - last.since;
++        }
++        last.since++;
++    }
++    const float level = WaxEcho::kLevel *
++            std::min(static_cast<float>(m_echoLeft) / static_cast<float>(m_echoFades), 1.0f);
++    constexpr float kLevelStep = WaxEcho::kLevel / kEdge;
++    m_echoLevel += std::clamp(level - m_echoLevel, -kLevelStep, kLevelStep);
++    m_echoLeft--;
++    const auto [left, right] = m_echo.next(0, 0);
++    return {m_echoLevel * left, m_echoLevel * right};
+ }
+ 
+ void WaxParts::apply(SINT first, SINT frames, CSAMPLE* pStereo, bool isReversed) {
+@@ -110,35 +210,60 @@ void WaxParts::apply(SINT first, SINT frames, CSAMPLE* pStereo, bool isReversed)
+     if (!pSound) {
+         return;
+     }
+-    std::array<CSAMPLE_GAIN, kParts> goals;
+-    bool isWhole = true;
++    Gains goals;
+     for (int part = 0; part < kParts; part++) {
+         goals[part] = isOn(part) ? 1.0f : 0.0f;
+-        isWhole = isWhole && goals[part] == 1 && m_gains[part] == 1;
+     }
+-    if (isWhole) {
+-        return;
++    if (std::exchange(m_isRested, false)) {
++        beginAnew(goals);
+     }
++    const bool isBeforeLoop = first < WaxRound::kBefore;
++    for (int part = 0; part < kParts && !isBeforeLoop; part++) {
++        if (m_change == Change::Echo && goals[part] < m_goals[part]) {
++            ringOut(part);
++        }
++        m_goals[part] = goals[part];
++    }
++    const CSAMPLE_GAIN inABeat = m_framesPerBeat > 0
++            ? std::min(static_cast<CSAMPLE_GAIN>(1 / m_framesPerBeat), kStep)
++            : kStep;
++    const CSAMPLE_GAIN up = m_change == Change::Cut ? kStep
++            : m_change == Change::Fade              ? inABeat
++                                                    : std::min(2 * inABeat, kStep);
++    const CSAMPLE_GAIN down = m_change == Change::Fade ? inABeat : kStep;
++    std::size_t before = (m_pastAt + m_past.size() - std::min<std::size_t>(frames, m_past.size())) %
++            m_past.size();
+     for (SINT i = 0; i < frames; i++) {
+-        for (int part = 0; part < kParts; part++) {
+-            m_gains[part] = goals[part] > m_gains[part]
+-                    ? std::min(goals[part], m_gains[part] + kStep)
+-                    : std::max(goals[part], m_gains[part] - kStep);
++        const SINT frame = first + (isReversed ? frames - 1 - i : i);
++        std::array<CSAMPLE, 2> sound{pStereo[2 * i], pStereo[2 * i + 1]};
++        std::array<CSAMPLE, 2> echo{};
++        if (isBeforeLoop) {
++            echo = m_past[before].echo;
++            before = (before + 1) % m_past.size();
++        } else {
++            echo = nextOfEcho(*pSound);
++            m_past[m_pastAt] = {frame, sound, echo};
++            m_pastAt = (m_pastAt + 1) % m_past.size();
++            for (int part = 0; part < kParts; part++) {
++                CSAMPLE_GAIN& gain = m_gains[part];
++                gain = m_goals[part] > gain ? std::min(m_goals[part], gain + up)
++                                            : std::max(m_goals[part], gain - down);
++                m_heardFor[part] = gain > 0 ? std::min(m_heardFor[part] + 1, kMost) : 0;
++            }
+         }
+         // The loop is all four of them, and the last one is what is left of it.
+         const CSAMPLE_GAIN other = m_gains[Other];
+-        CSAMPLE left = other * pStereo[2 * i];
+-        CSAMPLE right = other * pStereo[2 * i + 1];
+-        const SINT frame = first + (isReversed ? frames - 1 - i : i);
+-        if (frame >= 0 && frame < pSound->frames) {
+-            const CSAMPLE* const pParts = &pSound->samples[static_cast<std::size_t>(frame) * kChannels];
+-            for (int part = 0; part < kStored; part++) {
+-                const CSAMPLE_GAIN gain = m_gains[part] - other;
+-                left += gain * pParts[2 * part];
+-                right += gain * pParts[2 * part + 1];
++        const bool isThere = frame >= 0 && frame < pSound->frames;
++        const CSAMPLE* const pParts = isThere
++                ? &pSound->samples[static_cast<std::size_t>(frame) * kChannels]
++                : nullptr;
++        for (int side = 0; side < 2; side++) {
++            CSAMPLE& out = pStereo[2 * i + side];
++            out = other * sound[side];
++            for (int part = 0; pParts && part < kStored; part++) {
++                out += (m_gains[part] - other) * pParts[2 * part + side];
+             }
++            out = echo[side] == 0 ? out : WaxEcho::under(out, echo[side]);
+         }
+-        pStereo[2 * i] = left;
+-        pStereo[2 * i + 1] = right;
+     }
+ }
+diff --git a/src/engine/wax/waxparts.h b/src/engine/wax/waxparts.h
+index 858c97e..3523bd4 100644
+--- a/src/engine/wax/waxparts.h
++++ b/src/engine/wax/waxparts.h
+@@ -2,9 +2,12 @@
+ 
+ #include <QString>
+ #include <array>
++#include <atomic>
++#include <cstddef>
+ #include <memory>
+ #include <vector>
+ 
++#include "engine/wax/waxecho.h"
+ #include "engine/wax/waxhandover.h"
+ #include "util/types.h"
+ 
+@@ -13,7 +16,7 @@ class ControlPushButton;
+ 
+ /// The parts of the loop in a sampler: its drums, bass and vocals, and what is left over
+ /// (docs/live-loop.md). While all of them are on the loop is played as it is, and otherwise less
+-/// those that are off.
++/// those that are off. One that is turned off may ring out.
+ class WaxParts {
+   public:
+     enum Part {
+@@ -61,6 +64,8 @@ class WaxParts {
+     // Any thread.
+ 
+     bool areReady() const;
++    /// They are ready, or somebody is at work on them.
++    bool areExpected() const;
+     bool isOn(int part) const;
+     void turn(int part, bool isOn);
+     /// Only this one is on. If that is so already, all of them are.
+@@ -68,17 +73,61 @@ class WaxParts {
+ 
+     // The audio thread.
+ 
+-    /// Before every buffer.
+-    void goOn();
++    /// What is heard as one of them is turned off or on.
++    enum class Change {
++        Cut = 0,
++        Fade = 1, // over a beat
++        Echo = 2, // off it rings out, and on it comes in over half a beat
++    };
++    /// Before every buffer: of a loop that has so many frames of its file to a beat.
++    void goOn(double framesPerBeat, Change change, bool isPlaying);
+     /// This is what the loop's file has from its frame `first` on: `frames` of it in stereo, or the
+     /// other way round, the last one first. What is off is taken out of it.
++    ///
++    /// Where the loop goes round a player reads what comes before it as well, and fades to that.
++    /// This is as far into all that changes as what it has just read.
+     void apply(SINT first, SINT frames, CSAMPLE* pStereo, bool isReversed);
+ 
+   private:
++    /// A frame that a player has got, as it is in the file, and the echo that was heard with it.
++    struct Past {
++        SINT frame{};
++        std::array<CSAMPLE, 2> sound{};
++        std::array<CSAMPLE, 2> echo{};
++    };
++    using Gains = std::array<CSAMPLE_GAIN, kParts>;
++    /// What was heard of a part until it was turned off, on its way into the echo.
++    struct Last {
++        int part{};
++        int frames{};        // so much of it
++        CSAMPLE_GAIN gain{}; // and so loud
++        int since{};         // so many frames ago it was turned off
++    };
++
+     void turnAllOn();
++    void beginAnew(const Gains& gains);
++    void ringOut(int part);
++    std::array<CSAMPLE, 2> nextOfEcho(const Sound& sound);
+ 
+     WaxHandover<Sound> m_sound;
+-    std::array<CSAMPLE_GAIN, kParts> m_gains;
++    std::atomic<bool> m_isLeaving{};
++    Change m_change{};
++    double m_framesPerBeat{};
++    bool m_isPlaying{};
++    bool m_isRested{true}; // nobody has heard it lately
++    Gains m_gains;
++    Gains m_goals;
++    // As much of it as can ring out.
++    std::vector<Past> m_past;
++    std::size_t m_pastAt{};               // the next one goes there
++    std::array<int, kParts> m_heardFor{}; // so many of the last ones had this part in them
++    WaxEcho m_echo;
++    // Somebody may drum on them.
++    std::array<Last, 16> m_last;
++    std::size_t m_lastAt{}; // the next one goes there
++    float m_echoLevel{};
++    int m_echoLeft{};  // it is heard for so many frames
++    int m_echoFades{}; // the last ones, in which it fades
+     std::array<std::unique_ptr<ControlPushButton>, kParts> m_pOn;
+     std::unique_ptr<ControlObject> m_pState;
+ };
+diff --git a/src/engine/wax/waxsampler.cpp b/src/engine/wax/waxsampler.cpp
+index f09b10e..2330abd 100644
+--- a/src/engine/wax/waxsampler.cpp
++++ b/src/engine/wax/waxsampler.cpp
+@@ -1,6 +1,7 @@
+ #include "engine/wax/waxsampler.h"
+ 
+ #include <array>
++#include <utility>
+ 
+ #include "audio/frame.h"
+ #include "control/controlobject.h"
+@@ -99,11 +100,14 @@ void WaxSampler::comeBack() {
+ }
+ 
+ void WaxSampler::goOn() {
+-    if (m_loop.getValue().beats == 0) {
++    const WaxEncore::Loop loop = m_loop.getValue();
++    if (loop.beats == 0) {
+         // beforeNext() does not see to that if there is no track.
+         m_wants = Wants::Nothing;
+     }
+-    m_parts.goOn();
++    m_parts.goOn(loop.beats > 0 ? loop.framesPerBeat() : 0,
++            m_pSwitches->partsChange(),
++            isPlaying());
+     m_pPad->goOn();
+ }
+ 
+@@ -112,6 +116,7 @@ void WaxSampler::beforeNext(int frames, double sampleRate) {
+     const WaxEncore::Loop loop = this->loop();
+     keepReady(loop, frames);
+     const double seconds = frames / sampleRate;
++    const double since = std::exchange(m_since, 0);
+     const bool isGlued = m_pSwitches->pFollow->toBool();
+     const bool isMine = loop.beats > 0 && m_pSwitches->pEnabled->toBool() &&
+             m_pSwitches->pThrow->toBool();
+@@ -139,7 +144,7 @@ void WaxSampler::beforeNext(int frames, double sampleRate) {
+         m_pBuffer->playExactlyFrom(start);
+     } else if (m_wants != Wants::Start) {
+         m_encore.stop();
+-    } else if (m_encore.startOnOne(loop, seconds, isGlued, &playing)) {
++    } else if (m_encore.startOnOne(loop, seconds, isGlued, &playing, since)) {
+         play(now, playing, true);
+         m_wants = Wants::Nothing;
+     }
+@@ -147,7 +152,7 @@ void WaxSampler::beforeNext(int frames, double sampleRate) {
+         m_pBuffer->queueNewPlaypos(start, EngineBuffer::SEEK_EXACT);
+     }
+     m_isFadingOut = false;
+-    if (isToStopNow || (m_wants == Wants::Stop && m_encore.endsBar(loop, seconds, playing))) {
++    if (isToStopNow || (m_wants == Wants::Stop && m_encore.endsBar(loop, seconds, playing, since))) {
+         m_play.set(0);
+         m_wants = Wants::Nothing;
+         m_isFadingOut = true;
+diff --git a/src/engine/wax/waxsampler.h b/src/engine/wax/waxsampler.h
+index 721d431..1da752b 100644
+--- a/src/engine/wax/waxsampler.h
++++ b/src/engine/wax/waxsampler.h
+@@ -70,7 +70,12 @@ class WaxSampler final : public WaxCatcher, public WaxCompany::Member {
+         StopNow, // whatever is in it
+     };
+     void want(Wants wants) {
++        want(wants, 0);
++    }
++    /// ... and has wanted it for so long, seconds: a finger says what it means only as it goes.
++    void want(Wants wants, double since) {
+         m_wants = wants;
++        m_since = since;
+     }
+     Wants wants() const {
+         return m_wants;
+@@ -122,6 +127,7 @@ class WaxSampler final : public WaxCatcher, public WaxCompany::Member {
+     ControlValueAtomic<WaxEncore::Loop> m_loop;
+     WaxParts m_parts;
+     Wants m_wants{Wants::Nothing};
++    double m_since{}; // until the next buffer
+     int m_listenedAt{WaxListen::kNowhere};
+     bool m_isOnlyCued{};
+     bool m_isFadingOut{};
+diff --git a/src/engine/wax/waxsamplerpad.cpp b/src/engine/wax/waxsamplerpad.cpp
+index e350846..9ab5bcd 100644
+--- a/src/engine/wax/waxsamplerpad.cpp
++++ b/src/engine/wax/waxsamplerpad.cpp
+@@ -1,5 +1,6 @@
+ #include "engine/wax/waxsamplerpad.h"
+ 
++#include <algorithm>
+ #include <cmath>
+ #include <utility>
+ 
+@@ -10,6 +11,7 @@
+ #include "engine/wax/waxdeck.h"
+ #include "engine/wax/waxlisten.h"
+ #include "engine/wax/waxsampler.h"
++#include "engine/wax/waxtake.h"
+ #include "moc_waxsamplerpad.cpp"
+ 
+ namespace {
+@@ -23,6 +25,9 @@ constexpr int kEventBits = 3;
+ constexpr int kEvents = 64 / kEventBits; // that fit in between two buffers
+ // Nobody sees a bar grow by less.
+ constexpr double kFillSteps = 128;
++// While the parts are on their way, the four of them are lit for a moment every second.
++constexpr double kFlashEvery = 1;
++constexpr double kFlashSeconds = 0.1;
+ 
+ } // namespace
+ 
+@@ -39,6 +44,8 @@ WaxSamplerPad::WaxSamplerPad(
+           m_events(0),
+           m_pPad(std::make_unique<ControlPushButton>(
+                   ConfigKey(group, QStringLiteral("wax_pad")))),
++          m_pShift(std::make_unique<ControlPushButton>(
++                  ConfigKey(group, QStringLiteral("wax_pad_shift")))),
+           m_pClear(std::make_unique<ControlPushButton>(
+                   ConfigKey(group, QStringLiteral("wax_pad_clear")))),
+           m_pState(makeReadOnly(group, QStringLiteral("wax_pad_state"))),
+@@ -49,12 +56,20 @@ WaxSamplerPad::WaxSamplerPad(
+           m_pLength(makeReadOnly(group, QStringLiteral("wax_pad_length"))),
+           m_pIn(makeReadOnly(group, QStringLiteral("wax_pad_in"))),
+           m_pLamp(makeReadOnly(group, QStringLiteral("wax_pad_lamp"))),
+-          m_pCued(makeReadOnly(group, QStringLiteral("wax_pad_cued"))) {
++          m_pCued(makeReadOnly(group, QStringLiteral("wax_pad_cued"))),
++          m_pHeld(makeReadOnly(group, QStringLiteral("wax_pad_held"))),
++          m_pLast(makeReadOnly(group, QStringLiteral("wax_pad_last"))) {
+     connect(m_pPad.get(),
+             &ControlObject::valueChanged,
+             this,
+             &WaxSamplerPad::slotPad,
+             Qt::DirectConnection);
++    connect(
++            m_pShift.get(),
++            &ControlObject::valueChanged,
++            this,
++            [this](double value) { queue(value > 0 ? Shift : LetGo); },
++            Qt::DirectConnection);
+     connect(
+             m_pClear.get(),
+             &ControlObject::valueChanged,
+@@ -77,14 +92,23 @@ void WaxSamplerPad::setDeck(WaxDeck* pDeck, int number, const Side& side) {
+     m_pDeck.store(pDeck, std::memory_order_release);
+ }
+ 
+-// Of the loop that this button and its neighbours stand for the parts of, if they do.
++void WaxSamplerPad::setHasLast(bool on) {
++    waxcontrols::show(m_pLast, on ? 1 : 0);
++}
++
++bool WaxSamplerPad::canComeBack() const {
++    return m_pLast->toBool();
++}
++
++// Of the loop that this button and its neighbours stand for the parts of, if they do. Those may be
++// still on their way.
+ WaxParts* WaxSamplerPad::shownParts(const WaxDeck& deck) const {
+     const int index = deck.partsOf() - 1;
+     if (index < 0 || index / WaxDeck::kPads != (m_number - 1) / WaxDeck::kPads) {
+         return nullptr;
+     }
+     WaxParts* const pParts = m_side[index % WaxDeck::kPads].load(std::memory_order_acquire);
+-    return pParts && pParts->areReady() ? pParts : nullptr;
++    return pParts && pParts->areExpected() ? pParts : nullptr;
+ }
+ 
+ int WaxSamplerPad::part() const {
+@@ -113,7 +137,7 @@ void WaxSamplerPad::slotPad(double value) {
+         queue(Press);
+     } else if (m_pListen->isOn()) {
+         queue(Listen); // also if CUE is let go of before the next buffer
+-    } else if (state == State::Sample) {
++    } else if (state == State::Sample || (state == State::Refused && m_holdsSample)) {
+         playSample();
+     } else if ((state == State::Empty || state == State::Refused) && !isSomethingInIt() &&
+             !pDeck->canTake()) {
+@@ -165,12 +189,15 @@ void WaxSamplerPad::goOn() {
+             case Listen:
+                 down(pDeck, event == Listen);
+                 break;
++            case Shift:
++                downWithShift(pDeck);
++                break;
+             case LetGo:
+                 up(pDeck);
+                 break;
+             case Clear:
+-                if (WaxParts* const pParts = shownParts(*pDeck)) {
+-                    pParts->leaveOnly(part());
++                if (shownParts(*pDeck)) {
++                    downWithShift(pDeck);
+                 } else {
+                     clear(pDeck);
+                 }
+@@ -178,12 +205,8 @@ void WaxSamplerPad::goOn() {
+             }
+         }
+         m_heldFor += m_pCompany->seconds();
+-        const bool leadsToParts = m_finger == Finger::OnLoop ||
+-                m_finger == Finger::OnListened || m_finger == Finger::OnHeard;
+-        if (leadsToParts && m_heldFor >= WaxPad::kHeldSeconds) {
+-            m_finger = Finger::None;
+-            pDeck->showPartsOf(m_number);
+-        }
++        m_clock += m_pCompany->seconds();
++        stay(pDeck);
+         const WaxParts* const pParts = shownParts(*pDeck);
+         if (!pParts && pDeck->partsOf() != 0) {
+             pDeck->showPartsOf(0);
+@@ -227,25 +250,105 @@ void WaxSamplerPad::goOn() {
+ 
+ void WaxSamplerPad::down(WaxDeck* pDeck, bool isToListen) {
+     m_heldFor = 0;
++    m_finger = Finger::None;
+     if ((m_pTouched = shownParts(*pDeck))) {
+-        m_finger = Finger::OnPart;
+-        m_pTouched->turn(part(), !m_pTouched->isOn(part()));
+-    } else if (isToListen) {
+-        const bool haveParts = m_pSampler->parts()->areReady();
+-        if (m_listening == Listening::No || !haveParts) {
++        if (m_pTouched->areReady()) {
++            m_finger = Finger::OnPart;
++            m_pTouched->turn(part(), !m_pTouched->isOn(part()));
++        }
++        return;
++    }
++    const bool opens = m_pSwitches->haveParts() && slot(*pDeck).isLoop;
++    m_found = WaxPad::stateOf(slot(*pDeck));
++    if (isToListen) {
++        if (m_listening == Listening::No || !opens) {
+             listen(*pDeck);
+-            m_finger = haveParts ? Finger::OnHeard : Finger::None;
++            m_finger = opens ? Finger::OnHeard : Finger::None;
+         } else {
+             m_finger = Finger::OnListened;
+         }
+-    } else if (m_pSampler->parts()->areReady()) {
+-        // What starts or stops with the bar must not do so before it is clear that this is no hold.
++    } else if (opens) {
++        // Nothing must start or stop before it is clear that this is no hold.
+         m_finger = Finger::OnLoop;
+     } else {
+         press(pDeck);
+     }
+ }
+ 
++void WaxSamplerPad::downWithShift(WaxDeck* pDeck) {
++    m_heldFor = 0;
++    m_finger = Finger::None;
++    if (WaxParts* const pParts = shownParts(*pDeck)) {
++        if (pParts->areReady()) {
++            pParts->leaveOnly(part());
++        }
++        return;
++    }
++    switch (WaxPad::stateOf(slot(*pDeck))) {
++    case State::Taking:
++    case State::Starting:
++        m_pSampler->want(WaxSampler::Wants::Nothing);
++        pDeck->drop(m_number);
++        break;
++    case State::Playing:
++    case State::Stopping:
++        m_pSampler->want(WaxSampler::Wants::StopNow);
++        break;
++    case State::Listening:
++        m_pListen->leave(m_number);
++        break;
++    case State::Sample:
++        if (m_pSampler->isPlaying()) {
++            m_pSampler->want(WaxSampler::Wants::StopNow);
++            break;
++        }
++        [[fallthrough]];
++    case State::Ready:
++        m_finger = Finger::OnShift;
++        break;
++    case State::Empty:
++        m_finger = canComeBack() ? Finger::OnShift : Finger::None;
++        break;
++    case State::Refused:
++    case State::Part:
++    case State::PartComing:
++        break; // what is there is none of these
++    }
++}
++
++// The finger is still there.
++void WaxSamplerPad::stay(WaxDeck* pDeck) {
++    switch (m_finger) {
++    case Finger::None:
++    case Finger::OnPart:
++        break;
++    case Finger::OnLoop:
++    case Finger::OnListened:
++    case Finger::OnHeard:
++        if (m_heldFor < WaxPad::kHeldSeconds) {
++            break;
++        }
++        m_finger = Finger::None;
++        if (m_pSampler->parts()->areExpected()) {
++            pDeck->showPartsOf(m_number);
++        } else {
++            m_pad.refuse(static_cast<int>(WaxTake::Why::NoParts));
++        }
++        break;
++    case Finger::OnShift:
++        if (m_heldFor < WaxPad::kShiftSeconds) {
++            break;
++        }
++        m_finger = Finger::None;
++        if (slot(*pDeck).isFull) {
++            clear(pDeck);
++        } else if (canComeBack()) {
++            emit isToComeBack();
++        }
++        break;
++    }
++}
++
+ void WaxSamplerPad::up(WaxDeck* pDeck) {
+     switch (std::exchange(m_finger, Finger::None)) {
+     case Finger::None:
+@@ -257,9 +360,11 @@ void WaxSamplerPad::up(WaxDeck* pDeck) {
+         }
+         break;
+     case Finger::OnLoop:
+-        // It may be gone by now, and an empty one would take something.
+-        if (slot(*pDeck).isLoop) {
++        if (const State state = WaxPad::stateOf(slot(*pDeck)); state == m_found) {
+             press(pDeck);
++        } else if (m_found == State::Starting && state == State::Playing) {
++            // It was not to start, and that was said in time.
++            m_pSampler->want(WaxSampler::Wants::StopNow);
+         }
+         break;
+     case Finger::OnListened:
+@@ -268,6 +373,9 @@ void WaxSamplerPad::up(WaxDeck* pDeck) {
+         break;
+     case Finger::OnHeard:
+         break;
++    case Finger::OnShift:
++        m_pad.refuse(static_cast<int>(WaxTake::Why::Hold));
++        break;
+     }
+ }
+ 
+@@ -290,6 +398,7 @@ void WaxSamplerPad::listen(const WaxDeck& deck) {
+     case State::Starting: // the room is about to hear it, and then so can the DJ
+     case State::Refused:
+     case State::Part:
++    case State::PartComing:
+     case State::Listening:
+         break;
+     }
+@@ -345,15 +454,20 @@ void WaxSamplerPad::press(WaxDeck* pDeck) {
+             m_pSampler->stopUnheard();
+             m_pSampler->comeBack();
+         }
+-        m_pSampler->want(WaxSampler::Wants::Start);
++        m_pSampler->want(m_pSwitches->pPadStart->toBool() ? WaxSampler::Wants::StartNow
++                                                          : WaxSampler::Wants::Start,
++                m_heldFor);
+         break;
+     case State::Starting:
+         m_pSampler->want(WaxSampler::Wants::Nothing);
+         pDeck->drop(m_number);
+         break;
+     case State::Playing:
+-        m_pSampler->want(WaxSampler::Wants::Stop);
+-        pDeck->bringRecordBack(m_number);
++        if (pDeck->bringRecordBack(m_number) || !m_pSwitches->pPadStop->toBool()) {
++            m_pSampler->want(WaxSampler::Wants::Stop, m_heldFor);
++        } else {
++            m_pSampler->want(WaxSampler::Wants::StopNow);
++        }
+         break;
+     case State::Stopping:
+         m_pSampler->want(WaxSampler::Wants::StopNow);
+@@ -361,6 +475,7 @@ void WaxSamplerPad::press(WaxDeck* pDeck) {
+     case State::Refused:
+     case State::Sample:
+     case State::Part:
++    case State::PartComing:
+     case State::Listening: // it just stops doing that
+         break;
+     }
+@@ -384,6 +499,7 @@ WaxPad::Slot WaxSamplerPad::slot(const WaxDeck& deck) const {
+     slot.isComing = coming.is;
+     slot.fill = coming.fill;
+     slot.beats = coming.beats;
++    slot.heldFor = m_finger == Finger::OnShift ? m_heldFor : 0;
+     if (m_isToBeEmpty) {
+         return slot; // as good as that
+     }
+@@ -394,8 +510,10 @@ WaxPad::Slot WaxSamplerPad::slot(const WaxDeck& deck) const {
+         slot.beats = loop.beats;
+         slot.isPlaying = m_pSampler->isPlaying() && m_pSampler->isLoud();
+         slot.beat = m_pSampler->beat().part;
++        // What happens with the next buffer is nothing to wait for.
+         slot.isWaiting = coming.isToStart ||
+-                m_pSampler->wants() != WaxSampler::Wants::Nothing;
++                m_pSampler->wants() == WaxSampler::Wants::Start ||
++                m_pSampler->wants() == WaxSampler::Wants::Stop;
+         slot.beatsLeft = coming.isToStart ? 1 : m_pSampler->beatsLeft();
+     }
+     return slot;
+@@ -409,6 +527,16 @@ void WaxSamplerPad::show(const WaxParts* pParts) {
+     show(m_pFrom, m_from);
+     show(m_pLength, m_length);
+     show(m_pIn, m_pad.in());
+-    show(m_pState, static_cast<int>(pParts ? State::Part : m_pad.state()));
+-    show(m_pLamp, (pParts ? pParts->isOn(part()) : m_pad.isLit()) ? 1 : 0);
++    const double held = m_finger == Finger::OnShift ? m_heldFor / WaxPad::kShiftSeconds : 0;
++    show(m_pHeld, std::floor(std::min(held, 1.0) * kFillSteps) / kFillSteps);
++    if (!pParts) {
++        show(m_pState, static_cast<int>(m_pad.state()));
++        show(m_pLamp, m_pad.isLit() ? 1 : 0);
++        return;
++    }
++    const bool areReady = pParts->areReady();
++    show(m_pState, static_cast<int>(areReady ? State::Part : State::PartComing));
++    const bool isLit = areReady ? pParts->isOn(part())
++                                : std::fmod(m_clock, kFlashEvery) < kFlashSeconds;
++    show(m_pLamp, isLit ? 1 : 0);
+ }
+diff --git a/src/engine/wax/waxsamplerpad.h b/src/engine/wax/waxsamplerpad.h
+index 9e5d416..204417c 100644
+--- a/src/engine/wax/waxsamplerpad.h
++++ b/src/engine/wax/waxsamplerpad.h
+@@ -21,13 +21,20 @@ class WaxSwitches;
+ /// The button of a sampler, and what it shows (docs/live-loop.md).
+ ///
+ /// What a press does depends on what is in there. Empty, it takes a loop from the record on its
+-/// deck, or the one that the deck plays. A loop starts and stops with the bar, and a sample at
+-/// once. With SHIFT it is emptied.
++/// deck, or the one that the deck plays. A loop starts with the bar and stops at once, or as
++/// [Wax],pad_start and pad_stop say. In the place of the record it stops with the bar, for there
++/// that is back. A sample starts and stops at once.
+ ///
+-/// Once a loop has been taken apart its button can be held. Then the four of this side are its
+-/// drums, bass, vocals and the rest, until somebody leads back ([ChannelN],wax_parts_of): a press
+-/// turns one off or on, held it is so only for as long as that, and with SHIFT it is the only one
+-/// that is left.
++/// Held, a loop opens: the four of this side are its drums, bass, vocals and the rest, until
++/// somebody leads back ([ChannelN],wax_parts_of). A press turns one off or on, held it is so only
++/// for as long as that, and with SHIFT it is the only one that is left. Until somebody has taken the
++/// loop apart they do nothing. So a press on a loop counts as it is let go of, and a hold is never
++/// one, whether there are parts or not. It is for what the loop did as the finger came: what has
++/// stopped by itself meanwhile does not start again.
++///
++/// With SHIFT whatever plays stops at once, and nothing else happens to it. What does not play has
++/// to be held for a while ([SamplerN],wax_pad_held) to be gone. An empty one that is held gets back
++/// what was there last, if there is such a thing ([SamplerN],wax_pad_last).
+ ///
+ /// While the DJ holds a headphone CUE (WaxListen) a press starts whatever is in there at once, and
+ /// only for the DJ: until the next press, or until CUE is let go of. What the room hears already it
+@@ -52,6 +59,8 @@ class WaxSamplerPad final : public QObject {
+     void wasEmptied() {
+         m_isToBeEmpty = false;
+     }
++    /// Whether that can come back.
++    void setHasLast(bool on);
+ 
+     /// The audio thread, before every buffer: after the deck, and before anybody plays.
+     void goOn();
+@@ -60,13 +69,16 @@ class WaxSamplerPad final : public QObject {
+     /// What is in the sampler is to be gone, and it does not play any more. This comes from the
+     /// audio thread.
+     void isToBeEmptied();
++    /// What was there last is to be back. This too.
++    void isToComeBack();
+ 
+   private:
+     enum Event {
+         Press = 1,
+         Listen = 2, // it was pressed with a headphone CUE held
+-        LetGo = 3,
+-        Clear = 4,
++        Shift = 3,  // ... with SHIFT
++        LetGo = 4,
++        Clear = 5,
+     };
+ 
+     enum class Finger {
+@@ -75,6 +87,7 @@ class WaxSamplerPad final : public QObject {
+         OnLoop,     // it is a press only if it does not stay there
+         OnListened, // it is the end of the listening only if it does not stay there
+         OnHeard,    // the listening has begun with it
++        OnShift,    // if it stays there the sampler is emptied, or has again what was there last
+     };
+ 
+     enum class Listening {
+@@ -89,7 +102,10 @@ class WaxSamplerPad final : public QObject {
+     WaxParts* shownParts(const WaxDeck& deck) const;
+     int part() const;
+     void down(WaxDeck* pDeck, bool isToListen);
++    void downWithShift(WaxDeck* pDeck);
++    void stay(WaxDeck* pDeck);
+     void up(WaxDeck* pDeck);
++    bool canComeBack() const;
+     void press(WaxDeck* pDeck);
+     void clear(WaxDeck* pDeck);
+     bool isSomethingInIt() const;
+@@ -114,7 +130,9 @@ class WaxSamplerPad final : public QObject {
+     std::atomic<std::uint64_t> m_events;
+     bool m_isOn{};
+     Finger m_finger{Finger::None};
+-    double m_heldFor{}; // seconds
++    WaxPad::State m_found{}; // so it was as the finger came
++    double m_heldFor{};      // seconds
++    double m_clock{};
+     WaxParts* m_pTouched{};
+     Listening m_listening{Listening::No};
+     bool m_hasPlayed{}; // in the buffer before
+@@ -123,6 +141,7 @@ class WaxSamplerPad final : public QObject {
+     double m_length{};
+ 
+     std::unique_ptr<ControlPushButton> m_pPad;
++    std::unique_ptr<ControlPushButton> m_pShift;
+     std::unique_ptr<ControlPushButton> m_pClear;
+     std::unique_ptr<ControlObject> m_pState;
+     std::unique_ptr<ControlObject> m_pWhy;
+@@ -134,4 +153,6 @@ class WaxSamplerPad final : public QObject {
+     std::unique_ptr<ControlObject> m_pIn;
+     std::unique_ptr<ControlObject> m_pLamp;
+     std::unique_ptr<ControlObject> m_pCued; // it is in the headphones, whether the room hears it or not
++    std::unique_ptr<ControlObject> m_pHeld; // with SHIFT: so much of the time that it takes, 0 to 1
++    std::unique_ptr<ControlObject> m_pLast; // there is something that can come back
+ };
+diff --git a/src/engine/wax/waxtake.h b/src/engine/wax/waxtake.h
+index 8b93d09..c65ddcc 100644
+--- a/src/engine/wax/waxtake.h
++++ b/src/engine/wax/waxtake.h
+@@ -34,6 +34,8 @@ class WaxTake {
+         Busy = 5,     // the deck's own loop is just on its way to another pad
+         FaderUp = 6,  // there is something, but nobody can listen to it alone (WaxListen)
+         FaderUnknown = 7,
++        NoParts = 8, // nobody has taken the loop apart
++        Hold = 9,    // with SHIFT it has to stay there for a while
+     };
+ 
+     explicit WaxTake(const WaxHistory* pHistory);
+diff --git a/src/mixer/waxlooploader.cpp b/src/mixer/waxlooploader.cpp
+index 1c4d147..8ae050c 100644
+--- a/src/mixer/waxlooploader.cpp
++++ b/src/mixer/waxlooploader.cpp
+@@ -166,12 +166,30 @@ void WaxLoopLoader::addSampler(Sampler* pSampler) {
+             &BaseTrackPlayer::newTrackLoaded,
+             this,
+             [this, index](TrackPointer pTrack) { slotHolds(&m_slots[index], pTrack); });
+-    // It comes from the audio thread, and must not wait there.
++    // These come from the audio thread, and must not wait there.
++    const WaxSamplerPad* const pPad = pSampler->getEngineDeck()->waxSampler()->pad();
+     connect(
+-            pSampler->getEngineDeck()->waxSampler()->pad(),
++            pPad,
+             &WaxSamplerPad::isToBeEmptied,
+             this,
+-            [this, index] { empty(&m_slots[index]); },
++            [this, index] {
++                Slot& slot = m_slots[index];
++                if (slot.isHeld) {
++                    keepLast(&slot, slot.pSampler->getLoadedTrack());
++                }
++                empty(&slot);
++            },
++            Qt::QueuedConnection);
++    connect(
++            pPad,
++            &WaxSamplerPad::isToComeBack,
++            this,
++            [this, index] {
++                Slot& slot = m_slots[index];
++                if (slot.pLast && !slot.pSampler->getLoadedTrack()) {
++                    loadInto(&slot, slot.pLast);
++                }
++            },
+             Qt::QueuedConnection);
+     link();
+ }
+@@ -221,13 +239,24 @@ void WaxLoopLoader::load(const Source& source, const WaxStoredLoop& loop) {
+     slot.later = 0;
+     slot.pThrown = pTrack;
+     slot.isComing = true;
++    loadInto(&slot, pTrack);
++}
++
++// static
++void WaxLoopLoader::loadInto(Slot* pSlot, const TrackPointer& pTrack) {
+ #ifdef __STEM__
+-    slot.pSampler->slotLoadTrack(pTrack, mixxx::StemChannelSelection(), false);
++    pSlot->pSampler->slotLoadTrack(pTrack, mixxx::StemChannelSelection(), false);
+ #else
+-    slot.pSampler->slotLoadTrack(pTrack, false);
++    pSlot->pSampler->slotLoadTrack(pTrack, false);
+ #endif
+ }
+ 
++// static
++void WaxLoopLoader::keepLast(Slot* pSlot, const TrackPointer& pLast) {
++    pSlot->pLast = pLast;
++    pSlot->pSampler->getEngineDeck()->waxSampler()->pad()->setHasLast(pLast != nullptr);
++}
++
+ // Somebody may have filled it since the loop was thrown. If that was this deck, and what it threw
+ // there does not play, this is the same once more: shorter, as the needle was lifted.
+ bool WaxLoopLoader::isFreeFor(
+@@ -274,6 +303,7 @@ void WaxLoopLoader::slotHolds(Slot* pSlot, const TrackPointer& pTrack) {
+                 this, [this, index] { empty(&m_slots[index]); }, Qt::QueuedConnection);
+         return;
+     }
++    keepLast(pSlot, nullptr);
+     const QString group = pSlot->pSampler->getGroup();
+     EngineDeck* const pDeck = pSlot->pSampler->getEngineDeck();
+     WaxEncore::Loop loop = loopIn(*pTrack, group);
+diff --git a/src/mixer/waxlooploader.h b/src/mixer/waxlooploader.h
+index 5a3d265..cd7e944 100644
+--- a/src/mixer/waxlooploader.h
++++ b/src/mixer/waxlooploader.h
+@@ -60,6 +60,8 @@ class WaxLoopLoader : public QObject {
+         TrackPointer pThrown;
+         bool isComing{};
+         bool isHeld{}; // it is loaded, whatever it is
++        // What was in there until it was emptied.
++        TrackPointer pLast;
+         // While there is a loop in it.
+         std::optional<Settings> before;
+     };
+@@ -72,6 +74,8 @@ class WaxLoopLoader : public QObject {
+     void slotIsCleared(Slot* pSlot, const TrackPointer& pNext, const TrackPointer& pBefore);
+     void slotHolds(Slot* pSlot, const TrackPointer& pTrack);
+     void empty(Slot* pSlot);
++    static void keepLast(Slot* pSlot, const TrackPointer& pLast);
++    static void loadInto(Slot* pSlot, const TrackPointer& pTrack);
+     static void moveOne(Slot* pSlot);
+     WaxEncore::Loop loopIn(const Track& track, const QString& group) const;
+ 
+diff --git a/src/mixer/waxpartsloader.cpp b/src/mixer/waxpartsloader.cpp
+index 9914ce6..895196e 100644
+--- a/src/mixer/waxpartsloader.cpp
++++ b/src/mixer/waxpartsloader.cpp
+@@ -21,9 +21,10 @@ constexpr int kLookMillis = 500;
+ 
+ } // namespace
+ 
+-WaxPartsLoader::WaxPartsLoader(const QString& folder)
++WaxPartsLoader::WaxPartsLoader(const QString& folder, int patienceMillis)
+         : // Hidden: Mixxx would list the parts as tracks if it found them.
+           m_folder(QDir::cleanPath(folder) + QStringLiteral("/.parts")),
++          m_patienceMillis(patienceMillis),
+           m_pSwitches(WaxSwitches::get()),
+           m_areOn(m_pSwitches->haveParts()) {
+     m_look.setInterval(kLookMillis);
+@@ -107,8 +108,11 @@ void WaxPartsLoader::switched() {
+ }
+ 
+ void WaxPartsLoader::ask(Slot* pSlot) {
++    if (!isWaiting()) {
++        m_sinceAnswer.start();
++    }
+     pSlot->step = Step::Waiting;
+-    pSlot->pParts->show(WaxParts::State::Coming);
++    pSlot->pParts->show(isAnybodyThere() ? WaxParts::State::Coming : WaxParts::State::Failed);
+     m_look.start();
+     if (QFile::exists(file(pSlot->path, kAnswer))) {
+         return;
+@@ -134,17 +138,28 @@ void WaxPartsLoader::look() {
+             continue;
+         }
+         if (QFile::exists(file(slot.path, kAnswer))) {
++            m_sinceAnswer.start();
+             isWaiting = true;
+             if (!m_reading.isRunning()) {
+                 read(i);
+             }
+         } else if (QFile::exists(file(slot.path, kFailed))) {
++            m_sinceAnswer.start();
+             slot.step = Step::Done;
+             slot.pParts->show(WaxParts::State::Failed);
+         } else {
+             isWaiting = true;
+         }
+     }
++    const bool isAnybodyThere = this->isAnybodyThere();
++    if (std::exchange(m_wasAnybodyThere, isAnybodyThere) != isAnybodyThere) {
++        for (const Slot& slot : m_slots) {
++            if (slot.step == Step::Waiting) {
++                slot.pParts->show(
++                        isAnybodyThere ? WaxParts::State::Coming : WaxParts::State::Failed);
++            }
++        }
++    }
+     if (!isWaiting && std::exchange(m_isTidy, true)) {
+         m_look.stop();
+     }
+@@ -220,6 +235,16 @@ void WaxPartsLoader::removeFiles(const QString& path) const {
+     }
+ }
+ 
++bool WaxPartsLoader::isWaiting() const {
++    return std::any_of(m_slots.begin(), m_slots.end(), [](const Slot& slot) {
++        return slot.step == Step::Waiting;
++    });
++}
++
++bool WaxPartsLoader::isAnybodyThere() const {
++    return !m_sinceAnswer.hasExpired(m_patienceMillis);
++}
++
+ bool WaxPartsLoader::isWanted(const QString& path) const {
+     return std::any_of(m_slots.begin(), m_slots.end(), [&path](const Slot& slot) {
+         return slot.path == path;
+diff --git a/src/mixer/waxpartsloader.h b/src/mixer/waxpartsloader.h
+index e258ef3..623bc7b 100644
+--- a/src/mixer/waxpartsloader.h
++++ b/src/mixer/waxpartsloader.h
+@@ -1,5 +1,6 @@
+ #pragma once
+ 
++#include <QElapsedTimer>
+ #include <QFuture>
+ #include <QObject>
+ #include <QString>
+@@ -17,11 +18,17 @@ class WaxSwitches;
+ /// Another program takes a loop apart (djm-stems, see docs/live-loop-build.md). It is told so by a
+ /// file NAME.want in a folder beside the loops, and answers there with NAME.wav or NAME.failed. The
+ /// parts are as large as the loops, and are deleted as soon as no sampler has the loop any more.
++///
++/// If there is no answer for a long time nobody seems to be at work, and so it says that there are
++/// none. It goes on looking for them.
+ class WaxPartsLoader : public QObject {
+     Q_OBJECT
+   public:
++    /// One loop takes less than half a minute, and the next one has to wait for it.
++    static constexpr int kPatienceMillis = 90000;
++
+     /// The folder of the loops.
+-    explicit WaxPartsLoader(const QString& folder);
++    explicit WaxPartsLoader(const QString& folder, int patienceMillis = kPatienceMillis);
+     ~WaxPartsLoader() override;
+ 
+     /// In the order of their numbers.
+@@ -59,12 +66,17 @@ class WaxPartsLoader : public QObject {
+     QString file(const QString& path, const QString& kind) const;
+     void removeFiles(const QString& path) const;
+     bool isWanted(const QString& path) const;
++    bool isWaiting() const;
++    bool isAnybodyThere() const;
+ 
+     const QString m_folder;
++    const int m_patienceMillis;
+     const std::shared_ptr<WaxSwitches> m_pSwitches;
+     std::vector<Slot> m_slots;
+     bool m_areOn;
+     QTimer m_look;
++    QElapsedTimer m_sinceAnswer; // or since somebody has asked, if nobody was waiting
++    bool m_wasAnybodyThere{true};
+     bool m_isTidy{true};
+     QFuture<void> m_reading; // one after the other
+ };
+diff --git a/src/test/waxlooploader_test.cpp b/src/test/waxlooploader_test.cpp
+index 27550ae..5e42a52 100644
+--- a/src/test/waxlooploader_test.cpp
++++ b/src/test/waxlooploader_test.cpp
+@@ -120,6 +120,7 @@ TEST_F(WaxLoopLoaderTest, APartThatIsOffIsOffWhereverTheLoopIsRead) {
+     pWaxSampler->parts()->give(allOfItIs(WaxParts::Vocals,
+             m_pPlayerManager->getSampler(1)->getLoadedTrack()->getLocation()));
+     EXPECT_GT(loudestNow(3), 0.1f);
++    set("[Wax]", "parts_change", 0); // without an echo
+     set(kSampler, "wax_part_3", 0);
+     play(now() + 0.02);
+     EXPECT_EQ(0.0f, loudestNow(3 * 4 * 0.49)); // three times round
+@@ -166,6 +167,7 @@ TEST_F(WaxLoopLoaderTest, WhatIsInASamplerIsTakenApartForAsLongAsItIsThere) {
+     ASSERT_TRUE(QFile::remove(parts.filePath(name + QStringLiteral(".want"))));
+     ASSERT_TRUE(playUntil([] { return get(kSampler, "wax_parts") == 2; }, 60));
+     EXPECT_GT(loudestNow(3), 0.1f);
++    set("[Wax]", "parts_change", 0); // without an echo
+     set(kSampler, "wax_part_3", 0);
+     play(now() + 0.02);
+     EXPECT_LT(loudestNow(3), 1e-6f);
+diff --git a/src/test/waxpad_test.cpp b/src/test/waxpad_test.cpp
+index f295df3..d922972 100644
+--- a/src/test/waxpad_test.cpp
++++ b/src/test/waxpad_test.cpp
+@@ -168,6 +168,26 @@ TEST(WaxPadTest, RefusedItBlinksThreeTimesAndSaysWhy) {
+     EXPECT_EQ(State::Empty, pad.state());
+ }
+ 
++// One sees at once that it is about to go, or to come back.
++TEST(WaxPadTest, HeldWithShiftItBlinksUntilThatHappens) {
++    for (const bool isFull : {true, false}) {
++        WaxPad pad;
++        WaxPad::Slot slot = isFull ? loop() : empty();
++        light(&pad, slot, 0.1);
++        std::string seen;
++        for (int i = 0; i * kBuffer < 0.48; i++) {
++            slot.heldFor += kBuffer;
++            pad.next(slot, kBuffer);
++            if (i % 4 == 1) {
++                seen += pad.isLit() ? 'x' : '.';
++            }
++        }
++        EXPECT_EQ(isFull ? "......xxxxxx......xxxxxx" : "xxxxxx......xxxxxx......", seen);
++        slot.heldFor = 0;
++        EXPECT_EQ(isFull ? "xxxxx" : ".....", light(&pad, slot, 0.1));
++    }
++}
++
+ TEST(WaxPadTest, WithSomethingInItItCanBeRefusedToo) {
+     WaxPad pad;
+     light(&pad, loop(), 0.1);
+diff --git a/src/test/waxpads_test.cpp b/src/test/waxpads_test.cpp
+index 2beef33..0222f75 100644
+--- a/src/test/waxpads_test.cpp
++++ b/src/test/waxpads_test.cpp
+@@ -20,6 +20,7 @@
+ #include "engine/wax/waxpad.h"
+ #include "engine/wax/waxparts.h"
+ #include "engine/wax/waxsampler.h"
++#include "engine/wax/waxtake.h"
+ #include "mixer/playermanager.h"
+ #include "mixer/sampler.h"
+ #include "test/waxmixxxtest.h"
+@@ -46,6 +47,8 @@ class WaxPadsTest : public WaxMixxxTest {
+     void SetUp() override {
+         WaxMixxxTest::SetUp();
+         set("[Wax]", "follow", 1);
++        // One thing at a time: off is off.
++        set("[Wax]", "parts_change", 0);
+     }
+ 
+     void listen() override {
+@@ -92,13 +95,31 @@ class WaxPadsTest : public WaxMixxxTest {
+         press(number);
+         play(now() + 0.05);
+         letGo(number);
+-        play(now() + 0.011);
++        play(now() + 0.022); // until one sees it
+     }
+     void clear(int number) {
+         set(pad(number), "wax_pad_clear", 1);
+         set(pad(number), "wax_pad_clear", 0);
+         play(now() + 0.011);
+     }
++    static void pressWithShift(int number) {
++        set(pad(number), "wax_pad_shift", 1);
++    }
++    static void letGoWithShift(int number) {
++        set(pad(number), "wax_pad_shift", 0);
++    }
++    void tapWithShift(int number) {
++        pressWithShift(number);
++        play(now() + 0.05);
++        letGoWithShift(number);
++        play(now() + 0.011);
++    }
++    void holdWithShift(int number, double seconds) {
++        pressWithShift(number);
++        play(now() + seconds);
++        letGoWithShift(number);
++        play(now() + 0.011);
++    }
+     static State stateOf(int number) {
+         return static_cast<State>(static_cast<int>(get(pad(number), "wax_pad_state")));
+     }
+@@ -118,6 +139,10 @@ class WaxPadsTest : public WaxMixxxTest {
+                 WaxParts::Vocals, pSampler->getLoadedTrack()->getLocation()));
+         play(now() + 0.011);
+     }
++    void sayOfItsParts(int number, WaxParts::State state) {
++        m_pPlayerManager->getSampler(number - 1)->getEngineDeck()->waxSampler()->parts()->show(state);
++        play(now() + 0.011);
++    }
+     void fillWithParts(int number) {
+         fill(number, 4);
+         giveParts(number);
+@@ -233,6 +258,15 @@ class WaxPadsTest : public WaxMixxxTest {
+     std::array<int, kWatched> m_whys{};
+ };
+ 
++TEST_F(WaxPadsTest, WhoeverKnowsTheMixersShiftSaysSoByMidi) {
++    ControlObject* const pShift = ControlObject::getControl(ConfigKey("[Wax]", "shift"));
++    ASSERT_TRUE(pShift);
++    pShift->setValueFromMidi(MidiOpCode::NoteOn, 127);
++    EXPECT_EQ(1, pShift->get());
++    pShift->setValueFromMidi(MidiOpCode::NoteOn, 0);
++    EXPECT_EQ(0, pShift->get());
++}
++
+ TEST_F(WaxPadsTest, ItTakesFromTheRecordAndNobodyHearsThat) {
+     beginBar();
+     EXPECT_EQ(1, get(kDeck, "wax_can_take"));
+@@ -276,7 +310,31 @@ TEST_F(WaxPadsTest, WhoeverDrawsItKnowsWhatTheRecordLooksLikeThere) {
+     EXPECT_LT(100, pLane->peaks.at(from / WaxPeaks::kFramesPerPeak + 1).all);
+ }
+ 
+-TEST_F(WaxPadsTest, ReadyItStartsOnTheNextOneAndStopsWithTheBar) {
++TEST_F(WaxPadsTest, ReadyItStartsOnTheNextOneAndStopsAtOnce) {
++    beginBar();
++    playTo(31.9);
++    fill(1, 8);
++    playTo(45.3);
++    tap(1);
++    EXPECT_EQ(State::Starting, stateOf(1));
++    playTo(57.4);
++    EXPECT_EQ(State::Playing, stateOf(1));
++    tap(1);
++    EXPECT_EQ(State::Ready, stateOf(1));
++    playTo(61.5);
++    for (int i = 48; i < 58; i++) {
++        EXPECT_EQ(i % 4 + 1, kickOf(1, i)) << i;
++    }
++    EXPECT_EQ(0, loudest(1, 57.7, 61.5));
++    EXPECT_TRUE(isRecord(29, 61.5));
++    // And from its one again.
++    tap(1);
++    playTo(66);
++    EXPECT_EQ(1, kickOf(1, 64));
++}
++
++TEST_F(WaxPadsTest, ItCanBeToldToStopWithTheBar) {
++    set("[Wax]", "pad_stop", 0);
+     beginBar();
+     playTo(31.9);
+     fill(1, 8);
+@@ -311,6 +369,24 @@ TEST_F(WaxPadsTest, ReadyItStartsOnTheNextOneAndStopsWithTheBar) {
+     EXPECT_EQ(1, kickOf(1, 64));
+ }
+ 
++// As if it had been playing all the time, and somebody had turned it up.
++TEST_F(WaxPadsTest, ItCanBeToldToStartAtOnce) {
++    set("[Wax]", "pad_start", 1);
++    beginBar();
++    playTo(31.9);
++    fill(1, 4);
++    playTo(49.6);
++    tap(1);
++    EXPECT_EQ(State::Playing, stateOf(1));
++    playTo(54.5);
++    for (int i = 50; i < 54; i++) {
++        EXPECT_EQ(i % 4 + 1, kickOf(1, i)) << i;
++    }
++    tap(1);
++    playTo(55.5);
++    EXPECT_EQ(0, loudest(1, 54.8, 55.5));
++}
++
+ // The equalizers that Mixxx has on a deck by default hold it back by more than a millisecond.
+ TEST_F(WaxPadsTest, WithItsRecordItSoundsAsOne) {
+     const auto pManifest = m_pEffectsManager->getBackendManager()->getManifest(
+@@ -350,7 +426,8 @@ TEST_F(WaxPadsTest, PressedAgainInTimeItDoesNotStart) {
+     playTo(46);
+     EXPECT_EQ(State::Ready, stateOf(1));
+     EXPECT_EQ(0, loudest(1, 41, 46));
+-    // Pressed twice while it plays it stops at once.
++    // Told to stop with the bar it stops at once if it is pressed twice.
++    set("[Wax]", "pad_stop", 0);
+     tap(1);
+     playTo(49.3);
+     EXPECT_EQ(State::Playing, stateOf(1));
+@@ -464,7 +541,7 @@ TEST_F(WaxPadsTest, PressedWhileItIsStoredItStartsOnceItIsThere) {
+     EXPECT_EQ(State::Ready, stateOf(2));
+ }
+ 
+-TEST_F(WaxPadsTest, WithShiftItIsEmptyWhateverItDoes) {
++TEST_F(WaxPadsTest, ClearedItIsEmptyWhateverItDoes) {
+     beginBar();
+     const int filesBefore = files();
+     set(kDeck, "wax_loop_size", 4);
+@@ -490,6 +567,7 @@ TEST_F(WaxPadsTest, WithShiftItIsEmptyWhateverItDoes) {
+     }
+     EXPECT_EQ(filesBefore, files());
+     // Ready, about to start, playing, about to stop. The loops themselves are kept.
++    set("[Wax]", "pad_stop", 0);
+     for (int number = 1; number <= 4; number++) {
+         fill(number, 4);
+     }
+@@ -554,6 +632,23 @@ TEST_F(WaxPadsTest, TappedWhileTheDeckLoopsTheLoopGoesOnInThePad) {
+     EXPECT_TRUE(isRecord(52.1, 55));
+ }
+ 
++TEST_F(WaxPadsTest, PressedTwiceTheRecordIsBackAtOnce) {
++    beginBar();
++    playTo(36.1);
++    loop(4);
++    tap(1);
++    ASSERT_TRUE(playUntilItIs(State::Playing, 1));
++    playTo(49.3);
++    tap(1);
++    ASSERT_EQ(State::Stopping, stateOf(1));
++    tap(1);
++    EXPECT_EQ(State::Ready, stateOf(1));
++    playTo(51.5);
++    EXPECT_EQ(3, kickAt(m_deck, 50));
++    EXPECT_TRUE(isRecord(50.1, 51.5));
++    EXPECT_EQ(0, loudest(1, 49.8, 51.5));
++}
++
+ TEST_F(WaxPadsTest, HeldItGetsACopyAndTheDeckLoopsOn) {
+     beginBar();
+     playTo(36.1);
+@@ -631,6 +726,7 @@ TEST_F(WaxPadsTest, OnePadAtATimeGetsTheDecksLoop) {
+ }
+ 
+ TEST_F(WaxPadsTest, AnOldLoopFromTheLibraryStartsAndStopsLikeANewOne) {
++    set("[Wax]", "pad_stop", 0);
+     beginBar();
+     playTo(31.9);
+     fill(1, 4);
+@@ -657,6 +753,7 @@ TEST_F(WaxPadsTest, AnOldLoopFromTheLibraryStartsAndStopsLikeANewOne) {
+ 
+ // Where the DJ says it is later is the right one, and the loops were counted wrong like the record.
+ TEST_F(WaxPadsTest, WhenTheOneIsSaidLaterItsLoopsStayAndTheirOneIsThere) {
++    set("[Wax]", "pad_stop", 0);
+     playTo(30.05);
+     set(kDeck, "wax_count_set", 1); // that was a three
+     playTo(31);
+@@ -1145,7 +1242,7 @@ TEST_F(WaxPadsTest, HeldTheFourOfThemAreThePartsOfItsLoop) {
+     EXPECT_EQ(State::Empty, stateOf(4));
+ }
+ 
+-TEST_F(WaxPadsTest, WithPartsATapCountsWhenItIsLetGo) {
++TEST_F(WaxPadsTest, ATapOnALoopCountsWhenItIsLetGo) {
+     beginBar();
+     fillWithParts(1);
+     const double one = 4 * std::ceil(beat() / 4) + 4;
+@@ -1156,17 +1253,83 @@ TEST_F(WaxPadsTest, WithPartsATapCountsWhenItIsLetGo) {
+     letGo(1);
+     play(now() + 0.02);
+     EXPECT_EQ(State::Starting, stateOf(1));
+-    playTo(one + 0.5);
+-    EXPECT_EQ(State::Playing, stateOf(1));
+     playTo(one + 2.5);
+-    tap(1);
+-    EXPECT_EQ(State::Stopping, stateOf(1));
+-    playTo(one + 4.5);
++    press(1);
++    play(now() + 0.1);
++    EXPECT_EQ(State::Playing, stateOf(1));
++    letGo(1);
++    play(now() + 0.03);
+     EXPECT_EQ(State::Ready, stateOf(1));
+     EXPECT_EQ(0, get(kDeck, "wax_parts_of"));
+-    // All of it was heard.
+     EXPECT_EQ(1, kickOf(1, one));
+-    EXPECT_EQ(4, kickOf(1, one + 3));
++    EXPECT_EQ(3, kickOf(1, one + 2));
++}
++
++// The finger was there in time, and that is what the DJ means. Until it is gone again takes a third of
++// a beat.
++TEST_F(WaxPadsTest, ATapIsAsLateAsTheFingerWas) {
++    set("[Wax]", "pad_stop", 0);
++    beginBar();
++    fill(1, 4);
++    const double one = 4 * std::ceil(beat() / 4) + 4;
++    const auto tapSlowly = [this](double beat) {
++        playTo(beat);
++        press(1);
++        play(now() + 0.17);
++        letGo(1);
++        play(now() + 0.022);
++    };
++    tapSlowly(one + 0.15);
++    EXPECT_EQ(State::Playing, stateOf(1));
++    playTo(one + 7.5);
++    for (int i = 1; i < 8; i++) {
++        EXPECT_EQ(i % 4 + 1, kickOf(1, one + i)) << i;
++    }
++    tapSlowly(one + 8.15);
++    EXPECT_EQ(State::Ready, stateOf(1));
++    // It was there too late.
++    tapSlowly(one + 12.4);
++    EXPECT_EQ(State::Starting, stateOf(1));
++    playTo(one + 16.5);
++    EXPECT_EQ(State::Playing, stateOf(1));
++    tapSlowly(one + 20.4);
++    EXPECT_EQ(State::Stopping, stateOf(1));
++}
++
++// What the finger has come for may have happened by the time it is gone, or not be possible any more.
++TEST_F(WaxPadsTest, ATapIsForWhatThePadDidAsTheFingerCame) {
++    set("[Wax]", "pad_stop", 0);
++    beginBar();
++    fill(1, 4);
++    double one = 4 * std::ceil(beat() / 4) + 4;
++    playTo(one - 2);
++    tap(1);
++    playTo(one + 1);
++    ASSERT_EQ(State::Playing, stateOf(1));
++    tap(1);
++    ASSERT_EQ(State::Stopping, stateOf(1));
++    // It is to stop at once, and while the finger is there its bar is over. That is no start.
++    playTo(one + 3.9);
++    press(1);
++    playTo(one + 4.1);
++    letGo(1);
++    play(now() + 0.05);
++    EXPECT_EQ(State::Ready, stateOf(1));
++    playTo(one + 9);
++    EXPECT_EQ(State::Ready, stateOf(1));
++    EXPECT_EQ(0, loudest(1, one + 4.2, one + 9));
++    // It is not to start, and while the finger is there it does.
++    one += 12;
++    tap(1);
++    ASSERT_EQ(State::Starting, stateOf(1));
++    playTo(one - 0.1);
++    press(1);
++    playTo(one + 0.1);
++    letGo(1);
++    play(now() + 0.05);
++    EXPECT_EQ(State::Ready, stateOf(1));
++    playTo(one + 5);
++    EXPECT_EQ(0, loudest(1, one + 0.4, one + 5));
+ }
+ 
+ TEST_F(WaxPadsTest, AHoldNeitherStartsNorStopsItWhereverInTheBarItIs) {
+@@ -1236,6 +1399,28 @@ TEST_F(WaxPadsTest, APressTurnsAPartOffAtOnceAndTheNextOneOnAgain) {
+     EXPECT_EQ(State::Empty, stateOf(4));
+ }
+ 
++TEST_F(WaxPadsTest, APartThatIsTurnedOffRingsOut) {
++    playWithParts(1); // it was all vocals
++    set("[Wax]", "parts_change", 2);
++    const double one = 4 * std::ceil(beat() / 4);
++    playTo(one + 7.9);
++    tap(3);
++    playTo(one + 16.5);
++    // The last kick that was heard is back again and again, three quarters of a beat later.
++    const auto hit = [&](double beat) { return loudest(1, one + beat - 0.02, one + beat + 0.1); };
++    const float whole = hit(7);
++    EXPECT_GT(hit(8.5) / whole, 0.04); // without its weight
++    EXPECT_LT(hit(8.5) / whole, 0.3);
++    EXPECT_NEAR(0.5, hit(9.25) / hit(8.5), 0.2);
++    EXPECT_GT(hit(10), 0);
++    // Before that there is next to nothing, and after four beats nothing at all.
++    EXPECT_LT(loudest(1, one + 8, one + 8.4) / whole, 0.1);
++    EXPECT_EQ(0, loudest(1, one + 12, one + 16.5));
++    tap(3);
++    playTo(one + 21.5);
++    EXPECT_EQ(1, kickOf(1, one + 20));
++}
++
+ TEST_F(WaxPadsTest, HeldForLongerAPartIsOffForAsLongAsThat) {
+     playWithParts(1);
+     press(3);
+@@ -1257,38 +1442,107 @@ TEST_F(WaxPadsTest, HeldForLongerAPartIsOffForAsLongAsThat) {
+ 
+ TEST_F(WaxPadsTest, WithShiftOnlyThatPartIsLeft) {
+     playWithParts(1);
+-    clear(2);
++    pressWithShift(2);
++    play(now() + 0.011);
+     EXPECT_EQ(0, get(pad(1), "wax_part_1"));
+     EXPECT_EQ(1, get(pad(1), "wax_part_2"));
+     EXPECT_EQ(0, get(pad(1), "wax_part_3"));
+     EXPECT_EQ(0, get(pad(1), "wax_part_4"));
+-    clear(4);
++    letGoWithShift(2);
++    tapWithShift(4);
+     EXPECT_EQ(0, get(pad(1), "wax_part_2"));
+     EXPECT_EQ(1, get(pad(1), "wax_part_4"));
+-    clear(4);
++    tapWithShift(4);
+     for (const char* const part : {"wax_part_1", "wax_part_2", "wax_part_3", "wax_part_4"}) {
+         EXPECT_EQ(1, get(pad(1), part)) << part;
+     }
+-    clear(1);
++    // Held for as long as one likes: nothing is emptied.
++    holdWithShift(1, 1.5);
+     clear(1);
+     play(now() + 0.5);
+-    // Nothing is emptied.
+     EXPECT_EQ(1, get(pad(1), "track_loaded"));
+     EXPECT_EQ(1, get(pad(1), "play"));
+     EXPECT_EQ(1, get(kDeck, "wax_parts_of"));
+ }
+ 
+-TEST_F(WaxPadsTest, WithoutPartsAHoldIsAPress) {
++// They take some seconds to come. Held until then, it does nothing that would be heard.
++TEST_F(WaxPadsTest, ThePageIsThereBeforeThePartsAre) {
++    beginBar();
++    fill(1, 4);
++    ASSERT_EQ(static_cast<int>(WaxParts::State::Coming), get(pad(1), "wax_parts"));
++    playTo(4 * std::ceil(beat() / 4) + 1);
++    tap(1);
++    ASSERT_TRUE(playUntilItIs(State::Playing, 1));
++    press(1);
++    play(now() + 0.45);
++    EXPECT_EQ(1, get(kDeck, "wax_parts_of"));
++    letGo(1);
++    play(now() + 0.05);
++    for (int number = 1; number <= 4; number++) {
++        EXPECT_EQ(State::PartComing, stateOf(number)) << number;
++    }
++    // Nothing can be turned off yet.
++    tap(3);
++    tapWithShift(2);
++    holdWithShift(1, 1.5);
++    EXPECT_EQ(1, get(kDeck, "wax_parts_of"));
++    EXPECT_EQ(1, get(pad(1), "play"));
++    for (const char* const part : {"wax_part_1", "wax_part_2", "wax_part_3", "wax_part_4"}) {
++        EXPECT_EQ(1, get(pad(1), part)) << part;
++    }
++    // Here they are, and the page is still open.
++    giveParts(1);
++    EXPECT_EQ(1, get(kDeck, "wax_parts_of"));
++    EXPECT_EQ(State::Part, stateOf(1));
++    EXPECT_EQ(1, get(pad(4), "wax_pad_lamp"));
++    tap(3);
++    EXPECT_EQ(0, get(pad(1), "wax_part_3"));
++}
++
++TEST_F(WaxPadsTest, WithoutAnyPartsAHoldSaysSoAndThatIsAll) {
++    beginBar();
++    fill(1, 4);
++    sayOfItsParts(1, WaxParts::State::Failed);
++    const auto hold = [this] {
++        press(1);
++        play(now() + 0.5);
++        EXPECT_EQ(static_cast<int>(WaxTake::Why::NoParts), get(pad(1), "wax_pad_why"));
++        play(now() + 0.1);
++        letGo(1);
++        play(now() + 2);
++        EXPECT_EQ(0, get(kDeck, "wax_parts_of"));
++    };
++    hold();
++    EXPECT_EQ(State::Ready, stateOf(1));
++    tap(1);
++    ASSERT_TRUE(playUntilItIs(State::Playing, 1));
++    hold();
++    EXPECT_EQ(State::Playing, stateOf(1));
++    // And if it turns out only after the page was opened, that is closed again.
++    sayOfItsParts(1, WaxParts::State::Coming);
++    press(1);
++    play(now() + 0.45);
++    letGo(1);
++    EXPECT_EQ(1, get(kDeck, "wax_parts_of"));
++    sayOfItsParts(1, WaxParts::State::Failed);
++    EXPECT_EQ(0, get(kDeck, "wax_parts_of"));
++    EXPECT_EQ(State::Playing, stateOf(1));
++}
++
++// Then there is nothing to wait for.
++TEST_F(WaxPadsTest, WithThePartsSwitchedOffAPressCountsAtOnce) {
++    set("[Wax]", "parts", 0);
+     beginBar();
+-    fill(1, 4); // and nobody has taken that apart yet
++    fill(1, 4);
+     const double one = 4 * std::ceil(beat() / 4) + 4;
+     playTo(one - 1.5);
+     press(1);
+-    play(now() + 0.02);
++    play(now() + 0.011);
+     EXPECT_EQ(State::Starting, stateOf(1));
+     playTo(one + 0.5);
+     EXPECT_EQ(State::Playing, stateOf(1));
+-    // If they come while a finger is on it that is no hold either.
++    // If they come while a finger is on it that is no hold.
++    set("[Wax]", "parts", 1);
+     giveParts(1);
+     playTo(one + 2);
+     letGo(1);
+@@ -1297,6 +1551,200 @@ TEST_F(WaxPadsTest, WithoutPartsAHoldIsAPress) {
+     EXPECT_EQ(0, get(kDeck, "wax_parts_of"));
+ }
+ 
++// --- SHIFT
++
++// The mixer's SHIFT stays on if it is pressed twice, and by itself if its button bounces.
++TEST_F(WaxPadsTest, WithShiftATapEmptiesNothing) {
++    beginBar();
++    fill(1, 4);
++    fill(2, 4);
++    loadAndWait(m_pPlayerManager->getSampler(2), song());
++    // Ready, and a sample. Each of them says what would empty it.
++    for (const int number : {1, 3}) {
++        SCOPED_TRACE(number);
++        const State before = stateOf(number);
++        tapWithShift(number);
++        EXPECT_EQ(State::Refused, stateOf(number));
++        EXPECT_EQ(static_cast<int>(WaxTake::Why::Hold), get(pad(number), "wax_pad_why"));
++        holdWithShift(number, 0.6);
++        play(now() + 1);
++        EXPECT_EQ(before, stateOf(number));
++        EXPECT_EQ(0, get(pad(number), "play"));
++        EXPECT_EQ(1, get(pad(number), "track_loaded"));
++    }
++    // About to start: it does not. However long the finger stays there.
++    playTo(4 * std::ceil(beat() / 4) + 0.5);
++    tap(1);
++    ASSERT_EQ(State::Starting, stateOf(1));
++    holdWithShift(1, 2);
++    EXPECT_EQ(State::Ready, stateOf(1));
++    EXPECT_EQ(0, get(pad(1), "play"));
++    // Playing: it stops, and not only when it is let go of.
++    tap(1);
++    ASSERT_TRUE(playUntilItIs(State::Playing, 1));
++    playTo(4 * std::ceil(beat() / 4) + 2.3);
++    const double off = beat();
++    pressWithShift(1);
++    play(now() + 0.03);
++    EXPECT_EQ(State::Ready, stateOf(1));
++    play(now() + 2);
++    letGoWithShift(1);
++    play(now() + 0.5);
++    EXPECT_EQ(State::Ready, stateOf(1));
++    EXPECT_EQ(0, loudest(1, off + 0.1, beat()));
++    EXPECT_EQ(4, get(pad(1), "wax_loop"));
++    tap(3);
++    ASSERT_EQ(1, get(pad(3), "play"));
++    holdWithShift(3, 2);
++    EXPECT_EQ(0, get(pad(3), "play"));
++    EXPECT_EQ(State::Sample, stateOf(3));
++    // What it takes is not there yet: that is dropped.
++    set(kDeck, "wax_loop_size", 8);
++    tap(4);
++    ASSERT_EQ(State::Taking, stateOf(4));
++    tapWithShift(4);
++    EXPECT_EQ(State::Empty, stateOf(4));
++    play(now() + 6);
++    EXPECT_EQ(State::Empty, stateOf(4));
++}
++
++TEST_F(WaxPadsTest, HeldWithShiftItIsEmptyAndHeldAgainItIsBack) {
++    beginBar();
++    const int filesBefore = files();
++    fill(1, 4);
++    turnKnob(pad(1), 0.3);
++    play(now() + 0.05);
++    const double level = get(pad(1), "pregain");
++    EXPECT_EQ(0, get(pad(1), "wax_pad_held"));
++    pressWithShift(1);
++    play(now() + 0.4);
++    EXPECT_NEAR(0.5, get(pad(1), "wax_pad_held"), 0.05);
++    EXPECT_EQ(State::Ready, stateOf(1));
++    play(now() + 0.35);
++    EXPECT_EQ(State::Ready, stateOf(1));
++    EXPECT_NEAR(0.94, get(pad(1), "wax_pad_held"), 0.05);
++    play(now() + 0.1);
++    EXPECT_EQ(State::Empty, stateOf(1));
++    EXPECT_EQ(0, get(pad(1), "wax_pad_held"));
++    // The finger is still there, and that is not the next one.
++    play(now() + 2);
++    EXPECT_EQ(State::Empty, stateOf(1));
++    EXPECT_EQ(0, get(pad(1), "track_loaded"));
++    EXPECT_EQ(1, get(pad(1), "wax_pad_last"));
++    letGoWithShift(1);
++    play(now() + 0.1);
++    tapWithShift(1);
++    play(now() + 1);
++    EXPECT_EQ(State::Empty, stateOf(1));
++    // There it is again, as loud as it was.
++    holdWithShift(1, 0.85);
++    ASSERT_TRUE(playUntilItIs(State::Ready, 1, 3));
++    EXPECT_EQ(4, get(pad(1), "wax_loop"));
++    EXPECT_EQ(0, get(pad(1), "wax_pad_last"));
++    EXPECT_NEAR(level, get(pad(1), "pregain"), 1e-3);
++    EXPECT_EQ(filesBefore + 1, files());
++    tap(1);
++    ASSERT_TRUE(playUntilItIs(State::Playing, 1));
++    const double one = 4 * std::ceil(beat() / 4);
++    playTo(one + 3.5);
++    EXPECT_EQ(2, kickOf(1, one + 1, level));
++}
++
++TEST_F(WaxPadsTest, OnlyWhatWasThereLastComesBack) {
++    beginBar();
++    // There was nothing.
++    holdWithShift(1, 1);
++    play(now() + 1);
++    EXPECT_EQ(State::Empty, stateOf(1));
++    EXPECT_EQ(0, get(pad(1), "wax_pad_last"));
++    fill(1, 4);
++    holdWithShift(1, 1);
++    EXPECT_EQ(1, get(pad(1), "wax_pad_last"));
++    // Something else has taken its place.
++    fill(1, 8);
++    EXPECT_EQ(0, get(pad(1), "wax_pad_last"));
++    holdWithShift(1, 1);
++    play(now() + 0.5);
++    holdWithShift(1, 1);
++    ASSERT_TRUE(playUntilItIs(State::Ready, 1, 3));
++    EXPECT_EQ(8, get(pad(1), "wax_loop"));
++    // What was dropped before it was there is nothing that could come back.
++    set(kDeck, "wax_loop_size", 4);
++    playTo(4 * std::ceil(beat() / 4) + 0.2);
++    tap(2);
++    while (get(pad(2), "wax_pad_fill") < 1) {
++        play(now() + 0.011);
++    }
++    tapWithShift(2);
++    play(now() + 2);
++    EXPECT_EQ(State::Empty, stateOf(2));
++    EXPECT_EQ(0, get(pad(2), "wax_pad_last"));
++}
++
++// SHIFT was on without anybody meaning it. The pad says what it would do then, and the next press is
++// for the sample.
++TEST_F(WaxPadsTest, ASampleStartsAlsoWhileThePadSaysSomethingElse) {
++    beginBar();
++    loadAndWait(m_pPlayerManager->getSampler(0), song());
++    tapWithShift(1);
++    ASSERT_EQ(State::Refused, stateOf(1));
++    tap(1);
++    EXPECT_EQ(1, get(pad(1), "play"));
++    play(now() + 1);
++    EXPECT_EQ(1, get(pad(1), "play"));
++}
++
++TEST_F(WaxPadsTest, WhatWasThereLastStaysThatIfTheNextOneIsDropped) {
++    beginBar();
++    fill(1, 4);
++    holdWithShift(1, 1);
++    ASSERT_EQ(1, get(pad(1), "wax_pad_last"));
++    set(kDeck, "wax_loop_size", 8);
++    playTo(4 * std::ceil(beat() / 4) + 0.2);
++    tap(1);
++    // It is dropped while the sampler loads it.
++    Sampler* const pSampler = m_pPlayerManager->getSampler(0);
++    bool isLoading = false;
++    const auto connection = QObject::connect(pSampler,
++            &BaseTrackPlayer::loadingTrack,
++            pSampler,
++            [&isLoading](TrackPointer pNew) { isLoading = isLoading || pNew; });
++    while (!isLoading) {
++        play(now() + 0.011);
++        ASSERT_LT(beat(), 60);
++    }
++    QObject::disconnect(connection);
++    pressWithShift(1);
++    play(now() + 0.011);
++    letGoWithShift(1);
++    play(now() + 2);
++    EXPECT_EQ(State::Empty, stateOf(1));
++    EXPECT_EQ(0, get(pad(1), "track_loaded"));
++    EXPECT_EQ(1, get(pad(1), "wax_pad_last"));
++    holdWithShift(1, 1);
++    ASSERT_TRUE(playUntilItIs(State::Ready, 1, 3));
++    EXPECT_EQ(4, get(pad(1), "wax_loop"));
++}
++
++// The mixer sends another number with SHIFT, and that can be let go of before the pad is, or pressed
++// after it.
++TEST_F(WaxPadsTest, WhicheverIsLetGoOfFirstThePadIsNotHeldAnyMore) {
++    beginBar();
++    fillWithParts(1);
++    pressWithShift(1);
++    play(now() + 0.3);
++    letGo(1);
++    play(now() + 2);
++    EXPECT_EQ(State::Ready, stateOf(1));
++    EXPECT_EQ(1, get(pad(1), "track_loaded"));
++    EXPECT_EQ(0, get(pad(1), "wax_pad_held"));
++    press(1);
++    play(now() + 0.2);
++    letGoWithShift(1);
++    play(now() + 2);
++    EXPECT_EQ(0, get(kDeck, "wax_parts_of"));
++}
++
+ TEST_F(WaxPadsTest, WhenTheLoopIsGoneThePadsAreWhatTheyWere) {
+     playWithParts(1);
+     // For nobody.
+@@ -1548,6 +1996,7 @@ TEST_F(WaxPadsListenTest, ItBeginsAtOnceWhereverInTheBarThatIs) {
+         const int next = static_cast<int>(std::ceil(from));
+         EXPECT_EQ(next % 4 + 1, kickAt(m_phones, next));
+         tap(1);
++        play(now() + 0.05);
+         EXPECT_EQ(State::Ready, stateOf(1));
+         EXPECT_EQ(0, get(pad(1), "play"));
+     }
+@@ -1617,6 +2066,7 @@ TEST_F(WaxPadsListenTest, OneAtATimeAndPressedAgainNotAnyMore) {
+ }
+ 
+ TEST_F(WaxPadsListenTest, WhatTheRoomHearsItGoesOnHearing) {
++    set("[Wax]", "pad_stop", 0);
+     beginBar();
+     fill(1, 4);
+     closeFader();
+@@ -1848,6 +2298,8 @@ TEST_F(WaxPadsListenTest, WhatIsPressedWithTheCueHeldIsNeverForTheRoom) {
+     press(1);
+     holdCue();
+     play(now() + 0.05);
++    letGo(1);
++    play(now() + 0.03);
+     EXPECT_EQ(State::Starting, stateOf(1));
+ }
+ 
+diff --git a/src/test/waxparts_test.cpp b/src/test/waxparts_test.cpp
+index 76eda6d..ab12239 100644
+--- a/src/test/waxparts_test.cpp
++++ b/src/test/waxparts_test.cpp
+@@ -13,6 +13,7 @@
+ 
+ #include "control/controlobject.h"
+ #include "engine/wax/waxhandover.h"
++#include "engine/wax/waxround.h"
+ #include "test/mixxxtest.h"
+ 
+ namespace {
+@@ -20,7 +21,15 @@ namespace {
+ const QString kGroup = QStringLiteral("[Sampler3]");
+ constexpr SINT kFrames = 20000;
+ constexpr SINT kFade = 240; // 5 ms
+-constexpr std::array kFrequencies{61.0, 97.0, 530.0, 2100.0};
++constexpr SINT kBeat = 4000;
++constexpr SINT kStart = WaxRound::kBefore; // there the loop begins in its file
++// About 61, 98, 528 and 2102 Hz, and as it goes round each of them just goes on.
++constexpr std::array kPeriods{15, 24, 130, 517};
++constexpr std::array kFrequencies{
++        kPeriods[0] * 48000.0 / (kFrames - kStart),
++        kPeriods[1] * 48000.0 / (kFrames - kStart),
++        kPeriods[2] * 48000.0 / (kFrames - kStart),
++        kPeriods[3] * 48000.0 / (kFrames - kStart)};
+ 
+ /// What this part sounds like: a tone of its own.
+ CSAMPLE toneAt(int part, SINT frame, int side) {
+@@ -65,20 +74,87 @@ class WaxPartsTest : public MixxxTest {
+     }
+     void give() {
+         m_parts.give(makeSound());
+-        m_parts.goOn();
++        goOn();
++    }
++    void goOn(bool isPlaying = true) {
++        m_parts.goOn(kBeat, m_change, isPlaying);
++    }
++    /// It is stopped, and for longer than it takes to fade out.
++    void rest() {
++        goOn(false);
++        goOn(false);
++    }
++    std::vector<CSAMPLE> piece(SINT first, SINT frames) {
++        std::vector<CSAMPLE> sound(
++                m_loop.begin() + 2 * first, m_loop.begin() + 2 * (first + frames));
++        m_parts.apply(first, frames, sound.data(), false);
++        return sound;
+     }
+     /// What a player gets that reads the loop from `first` on.
+     std::vector<CSAMPLE> read(SINT first, SINT frames, SINT buffer = 256) {
+         std::vector<CSAMPLE> out;
+         for (SINT at = first; at < first + frames; at += buffer) {
+-            const SINT now = std::min(buffer, first + frames - at);
+-            std::vector<CSAMPLE> piece(m_loop.begin() + 2 * at, m_loop.begin() + 2 * (at + now));
+-            m_parts.goOn();
+-            m_parts.apply(at, now, piece.data(), false);
+-            out.insert(out.end(), piece.begin(), piece.end());
++            goOn();
++            const std::vector<CSAMPLE> sound = piece(at, std::min(buffer, first + frames - at));
++            out.insert(out.end(), sound.begin(), sound.end());
+         }
+         return out;
+     }
++    /// ... and one that goes round and round, as a player does it: as it turns it reads what comes
++    /// before the loop too, and fades to that.
++    std::vector<CSAMPLE> round(SINT frames, SINT buffer = 256) {
++        std::vector<CSAMPLE> out;
++        while (static_cast<SINT>(out.size() / 2) < frames) {
++            goOn();
++            const SINT now = std::min(buffer, kFrames - m_at);
++            std::vector<CSAMPLE> sound = piece(m_at, now);
++            m_at += now;
++            if (m_at == kFrames) {
++                m_at = kStart;
++                const std::vector<CSAMPLE> other = piece(kStart - now, now);
++                for (SINT i = 0; i < now; i++) {
++                    const CSAMPLE in = (static_cast<CSAMPLE>(i) + 0.5f) / static_cast<CSAMPLE>(now);
++                    for (int side = 0; side < 2; side++) {
++                        CSAMPLE& x = sound[2 * i + side];
++                        x += in * (other[2 * i + side] - x);
++                    }
++                }
++            }
++            out.insert(out.end(), sound.begin(), sound.end());
++        }
++        return out;
++    }
++    /// How much there is of this part's tone, 1 being all of it: in so many frames from there on.
++    static double share(int part, const std::vector<CSAMPLE>& sound, SINT first, SINT frames) {
++        double sine = 0;
++        double cosine = 0;
++        for (SINT i = first; i < first + frames; i++) {
++            const double angle = 2 * M_PI * kFrequencies[part] * static_cast<double>(i) / 48000;
++            // Towards the ends of the piece less and less, or the other tones would be in it too.
++            const double weight = 1 -
++                    std::cos(2 * M_PI * (static_cast<double>(i - first) + 0.5) /
++                            static_cast<double>(frames));
++            sine += weight * sound[2 * i] * std::sin(angle);
++            cosine += weight * sound[2 * i] * std::cos(angle);
++        }
++        return 2 * std::hypot(sine, cosine) / static_cast<double>(frames) / 0.2;
++    }
++    /// The largest step from one frame to the next that there is beside the other parts' tones.
++    static double largestStep(const std::vector<CSAMPLE>& sound) {
++        double most = 0;
++        for (std::size_t i = 2; i < sound.size(); i++) {
++            most = std::max(most, static_cast<double>(std::abs(sound[i] - sound[i - 2])));
++        }
++        return most;
++    }
++    /// The sharpest bend there is: a step of 0.01 is one of 0.01, and a slow tone has hardly any.
++    static double sharpestBend(const std::vector<CSAMPLE>& sound) {
++        double most = 0;
++        for (std::size_t i = 4; i < sound.size(); i++) {
++            most = std::max(most, std::abs(sound[i] - 2.0 * sound[i - 2] + sound[i - 4]));
++        }
++        return most;
++    }
+     /// Of these parts, less or more what floats cannot say.
+     static void expectOnly(const std::vector<int>& parts, SINT first, const std::vector<CSAMPLE>& sound) {
+         ASSERT_FALSE(sound.empty());
+@@ -94,62 +170,265 @@ class WaxPartsTest : public MixxxTest {
+     }
+ 
+     WaxParts m_parts;
++    WaxParts::Change m_change{WaxParts::Change::Cut};
++    SINT m_at{kStart};
+     std::vector<CSAMPLE> m_loop;
+ };
+ 
+ TEST_F(WaxPartsTest, WithAllOfThemItIsTheLoopItself) {
+-    const std::vector<CSAMPLE> before = read(100, 5000);
+-    EXPECT_EQ(std::vector(m_loop.begin() + 200, m_loop.begin() + 10200), before);
++    const std::vector<CSAMPLE> before = read(kStart + 100, 5000);
++    const auto there = m_loop.begin() + 2 * (kStart + 100);
++    EXPECT_EQ(std::vector(there, there + 10000), before);
+     give();
+-    EXPECT_EQ(before, read(100, 5000));
++    EXPECT_EQ(before, read(kStart + 100, 5000));
+     turn(WaxParts::Vocals, false);
+-    read(0, 3000);
++    read(kStart, 3000);
+     turn(WaxParts::Vocals, true);
+-    read(0, 3000);
+-    EXPECT_EQ(before, read(100, 5000)); // and not nearly
++    read(kStart, 3000);
++    EXPECT_EQ(before, read(kStart + 100, 5000)); // and not nearly
+ }
+ 
+ TEST_F(WaxPartsTest, WhatIsOffIsNotInIt) {
+     give();
+     turn(WaxParts::Vocals, false);
+-    read(0, kFade);
+-    expectOnly({WaxParts::Drums, WaxParts::Bass, WaxParts::Other}, 1000, read(1000, 5000));
++    read(kStart, kFade);
++    expectOnly({WaxParts::Drums, WaxParts::Bass, WaxParts::Other}, kStart + 1000, read(kStart + 1000, 5000));
+     turn(WaxParts::Vocals, true);
+     turn(WaxParts::Other, false);
+-    read(0, kFade);
+-    expectOnly({WaxParts::Drums, WaxParts::Bass, WaxParts::Vocals}, 1000, read(1000, 5000));
++    read(kStart, kFade);
++    expectOnly({WaxParts::Drums, WaxParts::Bass, WaxParts::Vocals}, kStart + 1000, read(kStart + 1000, 5000));
+     turn(WaxParts::Drums, false);
+     turn(WaxParts::Vocals, false);
+-    read(0, kFade);
+-    expectOnly({WaxParts::Bass}, 1000, read(1000, 5000));
++    read(kStart, kFade);
++    expectOnly({WaxParts::Bass}, kStart + 1000, read(kStart + 1000, 5000));
+     turn(WaxParts::Bass, false);
+-    read(0, kFade);
+-    expectOnly({}, 1000, read(1000, 5000));
++    read(kStart, kFade);
++    expectOnly({}, kStart + 1000, read(kStart + 1000, 5000));
+     turn(WaxParts::Other, true);
+-    read(0, kFade);
+-    expectOnly({WaxParts::Other}, 1000, read(1000, 5000));
++    read(kStart, kFade);
++    expectOnly({WaxParts::Other}, kStart + 1000, read(kStart + 1000, 5000));
+ }
+ 
+ TEST_F(WaxPartsTest, ItFadesWhateverTheBufferIs) {
+     give();
+     for (const SINT buffer : {1, 7, 64, 240, 256, 1024}) {
+         turn(WaxParts::Bass, true);
+-        read(0, 2 * kFade);
++        read(kStart, 2 * kFade);
+         turn(WaxParts::Bass, false);
+-        const std::vector<CSAMPLE> sound = read(3000, 1000, buffer);
++        constexpr SINT kThere = kStart + 3000;
++        const std::vector<CSAMPLE> sound = read(kThere, 1000, buffer);
+         for (SINT i = 0; i < 1000; i++) {
+             const double left = std::max(0.0, 1 - static_cast<double>(i + 1) / kFade);
+-            const double off = m_loop[2 * (3000 + i)] - sound[2 * i];
+-            ASSERT_NEAR((1 - left) * toneAt(WaxParts::Bass, 3000 + i, 0), off, 1e-4)
++            const double off = m_loop[2 * (kThere + i)] - sound[2 * i];
++            ASSERT_NEAR((1 - left) * toneAt(WaxParts::Bass, kThere + i, 0), off, 1e-4)
+                     << "frame " << i << ", buffers of " << buffer;
+         }
+     }
+ }
+ 
++TEST_F(WaxPartsTest, AFadeTakesABeat) {
++    give();
++    m_change = WaxParts::Change::Fade;
++    round(3 * kBeat);
++    turn(WaxParts::Vocals, false);
++    std::vector<CSAMPLE> sound = round(2 * kBeat);
++    EXPECT_NEAR(0.75, share(WaxParts::Vocals, sound, 0, kBeat / 2), 0.05);
++    EXPECT_NEAR(0.25, share(WaxParts::Vocals, sound, kBeat / 2, kBeat / 2), 0.05);
++    EXPECT_NEAR(0, share(WaxParts::Vocals, sound, kBeat, kBeat), 0.01);
++    EXPECT_NEAR(1, share(WaxParts::Other, sound, 0, kBeat), 0.02);
++    turn(WaxParts::Vocals, true);
++    sound = round(2 * kBeat);
++    EXPECT_NEAR(0.25, share(WaxParts::Vocals, sound, 0, kBeat / 2), 0.05);
++    EXPECT_NEAR(0.75, share(WaxParts::Vocals, sound, kBeat / 2, kBeat / 2), 0.05);
++    EXPECT_NEAR(1, share(WaxParts::Vocals, sound, kBeat, kBeat), 0.02);
++}
++
++// It is gone at once, and comes back three quarters of a beat later, softer every time.
++TEST_F(WaxPartsTest, WhatIsTurnedOffRingsOut) {
++    constexpr SINT kLater = kBeat * 3 / 4;
++    for (const int part : {WaxParts::Vocals, WaxParts::Other}) {
++        SCOPED_TRACE(part);
++        give();
++        m_change = WaxParts::Change::Echo;
++        const std::vector<CSAMPLE> before = round(3 * kBeat);
++        turn(part, false);
++        const std::vector<CSAMPLE> sound = round(6 * kBeat);
++        // It is not the sound itself that is left, but what it was before.
++        double last = 1;
++        for (int i = 0; i < 4; i++) {
++            const double now = share(part, sound, i * kLater, kLater);
++            EXPECT_LT(now, 0.6 * last) << i;
++            EXPECT_GT(now, 0.25 * last) << i;
++            last = now;
++        }
++        EXPECT_NEAR(0, share(part, sound, 4 * kBeat, 2 * kBeat), 1e-4);
++        // The others do not mind.
++        EXPECT_NEAR(1, share(WaxParts::Drums, sound, 0, 4 * kBeat), 0.02);
++        EXPECT_NEAR(1,
++                share(part == WaxParts::Vocals ? WaxParts::Other : WaxParts::Vocals,
++                        sound,
++                        0,
++                        4 * kBeat),
++                0.02);
++        // Nowhere a tick, also where the loop goes round and where the echo does.
++        std::vector<CSAMPLE> all(before);
++        all.insert(all.end(), sound.begin(), sound.end());
++        EXPECT_LT(largestStep(all), 1.1 * largestStep(before));
++        // On again it comes in over half a beat.
++        turn(part, true);
++        const std::vector<CSAMPLE> again = round(2 * kBeat);
++        EXPECT_NEAR(0.5, share(part, again, 0, kBeat / 2), 0.1);
++        EXPECT_NEAR(1, share(part, again, kBeat / 2, kBeat), 0.02);
++    }
++}
++
++TEST_F(WaxPartsTest, OnlyWhatWasHeardOfItRingsOut) {
++    give();
++    m_change = WaxParts::Change::Echo;
++    turn(WaxParts::Vocals, false);
++    round(5 * kBeat);
++    m_change = WaxParts::Change::Cut;
++    turn(WaxParts::Vocals, true);
++    round(kBeat / 4);
++    m_change = WaxParts::Change::Echo;
++    turn(WaxParts::Vocals, false);
++    // The quarter of a beat of it comes back when it is due, and until then there is nothing.
++    const std::vector<CSAMPLE> sound = round(kBeat * 3 / 4);
++    EXPECT_NEAR(0, share(WaxParts::Vocals, sound, kFade, kBeat / 2 - kFade), 0.02);
++    EXPECT_GT(share(WaxParts::Vocals, sound, kBeat / 2, kBeat / 4), 0.3);
++}
++
++// Turned off right before a beat, the one before that is what rings out. It is the same with the loop
++// on a deck.
++TEST_F(WaxPartsTest, AWholeBeatOfItRingsOut) {
++    // So much louder than the rest of it is the last quarter of the beat's first round.
++    const auto lastOfTheFirst = [this](SINT heard) {
++        give();
++        m_change = WaxParts::Change::Cut;
++        turn(WaxParts::Vocals, false);
++        round(2 * kBeat);
++        turn(WaxParts::Vocals, true);
++        round(heard);
++        m_change = WaxParts::Change::Echo;
++        turn(WaxParts::Vocals, false);
++        const std::vector<CSAMPLE> sound = round(kBeat * 3 / 4);
++        return share(WaxParts::Vocals, sound, kBeat / 2, kBeat / 4) /
++                share(WaxParts::Vocals, sound, 0, kBeat / 2);
++    };
++    // The first quarter of the beat is there for the second time then, and half as loud. This tone is
++    // about as far into its period by that.
++    EXPECT_NEAR(1.5, lastOfTheFirst(kBeat) / lastOfTheFirst(kBeat * 3 / 4), 0.1);
++}
++
++TEST_F(WaxPartsTest, WhatRingsOutIsNotTooLoud) {
++    give();
++    m_change = WaxParts::Change::Echo;
++    round(3 * kBeat);
++    for (CSAMPLE& x : m_loop) {
++        x *= 1.24f; // four tones of 0.2 each are as loud as it gets
++    }
++    turn(WaxParts::Vocals, false);
++    for (const CSAMPLE x : round(4 * kBeat)) {
++        ASSERT_LE(std::abs(x), 1);
++    }
++}
++
++TEST_F(WaxPartsTest, TwoOfThemRingOutTogether) {
++    give();
++    m_change = WaxParts::Change::Echo;
++    round(3 * kBeat);
++    turn(WaxParts::Vocals, false);
++    round(kBeat / 2);
++    turn(WaxParts::Other, false);
++    const std::vector<CSAMPLE> sound = round(5 * kBeat);
++    EXPECT_GT(share(WaxParts::Vocals, sound, kBeat / 4, kBeat / 2), 0.1);
++    EXPECT_GT(share(WaxParts::Other, sound, kBeat / 4, kBeat / 2), 0.3);
++    EXPECT_NEAR(0, share(WaxParts::Vocals, sound, 4 * kBeat, kBeat), 1e-4);
++    EXPECT_NEAR(0, share(WaxParts::Other, sound, 4 * kBeat, kBeat), 1e-4);
++}
++
++// Two fingers are never down at the same moment, and one may go while another one still rings.
++TEST_F(WaxPartsTest, OneAfterTheOtherAndNothingTicks) {
++    give();
++    turn(WaxParts::Other, false); // that one would be louder than any tick
++    round(3 * kBeat);
++    m_change = WaxParts::Change::Echo;
++    const double usual = sharpestBend(round(3 * kBeat));
++    ASSERT_LT(usual, 0.002);
++    for (const SINT later : {SINT{0}, kBeat / 10, kBeat / 3, kBeat, 2 * kBeat, 3 * kBeat}) {
++        for (const int first : {WaxParts::Vocals, WaxParts::Bass}) {
++            SCOPED_TRACE(testing::Message() << later << " frames after part " << first);
++            turn(first, false);
++            std::vector<CSAMPLE> sound = round(later);
++            turn(WaxParts::Drums, false);
++            const std::vector<CSAMPLE> rest = round(6 * kBeat);
++            sound.insert(sound.end(), rest.begin(), rest.end());
++            EXPECT_LT(sharpestBend(sound), 2 * usual);
++            turn(first, true);
++            turn(WaxParts::Drums, true);
++            round(2 * kBeat);
++        }
++    }
++}
++
++// Off, on and off again before the first one has come back, and so on.
++TEST_F(WaxPartsTest, DrumsOnItsButtonNothingTicks) {
++    give();
++    turn(WaxParts::Other, false);
++    round(3 * kBeat);
++    m_change = WaxParts::Change::Echo;
++    const double usual = sharpestBend(round(3 * kBeat));
++    std::vector<CSAMPLE> sound;
++    for (int i = 0; i < 24; i++) {
++        turn(WaxParts::Bass, i % 2 == 1);
++        const std::vector<CSAMPLE> piece = round(kBeat / 5 + 100 * i);
++        sound.insert(sound.end(), piece.begin(), piece.end());
++    }
++    EXPECT_LT(sharpestBend(sound), 2 * usual);
++    EXPECT_GT(share(WaxParts::Bass, round(kBeat), 0, kBeat), 0.5); // and it is on again
++}
++
++// What was turned while nobody heard it is so from the first frame on, and nothing of the last time
++// is left.
++TEST_F(WaxPartsTest, AfterARestThereIsNothingToFade) {
++    for (const auto change :
++            {WaxParts::Change::Cut, WaxParts::Change::Fade, WaxParts::Change::Echo}) {
++        SCOPED_TRACE(static_cast<int>(change));
++        give();
++        m_change = change;
++        round(3 * kBeat);
++        turn(WaxParts::Vocals, false);
++        round(64, 64);
++        rest();
++        turn(WaxParts::Other, false);
++        rest();
++        m_at = kStart;
++        expectOnly({WaxParts::Drums, WaxParts::Bass}, kStart, round(kBeat));
++    }
++}
++
++// The parts are switched off: that is no time for a fade.
++TEST_F(WaxPartsTest, WithoutPartsTheLoopIsWholeAtOnce) {
++    for (const auto change : {WaxParts::Change::Fade, WaxParts::Change::Echo}) {
++        SCOPED_TRACE(static_cast<int>(change));
++        give();
++        m_change = change;
++        round(3 * kBeat);
++        turn(WaxParts::Vocals, false);
++        round(change == WaxParts::Change::Echo ? kBeat / 4 : 2 * kBeat);
++        m_parts.retire();
++        // Nor for what still rings of it: soon after this there is nobody any more who could play that.
++        read(kStart, 4 * kFade);
++        const std::vector<CSAMPLE> sound = round(2 * kBeat);
++        EXPECT_NEAR(1, share(WaxParts::Vocals, sound, 0, kBeat / 2), 0.02);
++        EXPECT_NEAR(1, share(WaxParts::Vocals, sound, kBeat, kBeat), 0.02);
++    }
++}
++
+ TEST_F(WaxPartsTest, OutsideOfTheFileThereIsNothing) {
+     give();
+     turn(WaxParts::Drums, false);
+-    read(0, kFade);
++    read(kStart, kFade);
+     std::vector<CSAMPLE> silence(2 * 600, 0.0f);
+     m_parts.apply(-1000, 600, silence.data(), false);
+     m_parts.apply(kFrames, 600, silence.data(), false);
+@@ -167,20 +446,21 @@ TEST_F(WaxPartsTest, OutsideOfTheFileThereIsNothing) {
+ TEST_F(WaxPartsTest, Backwards) {
+     give();
+     turn(WaxParts::Vocals, false);
+-    read(0, kFade);
++    read(kStart, kFade);
+     // The last frame first, and the left side is still the left one.
+     std::vector<CSAMPLE> piece;
+-    for (SINT frame = 4999; frame >= 4000; frame--) {
++    constexpr SINT kThere = kStart + 4000;
++    for (SINT frame = kThere + 999; frame >= kThere; frame--) {
+         piece.push_back(m_loop[2 * frame]);
+         piece.push_back(m_loop[2 * frame + 1]);
+     }
+-    m_parts.apply(4000, 1000, piece.data(), true);
++    m_parts.apply(kThere, 1000, piece.data(), true);
+     std::vector<CSAMPLE> forwards;
+     for (SINT i = 999; i >= 0; i--) {
+         forwards.push_back(piece[2 * i]);
+         forwards.push_back(piece[2 * i + 1]);
+     }
+-    expectOnly({WaxParts::Drums, WaxParts::Bass, WaxParts::Other}, 4000, forwards);
++    expectOnly({WaxParts::Drums, WaxParts::Bass, WaxParts::Other}, kThere, forwards);
+ }
+ 
+ TEST_F(WaxPartsTest, OfTheNextLoopAllAreOn) {
+@@ -191,7 +471,7 @@ TEST_F(WaxPartsTest, OfTheNextLoopAllAreOn) {
+     give();
+     EXPECT_TRUE(m_parts.areReady());
+     turn(WaxParts::Bass, false);
+-    read(0, kFade);
++    read(kStart, kFade);
+     EXPECT_NE(m_loop, read(0, kFrames));
+     m_parts.give(nullptr);
+     for (int part = 1; part <= WaxParts::kParts; part++) {
+diff --git a/src/test/waxpartsloader_test.cpp b/src/test/waxpartsloader_test.cpp
+index 7e32170..c1aa14c 100644
+--- a/src/test/waxpartsloader_test.cpp
++++ b/src/test/waxpartsloader_test.cpp
+@@ -17,11 +17,13 @@
+ 
+ #include "control/controlobject.h"
+ #include "engine/wax/waxparts.h"
++#include "engine/wax/waxround.h"
+ #include "test/mixxxtest.h"
+ 
+ namespace {
+ 
+-constexpr SINT kFrames = 3000;
++constexpr SINT kFrames = WaxRound::kBefore + 3000;
++constexpr double kBeat = 750;
+ 
+ /// Three samplers, and pi/stems is played by the test.
+ class WaxPartsLoaderTest : public MixxxTest {
+@@ -32,8 +34,9 @@ class WaxPartsLoaderTest : public MixxxTest {
+         QDir().mkpath(m_folder);
+         open();
+     }
+-    void open() {
+-        m_pLoader = std::make_unique<WaxPartsLoader>(m_folder);
++    void open(int patienceMillis = 60000) {
++        m_pLoader.reset();
++        m_pLoader = std::make_unique<WaxPartsLoader>(m_folder, patienceMillis);
+         for (WaxParts& parts : m_parts) {
+             m_pLoader->addSampler(&parts);
+         }
+@@ -97,7 +100,7 @@ class WaxPartsLoaderTest : public MixxxTest {
+     }
+     /// The audio thread has them.
+     bool areThere(int number) {
+-        m_parts[number - 1].goOn();
++        m_parts[number - 1].goOn(kBeat, WaxParts::Change::Echo, true);
+         return m_parts[number - 1].areReady();
+     }
+ 
+@@ -142,6 +145,37 @@ TEST_F(WaxPartsLoaderTest, IfThereAreNoneItSaysSo) {
+     EXPECT_TRUE(waitForState(2, 2));
+ }
+ 
++// The other program is not there, or does nothing. Whoever waits for it is told so after a while, and
++// if it does answer then, that is fine as well.
++TEST_F(WaxPartsLoaderTest, IfNobodyAnswersItSaysSoToo) {
++    open(1500);
++    m_pLoader->want(0, loop(kA), kFrames, true);
++    m_pLoader->want(1, loop(kB), kFrames, true);
++    EXPECT_FALSE(wait([] { return stateOf(1) != 1 || stateOf(2) != 1; }, 1000));
++    answer(kA);
++    ASSERT_TRUE(waitForState(2, 1));
++    // That was a sign of life. It does them one after the other.
++    EXPECT_FALSE(wait([] { return stateOf(2) != 1; }, 1000));
++    ASSERT_TRUE(wait([] { return stateOf(2) == 3; }, 1500));
++    EXPECT_TRUE(has(kB + kWant));
++    EXPECT_FALSE(wait([] { return stateOf(2) != 3; }, 700));
++    // The next one need not wait for that.
++    const QString c = kB + QStringLiteral(" (2)");
++    m_pLoader->want(2, loop(c), kFrames, true);
++    EXPECT_EQ(3, stateOf(3));
++    answer(kB);
++    ASSERT_TRUE(waitForState(2, 2));
++    EXPECT_TRUE(areThere(2));
++    EXPECT_TRUE(waitForState(1, 3));
++    answer(c);
++    ASSERT_TRUE(waitForState(2, 3));
++    // And a long time later somebody asks again.
++    EXPECT_FALSE(wait([] { return false; }, 1700));
++    m_pLoader->want(0, loop(kA + QStringLiteral(" (2)")), kFrames, true);
++    EXPECT_EQ(1, stateOf(1));
++    EXPECT_FALSE(wait([] { return stateOf(1) != 1; }, 1000));
++}
++
+ TEST_F(WaxPartsLoaderTest, WhatIsThereAlreadyIsNotMadeAgain) {
+     write(kA + kWav);
+     m_pLoader->want(0, loop(kA), kFrames, false);
+@@ -270,8 +304,8 @@ TEST_F(WaxPartsLoaderTest, SwitchedOffWhatIsMissingFadesIn) {
+         // Each of them is a quarter of it.
+         const auto hear = [this] {
+             std::vector<CSAMPLE> sound(2 * 480, 1);
+-            m_parts[0].goOn();
+-            m_parts[0].apply(0, 480, sound.data(), false);
++            m_parts[0].goOn(kBeat, WaxParts::Change::Cut, true);
++            m_parts[0].apply(WaxRound::kBefore, 480, sound.data(), false);
+             return sound;
+         };
+         ASSERT_EQ(1, hear().back());
+diff --git a/src/test/wwaxpad_test.cpp b/src/test/wwaxpad_test.cpp
+index 2194cc7..cdfdc46 100644
+--- a/src/test/wwaxpad_test.cpp
++++ b/src/test/wwaxpad_test.cpp
+@@ -52,7 +52,7 @@ class WWaxPadTest : public MixxxTest {
+     WWaxPadTest()
+             : m_touchShift(ConfigKey(QStringLiteral("[Controls]"), QStringLiteral("touch_shift"))),
+               m_pad(ConfigKey(kPad, QStringLiteral("wax_pad"))),
+-              m_clear(ConfigKey(kPad, QStringLiteral("wax_pad_clear"))) {
++              m_padShift(ConfigKey(kPad, QStringLiteral("wax_pad_shift"))) {
+         for (const QString& name : {QStringLiteral("wax_pad_state"),
+                      QStringLiteral("wax_pad_why"),
+                      QStringLiteral("wax_pad_beats"),
+@@ -62,6 +62,8 @@ class WWaxPadTest : public MixxxTest {
+                      QStringLiteral("wax_pad_in"),
+                      QStringLiteral("wax_pad_lamp"),
+                      QStringLiteral("wax_pad_cued"),
++                     QStringLiteral("wax_pad_held"),
++                     QStringLiteral("wax_pad_last"),
+                      QStringLiteral("wax_loop"),
+                      QStringLiteral("wax_parts"),
+                      QStringLiteral("wax_part_1"),
+@@ -161,7 +163,7 @@ class WWaxPadTest : public MixxxTest {
+ 
+     ControlPushButton m_touchShift;
+     ControlPushButton m_pad;
+-    ControlPushButton m_clear;
++    ControlPushButton m_padShift;
+     std::map<QString, std::unique_ptr<ControlObject>> m_controls;
+     std::unique_ptr<ControlObject> m_pCanTake;
+     std::unique_ptr<ControlObject> m_pPartsOf;
+@@ -201,12 +203,78 @@ TEST_F(WWaxPadTest, SaysWhyThereIsNothing) {
+             {4, "not kept"},
+             {5, "busy"},
+             {6, "fader up"},
+-            {7, "fader?"}};
++            {7, "fader?"},
++            {8, "no stems"},
++            {9, "hold: empty"}};
+     for (const auto& [why, expected] : words) {
+         set(QStringLiteral("wax_pad_why"), why);
+         EXPECT_QSTRING_EQ(expected, m_pWidget->words());
+         EXPECT_QSTRING_EQ("", m_pWidget->length());
+     }
++    // Empty it is, and something can come back.
++    set(QStringLiteral("wax_pad_last"), 1);
++    EXPECT_QSTRING_EQ("hold: back", m_pWidget->words());
++}
++
++// The mixer's SHIFT can be on without anybody meaning it.
++TEST_F(WWaxPadTest, WithShiftItSaysWhatAPressWouldDo) {
++    hold(makeLoop());
++    set(QStringLiteral("wax_pad_in"), 3);
++    const auto shift = [](bool isOn) {
++        ControlObject::set(ConfigKey(QStringLiteral("[Wax]"), QStringLiteral("shift")), isOn ? 1 : 0);
++    };
++    const QRect words(30, 2, 120, 16);
++    setState(State::Ready);
++    EXPECT_EQ(0, count(picture(), kTaking, words));
++    shift(true);
++    EXPECT_LT(20, count(picture(), kTaking, words));
++    const std::vector<std::pair<State, QString>> expected{{State::Ready, "hold: empty"},
++            {State::Sample, "hold: empty"},
++            {State::Starting, "stop"},
++            {State::Playing, "stop"},
++            {State::Stopping, "stop"},
++            {State::Listening, "stop"},
++            {State::Taking, "drop"},
++            {State::Empty, "empty"},
++            {State::Part, "only drums"}};
++    for (const auto& [state, words] : expected) {
++        setState(state);
++        EXPECT_QSTRING_EQ(words, m_pWidget->words());
++    }
++    setState(State::Sample);
++    set(QStringLiteral("play"), 1);
++    EXPECT_QSTRING_EQ("stop", m_pWidget->words());
++    set(QStringLiteral("play"), 0);
++    setState(State::Empty);
++    set(QStringLiteral("wax_pad_last"), 1);
++    EXPECT_QSTRING_EQ("hold: back", m_pWidget->words());
++    shift(false);
++    EXPECT_QSTRING_EQ("empty", m_pWidget->words());
++    setState(State::Ready);
++    EXPECT_QSTRING_EQ("ready", m_pWidget->words());
++    EXPECT_EQ(0, count(picture(), kTaking, words));
++}
++
++TEST_F(WWaxPadTest, HeldWithShiftItFillsUpUntilItIsEmpty) {
++    hold(makeLoop());
++    setState(State::Ready);
++    set(QStringLiteral("wax_pad_held"), 0.5);
++    EXPECT_QSTRING_EQ("emptying", m_pWidget->words());
++    const QRect bottom(0, 62, 240, 8);
++    const auto filled = [&](int from, int to) {
++        return static_cast<double>(count(picture(), kTaking, QRect(from, 62, to - from, 8))) / ((to - from) * 8);
++    };
++    EXPECT_LT(0.9, filled(5, 115));
++    EXPECT_EQ(0, filled(125, 235));
++    set(QStringLiteral("wax_pad_held"), 0.9);
++    EXPECT_LT(0.9, filled(125, 210));
++    set(QStringLiteral("wax_pad_held"), 0);
++    EXPECT_EQ(0, filled(5, 235));
++    setState(State::Empty);
++    set(QStringLiteral("wax_pad_last"), 1);
++    set(QStringLiteral("wax_pad_held"), 0.5);
++    EXPECT_QSTRING_EQ("coming back", m_pWidget->words());
++    EXPECT_LT(0.9, filled(5, 115));
+ }
+ 
+ TEST_F(WWaxPadTest, OfAnotherSampleItSaysTheName) {
+@@ -259,18 +327,34 @@ TEST_F(WWaxPadTest, ATouchIsAPress) {
+     letGo.addMouseRelease(Qt::LeftButton);
+     letGo.simulate(m_pWidget);
+     EXPECT_EQ(0, m_pad.get());
+-    EXPECT_EQ(0, m_clear.get());
++    EXPECT_EQ(0, m_padShift.get());
+ }
+ 
+-TEST_F(WWaxPadTest, WithShiftItIsEmptied) {
++// As it is at the mixer, where it is held until the pad is empty.
++TEST_F(WWaxPadTest, WithShiftATouchIsAPressWithThat) {
+     QTestEventList press;
+     press.addMousePress(Qt::RightButton);
+     press.simulate(m_pWidget);
+-    EXPECT_EQ(1, m_clear.get());
++    EXPECT_EQ(1, m_padShift.get());
++    EXPECT_EQ(0, m_pad.get());
+     QTestEventList letGo;
+     letGo.addMouseRelease(Qt::RightButton);
+     letGo.simulate(m_pWidget);
+-    EXPECT_EQ(0, m_clear.get());
++    EXPECT_EQ(0, m_padShift.get());
++    EXPECT_EQ(0, m_pad.get());
++}
++
++// It does what it says.
++TEST_F(WWaxPadTest, WhileTheMixersShiftIsOnATouchIsAPressWithThat) {
++    const ConfigKey shift(QStringLiteral("[Wax]"), QStringLiteral("shift"));
++    ControlObject::set(shift, 1);
++    touch(QPoint(100, 40));
++    EXPECT_EQ(1, m_padShift.get());
++    EXPECT_EQ(0, m_pad.get());
++    // And it is the same one that is let go of.
++    ControlObject::set(shift, 0);
++    letGo();
++    EXPECT_EQ(0, m_padShift.get());
+     EXPECT_EQ(0, m_pad.get());
+ }
+ 
+@@ -594,48 +678,109 @@ TEST_F(WWaxPadTest, TheFirstOneLeadsBackToTheLoops) {
+     EXPECT_EQ(1, second.get());
+ }
+ 
+-TEST_F(WWaxPadTest, FourLettersSayWhetherItsPartsAreReady) {
++// In the order of the pads that stand for them, and nobody has to look for them.
++TEST_F(WWaxPadTest, FourLampsSayWhichOfItsPartsAreOn) {
+     hold(makeLoop());
+     setState(State::Ready);
+     for (int part = 1; part <= 4; part++) {
+         set(QStringLiteral("wax_part_%1").arg(part), 1);
+     }
+-    // In the corner, in place of the picture.
+-    const auto letter = [this](int number) { return m_pWidget->letter(number - 1); };
+-    EXPECT_TRUE(QRect(170, 45, 68, 25).contains(letter(1).united(letter(4))));
+-    QImage image = picture();
+-    EXPECT_LT(30, count(image, kReady, letter(4))); // there is only that
++    const QImage without = picture();
++    const auto lamp = [this](int number) { return m_pWidget->lamp(number - 1); };
++    for (int number = 1; number <= 4; number++) {
++        EXPECT_NEAR(60 * number - 30, lamp(number).center().x(), 5);
++        EXPECT_LE(50, lamp(number).width());
++        EXPECT_LE(16, lamp(number).height());
++        EXPECT_TRUE(m_pWidget->rect().contains(lamp(number)));
++    }
++    // So much of it has this colour, and so bright is what is in it.
++    const auto share = [&](const QImage& image, int number, const QColor& color) {
++        const QRect place = lamp(number);
++        return static_cast<double>(count(image, color, place)) / (place.width() * place.height());
++    };
+     const auto expect = [&](const char* pExpected) {
+         const QImage image = picture();
+         for (int number = 1; number <= 4; number++) {
+-            // Its strokes are thin.
+-            int brightest = 0;
+-            int dark = 0;
+-            const QRect place = letter(number);
+-            for (int y = place.top(); y <= place.bottom(); y++) {
+-                for (int x = place.left(); x <= place.right(); x++) {
+-                    const int red = image.pixelColor(x, y).red();
+-                    brightest = std::max(brightest, red);
+-                    dark += red == 0 ? 1 : 0;
+-                }
+-            }
+-            const QColor color = pExpected[number - 1] == 'x' ? kReady : kDim;
+-            EXPECT_NEAR(color.red(), brightest, color.red() / 10) << number;
+-            EXPECT_LT(place.width() * place.height() / 3, dark) << number;
++            SCOPED_TRACE(number);
++            const bool isOn = pExpected[number - 1] == 'x';
++            EXPECT_EQ(isOn, share(image, number, kReady) > 0.02);
++            EXPECT_EQ(!isOn, share(image, number, Qt::black) > 0.5);
++            EXPECT_EQ(!isOn, share(image, number, kDim) > 0.02);
+         }
++        // The picture is above them, and as it was.
++        const QRect above(4, 22, 232, lamp(1).top() - 24);
++        EXPECT_LT(0.2, static_cast<double>(count(image, kReady, above)) / above.width() / above.height());
+     };
+-    set(QStringLiteral("wax_parts"), 1);
+-    expect("....");
+     set(QStringLiteral("wax_parts"), 2);
+     expect("xxxx");
+     set(QStringLiteral("wax_part_3"), 0);
+     expect("xx.x");
++    set(QStringLiteral("wax_part_1"), 0);
++    expect(".x.x");
+     set(QStringLiteral("wax_part_3"), 1);
+-    // There will be none.
++    set(QStringLiteral("wax_part_1"), 1);
++    // There will be none: then there is only the picture.
+     set(QStringLiteral("wax_parts"), 3);
+-    image = picture();
++    EXPECT_EQ(without, picture());
+     set(QStringLiteral("wax_parts"), 0);
+-    EXPECT_EQ(picture(), image);
++    EXPECT_EQ(without, picture());
++}
++
++// It takes some seconds, and one sees that somebody is at it.
++TEST_F(WWaxPadTest, WhileItsPartsAreOnTheirWayALightGoesRound) {
++    hold(makeLoop());
++    setState(State::Ready);
++    set(QStringLiteral("wax_parts"), 1);
++    const auto lit = [this] {
++        const QImage image = picture();
++        int found = -1;
++        for (int part = 0; part < 4; part++) {
++            const QRect lamp = m_pWidget->lamp(part);
++            const int bright = count(image, kTaking, lamp);
++            EXPECT_LT(20, bright) << part; // its letter at least
++            EXPECT_EQ(0, count(image, kReady, lamp)) << part;
++            if (bright > lamp.width() * lamp.height() / 2) {
++                EXPECT_EQ(-1, found);
++                found = part;
++            }
++        }
++        return found;
++    };
++    const auto goesRound = [this, &lit] {
++        const int first = lit();
++        EXPECT_LE(0, first);
++        EXPECT_TRUE(QTest::qWaitFor([&] { return lit() == (first + 1) % 4; }, 2000));
++        EXPECT_TRUE(QTest::qWaitFor([&] { return lit() == (first + 2) % 4; }, 2000));
++    };
++    goesRound();
++    // It paints itself for that, and only for that.
++    Paints paints;
++    m_pWidget->installEventFilter(&paints);
++    QTest::qWait(600);
++    EXPECT_LE(1, paints.count);
++    set(QStringLiteral("wax_parts"), 2);
++    QTest::qWait(50);
++    paints.count = 0;
++    QTest::qWait(600);
++    EXPECT_EQ(0, paints.count);
++}
++
++// The page is open, and the pads stand for nothing yet.
++TEST_F(WWaxPadTest, APartThatIsOnItsWayIsNeitherOnNorOff) {
++    setState(State::PartComing);
++    m_pPartsOf->set(6);
++    EXPECT_QSTRING_EQ(QStringLiteral("drums\u2026"), m_pWidget->words());
++    for (const int lamp : {0, 1}) {
++        set(QStringLiteral("wax_pad_lamp"), lamp);
++        const QImage image = picture();
++        EXPECT_LT(100, count(image, kTaking, QRect(70, 4, 160, 64)));
++        EXPECT_EQ(0, count(image, kPlaying, m_pWidget->rect()));
++        EXPECT_EQ(0, count(image, kDim, QRect(70, 4, 160, 64)));
++    }
++    // The way back is there.
++    touch(QPoint(20, 60));
++    EXPECT_EQ(0, m_pPartsOf->get());
++    letGo();
+ }
+ 
+ TEST_F(WWaxPadTest, IsReadableIfThereIsLittleRoom) {
+diff --git a/src/widget/wwaxpad.cpp b/src/widget/wwaxpad.cpp
+index 29a2490..e564884 100644
+--- a/src/widget/wwaxpad.cpp
++++ b/src/widget/wwaxpad.cpp
+@@ -34,6 +34,9 @@ constexpr int kLeastHeight = 20;
+ constexpr int kDarker = 250;
+ // A CUE that is held for less was for the mixer.
+ constexpr int kCueHeldMs = 300;
++constexpr int kLampGap = 2;
++constexpr int kRoundMs = 200; // from one lamp to the next
++constexpr int kHeldHeight = 10;
+ 
+ const QString kBack = QStringLiteral("\u25c0");
+ 
+@@ -74,15 +77,18 @@ WWaxPad::WWaxPad(const QString& group,
+           m_pIn(follow(group, QStringLiteral("wax_pad_in"), &WWaxPad::changed)),
+           m_pLamp(follow(group, QStringLiteral("wax_pad_lamp"), &WWaxPad::lampChanged)),
+           m_pCued(follow(group, QStringLiteral("wax_pad_cued"), &WWaxPad::changed)),
++          m_pHeld(follow(group, QStringLiteral("wax_pad_held"), &WWaxPad::changed)),
++          m_pLast(follow(group, QStringLiteral("wax_pad_last"), &WWaxPad::changed)),
+           m_pLoop(follow(group, QStringLiteral("wax_loop"), &WWaxPad::trackChanged)),
+           m_pPlay(follow(group, QStringLiteral("play"), &WWaxPad::changed)),
+           m_pPlace(follow(group, QStringLiteral("playposition"), &WWaxPad::placeChanged)),
+           m_pTrackSamples(follow(group, QStringLiteral("track_samples"), &WWaxPad::trackChanged)),
+           m_pCanTake(follow(deckGroup, QStringLiteral("wax_can_take"), &WWaxPad::changed)),
+           m_pPartsOf(follow(deckGroup, QStringLiteral("wax_parts_of"), &WWaxPad::changed)),
+-          m_pParts(follow(group, QStringLiteral("wax_parts"), &WWaxPad::changed)),
++          m_pParts(follow(group, QStringLiteral("wax_parts"), &WWaxPad::partsChanged)),
+           m_pPad(follow(group, QStringLiteral("wax_pad"), nullptr)),
+-          m_pClear(follow(group, QStringLiteral("wax_pad_clear"), nullptr)) {
++          m_pPadShift(follow(group, QStringLiteral("wax_pad_shift"), nullptr)),
++          m_pShift(follow(QStringLiteral("[Wax]"), QStringLiteral("shift"), &WWaxPad::changed)) {
+     for (int part = 0; part < WaxParts::kParts; part++) {
+         m_pPart[part] = follow(
+                 group, QStringLiteral("wax_part_%1").arg(part + 1), &WWaxPad::changed);
+@@ -93,6 +99,13 @@ WWaxPad::WWaxPad(const QString& group,
+         m_isToListen = true;
+         update();
+     });
++    m_goesRound.setInterval(kRoundMs);
++    connect(&m_goesRound, &QTimer::timeout, this, [this] {
++        m_isRound = (m_isRound + 1) % WaxParts::kParts;
++        if (hasLamps()) {
++            update(lamp(0).united(lamp(WaxParts::kParts - 1)));
++        }
++    });
+     m_pListens.push_back(follow(
+             QStringLiteral("[Wax]"), QStringLiteral("listen"), &WWaxPad::cueChanged));
+     for (int deck = 1; deck <= WaxListen::kDecks; deck++) {
+@@ -103,7 +116,7 @@ WWaxPad::WWaxPad(const QString& group,
+                 follow(channel, QStringLiteral("wax_mixer_fader"), &WWaxPad::cueChanged));
+     }
+     setSizePolicy(QSizePolicy::Fixed, QSizePolicy::MinimumExpanding);
+-    changed();
++    partsChanged();
+ }
+ 
+ WWaxPad::~WWaxPad() = default;
+@@ -141,6 +154,7 @@ bool WWaxPad::isLit() const {
+     case State::Empty:
+     case State::Ready:
+     case State::Listening: // the room does not hear it
++    case State::PartComing:
+         return false;
+     case State::Starting:
+     case State::Stopping:
+@@ -165,6 +179,7 @@ QColor WWaxPad::color() const {
+         return m_readyColor;
+     case State::Taking:
+     case State::Refused:
++    case State::PartComing:
+         return m_takingColor;
+     case State::Starting:
+     case State::Playing:
+@@ -191,12 +206,17 @@ bool WWaxPad::canBeCued() const {
+     case State::Starting:
+     case State::Refused:
+     case State::Part:
++    case State::PartComing:
+     case State::Listening:
+         return false; // it does nothing there, or something else
+     }
+     return false;
+ }
+ 
++bool WWaxPad::isPart() const {
++    return state() == State::Part || state() == State::PartComing;
++}
++
+ bool WWaxPad::isCued() const {
+     return state() == State::Listening || (canBeCued() && m_pCued->toBool());
+ }
+@@ -206,6 +226,9 @@ std::optional<Why> WWaxPad::whyNotToListen() const {
+ }
+ 
+ QColor WWaxPad::colorOfWords() const {
++    if (m_pHeld->toBool() || !wordsWithShift().isEmpty()) {
++        return m_takingColor;
++    }
+     if (isCued()) {
+         return m_playingColor;
+     }
+@@ -215,7 +238,53 @@ QColor WWaxPad::colorOfWords() const {
+     return color();
+ }
+ 
++QString WWaxPad::wordsWithShift() const {
++    if (!m_pShift->toBool()) {
++        return {};
++    }
++    switch (state()) {
++    case State::Empty:
++        return m_pLast->toBool() ? wordsOf(Why::Hold) : QString();
++    case State::Taking:
++        return tr("drop", "the loop that is taken");
++    case State::Ready:
++        return wordsOf(Why::Hold);
++    case State::Starting:
++    case State::Playing:
++    case State::Stopping:
++    case State::Listening:
++        return tr("stop");
++    case State::Sample:
++        return isPlaying() ? tr("stop") : wordsOf(Why::Hold);
++    case State::Part:
++        return tr("only %1", "of the parts of the loop").arg(nameOfPart());
++    case State::PartComing:
++    case State::Refused:
++        break;
++    }
++    return {};
++}
++
++QString WWaxPad::nameOfPart() const {
++    switch (m_index) {
++    case WaxParts::Drums:
++        return tr("drums");
++    case WaxParts::Bass:
++        return tr("bass");
++    case WaxParts::Vocals:
++        return tr("vocals");
++    default:
++        return tr("other", "what is not drums, bass or vocals");
++    }
++}
++
+ QString WWaxPad::words() const {
++    if (m_pHeld->toBool()) {
++        return state() == State::Empty ? tr("coming back") : tr("emptying");
++    }
++    if (const QString words = wordsWithShift(); !words.isEmpty()) {
++        return words;
++    }
+     if (isCued()) {
+         return tr("listening", "the DJ hears it in the headphones");
+     }
+@@ -244,22 +313,14 @@ QString WWaxPad::words() const {
+     case State::Sample:
+         return m_pTrack ? m_pTrack->getTitle() : QString();
+     case State::Part:
+-        switch (m_index) {
+-        case WaxParts::Drums:
+-            return tr("drums");
+-        case WaxParts::Bass:
+-            return tr("bass");
+-        case WaxParts::Vocals:
+-            return tr("vocals");
+-        default:
+-            return tr("other", "what is not drums, bass or vocals");
+-        }
++        return nameOfPart();
++    case State::PartComing:
++        return nameOfPart() + QStringLiteral("\u2026");
+     }
+     return {};
+ }
+ 
+-// static
+-QString WWaxPad::wordsOf(Why why) {
++QString WWaxPad::wordsOf(Why why) const {
+     switch (why) {
+     case Why::None:
+         break;
+@@ -277,6 +338,11 @@ QString WWaxPad::wordsOf(Why why) {
+         return tr("fader up");
+     case Why::FaderUnknown:
+         return tr("fader?");
++    case Why::NoParts:
++        return tr("no stems");
++    case Why::Hold:
++        return m_pLast->toBool() ? tr("hold: back", "then it has again what was in it")
++                                 : tr("hold: empty", "then there is nothing in it any more");
+     }
+     return {};
+ }
+@@ -284,7 +350,7 @@ QString WWaxPad::wordsOf(Why why) {
+ QString WWaxPad::length() const {
+     const int beats = static_cast<int>(m_pBeats->get());
+     if (beats <= 0 || state() == State::Empty || state() == State::Refused ||
+-            state() == State::Sample || state() == State::Part) {
++            state() == State::Sample || isPart()) {
+         return {};
+     }
+     if (beats % 4 != 0) {
+@@ -334,6 +400,15 @@ void WWaxPad::lampChanged() {
+     }
+ }
+ 
++void WWaxPad::partsChanged() {
++    if (parts() != WaxParts::State::Coming) {
++        m_goesRound.stop();
++    } else if (!m_goesRound.isActive()) {
++        m_goesRound.start();
++    }
++    changed();
++}
++
+ void WWaxPad::placeChanged() {
+     if (line(room()) != m_line) {
+         update();
+@@ -403,27 +478,34 @@ bool WWaxPad::isLow() const {
+     return height() < 2 * fontMetrics().height() + 2 * kMargin;
+ }
+ 
++WaxParts::State WWaxPad::parts() const {
++    return static_cast<WaxParts::State>(static_cast<int>(m_pParts->get()));
++}
++
++bool WWaxPad::hasLamps() const {
++    return (parts() == WaxParts::State::Coming || parts() == WaxParts::State::Ready) &&
++            !isLow() && !isPart() && state() != State::Empty && state() != State::Taking;
++}
++
+ QRect WWaxPad::room() const {
+     // With little of it, the words are on top.
+     return isLow() ? rect().adjusted(kMargin, 1, -kMargin, -1)
+                    : rect().adjusted(kMargin,
+                              kMargin + fontMetrics().height(),
+                              -kMargin,
+-                             -kMargin);
++                             -kMargin - (hasLamps() ? lamp(0).height() + kLampGap : 0));
+ }
+ 
+-QRect WWaxPad::letter(int part) const {
+-    const QFontMetrics metrics = fontMetrics();
+-    const int width = metrics.horizontalAdvance(QChar('O')) + 2;
+-    const int height = metrics.ascent();
+-    return {this->width() - kMargin - (WaxParts::kParts - part) * width,
+-            this->height() - kMargin - height,
+-            width,
+-            height};
++// All the width, and the picture has as much of the height at least.
++QRect WWaxPad::lamp(int part) const {
++    const int line = fontMetrics().height();
++    const int height = std::min(line, (this->height() - line - 2 * kMargin) / 2);
++    const int pitch = (width() - 2 * kMargin + kLampGap) / WaxParts::kParts;
++    return {kMargin + part * pitch, this->height() - kMargin - height, pitch - kLampGap, height};
+ }
+ 
+ QRect WWaxPad::wayBack() const {
+-    if (state() != State::Part || m_index != 0) {
++    if (!isPart() || m_index != 0) {
+         return {};
+     }
+     return {0, 0, fontMetrics().horizontalAdvance(m_name) + 6 * kMargin, height()};
+@@ -454,27 +536,35 @@ void WWaxPad::drawPicture(QPainter* pPainter, const QRect& room, const QColor& c
+     }
+ }
+ 
+-void WWaxPad::drawLetters(QPainter* pPainter) const {
+-    const auto parts = static_cast<WaxParts::State>(static_cast<int>(m_pParts->get()));
+-    if ((parts != WaxParts::State::Coming && parts != WaxParts::State::Ready) || isLow() ||
+-            state() == State::Empty || state() == State::Taking) {
+-        return;
+-    }
++void WWaxPad::drawLamps(QPainter* pPainter) const {
+     const std::array<QString, WaxParts::kParts> letters{tr("D", "drums"),
+             tr("B", "bass"),
+             tr("V", "vocals"),
+             tr("O", "other sounds")};
+-    pPainter->fillRect(letter(0).united(letter(WaxParts::kParts - 1)).adjusted(-2, -2, kMargin, kMargin),
+-            m_groundColor);
++    const bool areReady = parts() == WaxParts::State::Ready;
++    const QColor litColor = !areReady ? m_takingColor
++            : isPlaying()             ? m_playingColor
++                                      : m_readyColor;
++    const QColor darkColor = areReady ? m_dimColor : m_takingColor;
++    pPainter->save();
++    QFont font = pPainter->font();
++    font.setBold(true);
+     for (int part = 0; part < WaxParts::kParts; part++) {
+-        const bool isOff = parts == WaxParts::State::Ready && !m_pPart[part]->toBool();
+-        pPainter->setPen(parts == WaxParts::State::Ready && !isOff ? m_readyColor : m_dimColor);
+-        const QRect place = letter(part);
+-        pPainter->drawText(place, Qt::AlignCenter, letters[part]);
+-        if (isOff) {
+-            pPainter->fillRect(place.left(), place.center().y(), place.width(), 2, m_dimColor);
++        const QRect place = lamp(part);
++        const bool isLit = areReady ? m_pPart[part]->toBool() : part == m_isRound;
++        if (isLit) {
++            pPainter->fillRect(place, litColor);
++        } else {
++            pPainter->setPen(m_dimColor.darker(kDarker));
++            pPainter->drawRect(place.adjusted(0, 0, -1, -1));
+         }
++        font.setPixelSize(std::max(8, place.height() * 9 / 10));
++        font.setStrikeOut(areReady && !isLit);
++        pPainter->setFont(font);
++        pPainter->setPen(isLit ? m_groundColor : darkColor);
++        pPainter->drawText(place, Qt::AlignCenter, letters[part]);
+     }
++    pPainter->restore();
+ }
+ 
+ // All of it is a light, with its name in large letters.
+@@ -494,7 +584,8 @@ void WWaxPad::drawPart(QPainter* pPainter) const {
+     if (isLit()) {
+         pPainter->fillRect(field, m_playingColor);
+     }
+-    pPainter->setPen(faint);
++    const bool isComing = state() == State::PartComing;
++    pPainter->setPen(isComing && m_pLamp->toBool() ? m_takingColor : faint);
+     pPainter->drawRect(field.adjusted(0, 0, -1, -1));
+ 
+     QFont font = pPainter->font();
+@@ -505,9 +596,9 @@ void WWaxPad::drawPart(QPainter* pPainter) const {
+     if (width > most) {
+         font.setPixelSize(std::max(8, font.pixelSize() * most / width));
+     }
+-    font.setStrikeOut(!isLit());
++    font.setStrikeOut(!isLit() && !isComing);
+     pPainter->setFont(font);
+-    pPainter->setPen(isLit() ? m_groundColor : m_dimColor);
++    pPainter->setPen(isLit() ? m_groundColor : color());
+     pPainter->drawText(field, Qt::AlignCenter, words());
+ }
+ 
+@@ -515,7 +606,7 @@ void WWaxPad::paintEvent(QPaintEvent* pEvent) {
+     Q_UNUSED(pEvent);
+     QPainter painter(this);
+     painter.fillRect(rect(), m_groundColor);
+-    if (state() == State::Part) {
++    if (isPart()) {
+         drawPart(&painter);
+         return;
+     }
+@@ -531,7 +622,13 @@ void WWaxPad::paintEvent(QPaintEvent* pEvent) {
+         if (m_line) {
+             painter.fillRect(*m_line, room.top(), kColumnWidth, room.height(), m_readyColor);
+         }
+-        drawLetters(&painter);
++        if (hasLamps()) {
++            drawLamps(&painter);
++        }
++    }
++    if (const double held = m_pHeld->get(); held > 0) {
++        const int high = std::min(kHeldHeight, height() / 4);
++        painter.fillRect(0, height() - high, static_cast<int>(held * width()), high, m_takingColor);
+     }
+ 
+     // Its name, on a block that is lit or not.
+@@ -572,7 +669,8 @@ void WWaxPad::mousePressEvent(QMouseEvent* pEvent) {
+         m_pPartsOf->set(0);
+         return;
+     }
+-    m_pPressed = pEvent->button() == Qt::RightButton ? m_pClear.get() : m_pPad.get();
++    const bool isWithShift = pEvent->button() == Qt::RightButton || m_pShift->toBool();
++    m_pPressed = isWithShift ? m_pPadShift.get() : m_pPad.get();
+     m_pPressed->set(1);
+ }
+ 
+diff --git a/src/widget/wwaxpad.h b/src/widget/wwaxpad.h
+index be724d5..840c954 100644
+--- a/src/widget/wwaxpad.h
++++ b/src/widget/wwaxpad.h
+@@ -21,12 +21,14 @@ class WaxListen;
+ /// What is in a pad of the sampler, and what happens to that (docs/live-loop.md): its name, a word or
+ /// two, how long the loop is, and what it looks like. To touch it is to press the pad.
+ ///
+-/// Four letters say how it is with the drums, the bass, the vocals and the other sounds of the loop:
+-/// dark, somebody is at work on them, and struck out, that one is off. While the pads of a deck
+-/// stand for those four, so do these, and a touch on the first one's left end leads back.
++/// Four lamps say how it is with the drums, the bass, the vocals and the other sounds of the loop, in
++/// the order of the pads that stand for them: while a light goes round somebody is at work on them,
++/// and then those are lit that are on. While the pads of a deck stand for those four, so do these,
++/// and a touch on the first one's left end leads back.
+ ///
+ /// While a headphone CUE is held (WaxListen) it says that a press is for listening, or what is in the
+-/// way of that, and not any more what the pad does.
++/// way of that, and not any more what the pad does. So it does while the mixer's SHIFT is on, for that
++/// can be without anybody meaning it.
+ ///
+ /// It is there if there is something in the pad, or if its deck has a record that it can take a loop
+ /// from. Then it takes all the room it can get, and otherwise as much as it needs: what is beside it
+@@ -50,7 +52,7 @@ class WWaxPad : public WWidget {
+     QString words() const;
+     QString length() const;
+     /// Where the one for this part of the loop is.
+-    QRect letter(int part) const;
++    QRect lamp(int part) const;
+ 
+     QSize sizeHint() const override;
+     QSize minimumSizeHint() const override;
+@@ -74,6 +76,7 @@ class WWaxPad : public WWidget {
+     void changed();
+     void cueChanged();
+     void lampChanged();
++    void partsChanged();
+     void placeChanged();
+     void takingChanged();
+     void trackChanged();
+@@ -88,18 +91,25 @@ class WWaxPad : public WWidget {
+     /// If a press is for that: what is in the way of it.
+     std::optional<WaxTake::Why> whyNotToListen() const;
+     QColor colorOfWords() const;
+-    static QString wordsOf(WaxTake::Why why);
++    /// What a press with SHIFT would do, if that is not what it says anyway.
++    QString wordsWithShift() const;
++    QString wordsOf(WaxTake::Why why) const;
++    QString nameOfPart() const;
++    /// It stands for a part of a loop, or will do so.
++    bool isPart() const;
+     /// So many frames of its track come before the loop.
+     int before() const;
+     double frames() const;
+     /// The column where it plays, as far as there is one.
+     std::optional<int> line(const QRect& room) const;
+     bool isLow() const;
++    WaxParts::State parts() const;
++    bool hasLamps() const;
+     QRect room() const;
+     /// Of the first one, while they stand for parts.
+     QRect wayBack() const;
+     void drawPicture(QPainter* pPainter, const QRect& room, const QColor& color) const;
+-    void drawLetters(QPainter* pPainter) const;
++    void drawLamps(QPainter* pPainter) const;
+     void drawPart(QPainter* pPainter) const;
+ 
+     const QString m_name;
+@@ -110,6 +120,8 @@ class WWaxPad : public WWidget {
+     const std::shared_ptr<WaxListen> m_pListen;
+     QTimer m_cueHeld; // for long enough to mean the pads, when it is over
+     bool m_isToListen{};
++    QTimer m_goesRound;
++    int m_isRound{}; // at this one of the lamps
+     TrackPointer m_pTrack;
+     Picture m_picture{};
+     // As it was painted.
+@@ -124,6 +136,8 @@ class WWaxPad : public WWidget {
+     std::unique_ptr<ControlProxy> m_pIn;
+     std::unique_ptr<ControlProxy> m_pLamp;
+     std::unique_ptr<ControlProxy> m_pCued;
++    std::unique_ptr<ControlProxy> m_pHeld;
++    std::unique_ptr<ControlProxy> m_pLast;
+     std::unique_ptr<ControlProxy> m_pLoop;
+     std::unique_ptr<ControlProxy> m_pPlay;
+     std::unique_ptr<ControlProxy> m_pPlace;
+@@ -133,7 +147,8 @@ class WWaxPad : public WWidget {
+     std::unique_ptr<ControlProxy> m_pParts;
+     std::array<std::unique_ptr<ControlProxy>, WaxParts::kParts> m_pPart;
+     std::unique_ptr<ControlProxy> m_pPad;
+-    std::unique_ptr<ControlProxy> m_pClear;
++    std::unique_ptr<ControlProxy> m_pPadShift;
++    std::unique_ptr<ControlProxy> m_pShift;
+     std::vector<std::unique_ptr<ControlProxy>> m_pListens;
+     ControlProxy* m_pPressed{};
+ 
+-- 
+2.50.0
+

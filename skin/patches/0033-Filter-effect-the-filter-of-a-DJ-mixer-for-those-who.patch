@@ -1,0 +1,618 @@
+From d44c24b8a1c3705eed6c872b43776a71f467f2bf Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Fri, 1 Jan 2027 03:23:32 -0600
+Subject: [PATCH 33/34] Filter effect: the filter of a DJ mixer, for those who
+ would rather have that
+
+24 dB an octave instead of 12, 5 dB louder where it cuts, and at the ends of its
+way the weight of a kick or the edge of a hat is left. [Wax],filter: 0 Mixxx's
+own, 1 this one, which is what it is to begin with. The two run one after the
+other, and the one that is not wanted is open, so nothing ticks as they change.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ CMakeLists.txt                                |   2 +
+ src/effects/backends/builtin/djfilter.cpp     | 100 ++++++++++++++
+ src/effects/backends/builtin/djfilter.h       |  55 ++++++++
+ src/effects/backends/builtin/filtereffect.cpp |  44 +++++-
+ src/effects/backends/builtin/filtereffect.h   |  17 ++-
+ src/engine/wax/waxdeck.cpp                    |   1 +
+ src/engine/wax/waxdeck.h                      |   2 +
+ src/test/djfilter_test.cpp                    | 125 ++++++++++++++++++
+ src/test/filtereffect_test.cpp                |  88 +++++++++++-
+ 9 files changed, 430 insertions(+), 4 deletions(-)
+ create mode 100644 src/effects/backends/builtin/djfilter.cpp
+ create mode 100644 src/effects/backends/builtin/djfilter.h
+ create mode 100644 src/test/djfilter_test.cpp
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 197b344..cbc6447 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1259,6 +1259,7 @@ add_library(
+   src/effects/backends/builtin/builtinbackend.cpp
+   src/effects/backends/builtin/distortioneffect.cpp
+   src/effects/backends/builtin/echoeffect.cpp
++  src/effects/backends/builtin/djfilter.cpp
+   src/effects/backends/builtin/filtereffect.cpp
+   src/effects/backends/builtin/filtersendeffect.cpp
+   src/effects/backends/builtin/flangereffect.cpp
+@@ -3007,6 +3008,7 @@ if(BUILD_TESTING)
+     src/test/rangelist_test.cpp
+     src/test/readaheadmanager_test.cpp
+     src/test/remixcrossoverlink_test.cpp
++    src/test/djfilter_test.cpp
+     src/test/filtereffect_test.cpp
+     src/test/filtersendeffect_test.cpp
+     src/test/remixeffect_test.cpp
+diff --git a/src/effects/backends/builtin/djfilter.cpp b/src/effects/backends/builtin/djfilter.cpp
+new file mode 100644
+index 0000000..5b7c59c
+--- /dev/null
++++ b/src/effects/backends/builtin/djfilter.cpp
+@@ -0,0 +1,100 @@
++#include "effects/backends/builtin/djfilter.h"
++
++#include <algorithm>
++#include <cmath>
++#include <numbers>
++
++namespace {
++
++// Two stages of a Butterworth filter of 24 dB an octave; the second one is the one that rings.
++constexpr double kFirstQ = 0.5411961;
++constexpr double kSecondQ = 1.3065630;
++// The corner is set anew every so many frames, and gets to where the knob is with this time constant.
++constexpr int kStep = 16;
++constexpr double kMoveSeconds = 0.012;
++// It comes in, and goes, within this.
++constexpr double kAmountSeconds = 0.010;
++constexpr double kNearEnough = 1e-4;
++// As good as in the middle.
++constexpr double kOpen = 0.02;
++
++} // namespace
++
++void DjFilter::setSampleRate(double sampleRate) {
++    m_sampleRate = sampleRate;
++}
++
++void DjFilter::process(const CSAMPLE* pIn, CSAMPLE* pOut, int frames, double low, double high) {
++    const double amountStep = 1 / (kAmountSeconds * m_sampleRate);
++    low = std::clamp(low, 0.0, 1.0);
++    high = std::clamp(high, 0.0, 1.0);
++    // It is gone once the knob is in the middle and the corner has followed it there.
++    run(&m_low, pIn, pOut, frames, low, low == 0 && m_low.at < kOpen ? -amountStep : amountStep);
++    run(&m_high, pOut, pOut, frames, high, high == 0 && m_high.at < kOpen ? -amountStep : amountStep);
++}
++
++void DjFilter::finish(CSAMPLE* pInOut, int frames) {
++    for (Pass* const pPass : {&m_low, &m_high}) {
++        run(pPass, pInOut, pInOut, frames, pPass->at, -pPass->amount / frames);
++        pPass->amount = 0;
++    }
++}
++
++void DjFilter::run(Pass* pPass,
++        const CSAMPLE* pIn,
++        CSAMPLE* pOut,
++        int frames,
++        double goal,
++        double amountStep) {
++    if (pPass->amount == 0 && (goal == 0 || amountStep <= 0)) {
++        pPass->at = 0;
++        if (pIn != pOut) {
++            std::copy_n(pIn, 2 * frames, pOut);
++        }
++        return;
++    }
++    if (pPass->amount == 0) {
++        pPass->stages = {};
++        pPass->at = 0;
++    }
++    const double peak = std::pow(10, kPeak / 20);
++    const double move = 1 - std::exp(-kStep / (kMoveSeconds * m_sampleRate));
++    for (int from = 0; from < frames; from += kStep) {
++        pPass->at += (goal - pPass->at) * move;
++        if (std::abs(goal - pPass->at) < kNearEnough) {
++            pPass->at = goal;
++        }
++        const double open = pPass->isHigh ? kHighOpen : kLowOpen;
++        const double closed = pPass->isHigh ? kHighClosed : kLowClosed;
++        const double corner = std::min(open * std::pow(closed / open, pPass->at), 0.45 * m_sampleRate);
++        const double g = std::tan(std::numbers::pi * corner / m_sampleRate);
++        // The further it is turned the more it rings, and just off the middle it does not.
++        const double rings = 1 + (peak - 1) * std::min(4 * pPass->at, 1.0);
++        struct {
++            double k, a1, a2, a3;
++        } set[2];
++        for (int i = 0; i < 2; i++) {
++            const double k = 1 / (i == 0 ? kFirstQ : kSecondQ * rings);
++            const double a1 = 1 / (1 + g * (g + k));
++            set[i] = {k, a1, g * a1, g * g * a1};
++        }
++        const int to = std::min(from + kStep, frames);
++        for (int frame = from; frame < to; frame++) {
++            pPass->amount = std::clamp(pPass->amount + amountStep, 0.0, 1.0);
++            for (int side = 0; side < 2; side++) {
++                const double in = pIn[2 * frame + side];
++                double sound = in;
++                for (int i = 0; i < 2; i++) {
++                    Stage& stage = pPass->stages[i];
++                    const double v3 = sound - stage.two[side];
++                    const double v1 = set[i].a1 * stage.one[side] + set[i].a2 * v3;
++                    const double v2 = stage.two[side] + set[i].a2 * stage.one[side] + set[i].a3 * v3;
++                    stage.one[side] = 2 * v1 - stage.one[side];
++                    stage.two[side] = 2 * v2 - stage.two[side];
++                    sound = pPass->isHigh ? sound - set[i].k * v1 - v2 : v2;
++                }
++                pOut[2 * frame + side] = static_cast<CSAMPLE>(in + pPass->amount * (sound - in));
++            }
++        }
++    }
++}
+diff --git a/src/effects/backends/builtin/djfilter.h b/src/effects/backends/builtin/djfilter.h
+new file mode 100644
+index 0000000..9ad4cc7
+--- /dev/null
++++ b/src/effects/backends/builtin/djfilter.h
+@@ -0,0 +1,55 @@
++#pragma once
++
++#include <array>
++
++#include "util/types.h"
++
++/// The filter of a DJ mixer with one knob: a low pass to its left, a high pass to its right, and in
++/// the middle nothing at all. It is twice as steep as Mixxx's own, 24 dB an octave, and rings a little
++/// where it cuts: that is what one hears it go by. At the ends of its way something is left, the
++/// weight of a kick on the left and the edge of a hat on the right.
++///
++/// For the audio thread.
++class DjFilter {
++  public:
++    /// Where each of the two is at the beginning and at the end of its way, in Hz.
++    static constexpr double kLowOpen = 20000;
++    static constexpr double kLowClosed = 75;
++    static constexpr double kHighOpen = 20;
++    static constexpr double kHighClosed = 9000;
++    /// How much louder it is where it cuts, in dB, compared with one that does not ring.
++    static constexpr double kPeak = 8;
++
++    void setSampleRate(double sampleRate);
++
++    /// LOW and HIGH are how far each of the two is turned down, 0 to 1. With both at 0 what comes out
++    /// is what goes in, bit for bit, once it has got there.
++    void process(const CSAMPLE* pIn, CSAMPLE* pOut, int frames, double low, double high);
++    /// The last buffer of it: wherever it was, at the end of this one the music is as it was. The next
++    /// one begins anew.
++    void finish(CSAMPLE* pInOut, int frames);
++
++  private:
++    /// A filter of 12 dB an octave that can be moved while it runs (Simper's, trapezoidal).
++    struct Stage {
++        std::array<double, 2> one{};
++        std::array<double, 2> two{};
++    };
++    struct Pass {
++        bool isHigh{};
++        double at{};     // how far it is turned down by now
++        double amount{}; // how much of it is heard, 0 to 1
++        std::array<Stage, 2> stages;
++    };
++    /// What is heard of it changes by AMOUNTSTEP with every frame.
++    void run(Pass* pPass,
++            const CSAMPLE* pIn,
++            CSAMPLE* pOut,
++            int frames,
++            double goal,
++            double amountStep);
++
++    double m_sampleRate{48000};
++    Pass m_low{false};
++    Pass m_high{true};
++};
+diff --git a/src/effects/backends/builtin/filtereffect.cpp b/src/effects/backends/builtin/filtereffect.cpp
+index 61315d3..0469369 100644
+--- a/src/effects/backends/builtin/filtereffect.cpp
++++ b/src/effects/backends/builtin/filtereffect.cpp
+@@ -4,6 +4,7 @@
+ #include "engine/effects/engineeffectparameter.h"
+ #include "engine/filters/enginefilterbiquad1.h"
+ #include "util/math.h"
++#include "util/sample.h"
+ 
+ namespace {
+ constexpr double kMinCorner = 13;    // Hz
+@@ -11,8 +12,19 @@ constexpr double kMaxCorner = 22050; // Hz
+ // This close to where it closes, a filter is closed. A controller's last step
+ // but one is further away: it moves the corner by an eighth.
+ constexpr double kClosed = 1.01;
++
++/// How far from open to closed a corner is, 0 to 1, as a knob goes there.
++double wayDown(double corner, double open, double closed) {
++    return math_clamp(std::log(corner / open) / std::log(closed / open), 0.0, 1.0);
++}
+ } // anonymous namespace
+ 
++FilterEffect::FilterEffect()
++        : m_isDjs(QStringLiteral("[Wax]"),
++                  QStringLiteral("filter"),
++                  ControlFlag::AllowMissingOrInvalid | ControlFlag::NoWarnIfMissing) {
++}
++
+ // static
+ QString FilterEffect::getId() {
+     return "org.mixxx.effects.filter";
+@@ -103,8 +115,6 @@ void FilterEffect::processChannel(
+ 
+     double hpf;
+     double lpf;
+-    double q = m_pQ->value();
+-
+     if (enableState == EffectEnableState::Disabling) {
+         // Ramp to dry, when disabling, this will ramp from dry when enabling as well
+         hpf = kMinCorner;
+@@ -114,6 +124,36 @@ void FilterEffect::processChannel(
+         lpf = m_pLPF->value();
+     }
+ 
++    // One after the other, and the one that is not wanted is open: then what comes out of it is what
++    // goes in. Each of them comes and goes without a click, and so one can take over from the other.
++    const bool isDjs = m_isDjs.toBool();
++    processOwn(pState,
++            pInput,
++            pOutput,
++            engineParameters,
++            isDjs ? kMaxCorner : lpf,
++            isDjs ? kMinCorner : hpf);
++    const auto frames = static_cast<int>(engineParameters.framesPerBuffer());
++    pState->m_djFilter.setSampleRate(engineParameters.sampleRate());
++    if (enableState == EffectEnableState::Disabling) {
++        pState->m_djFilter.finish(pOutput, frames);
++    } else {
++        pState->m_djFilter.process(pOutput,
++                pOutput,
++                frames,
++                isDjs ? wayDown(lpf, kMaxCorner, kMinCorner) : 0,
++                isDjs ? wayDown(hpf, kMinCorner, kMaxCorner) : 0);
++    }
++}
++
++void FilterEffect::processOwn(
++        FilterGroupState* pState,
++        const CSAMPLE* pInput,
++        CSAMPLE* pOutput,
++        const mixxx::EngineParameters& engineParameters,
++        double lpf,
++        double hpf) {
++    const double q = m_pQ->value();
+     if ((pState->m_loFreq != lpf) ||
+             (pState->m_q != q) ||
+             (pState->m_hiFreq != hpf)) {
+diff --git a/src/effects/backends/builtin/filtereffect.h b/src/effects/backends/builtin/filtereffect.h
+index 8f73d50..e21bd50 100644
+--- a/src/effects/backends/builtin/filtereffect.h
++++ b/src/effects/backends/builtin/filtereffect.h
+@@ -1,5 +1,7 @@
+ #pragma once
+ 
++#include "control/pollingcontrolproxy.h"
++#include "effects/backends/builtin/djfilter.h"
+ #include "effects/backends/effectprocessor.h"
+ #include "util/class.h"
+ #include "util/samplebuffer.h"
+@@ -22,11 +24,14 @@ struct FilterGroupState : public EffectState {
+     double m_q;
+     double m_hiFreq;
+     CSAMPLE_GAIN m_gain;
++
++    /// The filter of a DJ mixer, for those who would rather have that.
++    DjFilter m_djFilter;
+ };
+ 
+ class FilterEffect : public EffectProcessorImpl<FilterGroupState> {
+   public:
+-    FilterEffect() = default;
++    FilterEffect();
+     ~FilterEffect() override = default;
+ 
+     static QString getId();
+@@ -48,6 +53,16 @@ class FilterEffect : public EffectProcessorImpl<FilterGroupState> {
+         return getId();
+     }
+ 
++    /// Mixxx's own filter, 12 dB an octave.
++    void processOwn(FilterGroupState* pState,
++            const CSAMPLE* pInput,
++            CSAMPLE* pOutput,
++            const mixxx::EngineParameters& engineParameters,
++            double lpf,
++            double hpf);
++
++    /// [Wax],filter: 1 if it is to be the one of a DJ mixer.
++    PollingControlProxy m_isDjs;
+     EngineEffectParameterPointer m_pLPF;
+     EngineEffectParameterPointer m_pQ;
+     EngineEffectParameterPointer m_pHPF;
+diff --git a/src/engine/wax/waxdeck.cpp b/src/engine/wax/waxdeck.cpp
+index 7ae5fed..2f958dd 100644
+--- a/src/engine/wax/waxdeck.cpp
++++ b/src/engine/wax/waxdeck.cpp
+@@ -90,6 +90,7 @@ WaxSwitches::WaxSwitches()
+           // The only one of them that changes by itself what the mixer gets.
+           pSplit(makeSwitch(QStringLiteral("split"), 2, 0)),
+           pListen(makeSwitch(QStringLiteral("listen"), 2, 1)),
++          pFilter(makeSwitch(QStringLiteral("filter"), 2, 1)),
+           pShift(std::make_unique<ControlPushButton>(
+                   ConfigKey(kGroup, QStringLiteral("shift")))) {
+     show(pPresent, 1);
+diff --git a/src/engine/wax/waxdeck.h b/src/engine/wax/waxdeck.h
+index b524441..d9b7c12 100644
+--- a/src/engine/wax/waxdeck.h
++++ b/src/engine/wax/waxdeck.h
+@@ -69,6 +69,8 @@ class WaxSwitches {
+     const std::unique_ptr<ControlPushButton> pPartsChange;
+     const std::unique_ptr<ControlPushButton> pSplit;
+     const std::unique_ptr<ControlPushButton> pListen;
++    // Which filter the knob is, of a record and of a track: Mixxx's own, or that of a DJ mixer.
++    const std::unique_ptr<ControlPushButton> pFilter;
+     /// Whether the mixer's SHIFT is on: whoever knows that says so. By MIDI that only works with a
+     /// button.
+     const std::unique_ptr<ControlPushButton> pShift;
+diff --git a/src/test/djfilter_test.cpp b/src/test/djfilter_test.cpp
+new file mode 100644
+index 0000000..a2b7ae5
+--- /dev/null
++++ b/src/test/djfilter_test.cpp
+@@ -0,0 +1,125 @@
++#include "effects/backends/builtin/djfilter.h"
++
++#include <gtest/gtest.h>
++
++#include <algorithm>
++#include <array>
++#include <cmath>
++#include <numbers>
++#include <vector>
++
++namespace {
++
++constexpr int kSampleRate = 48000;
++constexpr int kBuffer = 256;
++
++class DjFilterTest : public testing::Test {
++  protected:
++    DjFilterTest() {
++        m_filter.setSampleRate(kSampleRate);
++    }
++
++    /// What comes out of it: as many buffers as that are, of these notes, each as loud as it says.
++    std::vector<CSAMPLE> play(double seconds,
++            double low,
++            double high,
++            const std::vector<std::pair<double, double>>& notes) {
++        std::vector<CSAMPLE> out;
++        std::vector<CSAMPLE> in(2 * kBuffer);
++        std::vector<CSAMPLE> buffer(2 * kBuffer);
++        for (int i = 0; i < seconds * kSampleRate / kBuffer; i++) {
++            for (int frame = 0; frame < kBuffer; frame++) {
++                const double t = static_cast<double>(m_frame++) / kSampleRate;
++                double sound = 0;
++                for (const auto& [hertz, level] : notes) {
++                    sound += level * std::sin(2 * std::numbers::pi * hertz * t);
++                }
++                in[2 * frame] = static_cast<CSAMPLE>(sound);
++                in[2 * frame + 1] = static_cast<CSAMPLE>(-sound);
++            }
++            m_in = in;
++            m_filter.process(in.data(), buffer.data(), kBuffer, low, high);
++            out.insert(out.end(), buffer.begin(), buffer.end());
++        }
++        m_last.assign(buffer.begin(), buffer.end());
++        return out;
++    }
++
++    /// How much louder a note comes out than it goes in, dB, once the knob has been there for a while.
++    double gain(double hertz, double low, double high) {
++        play(0.3, low, high, {{hertz, 0.1}});
++        const auto out = play(0.5, low, high, {{hertz, 0.1}});
++        double sum = 0;
++        for (const CSAMPLE sample : out) {
++            sum += static_cast<double>(sample) * sample;
++        }
++        return 20 * std::log10(std::sqrt(2 * sum / static_cast<double>(out.size())) / 0.1 + 1e-9);
++    }
++
++    /// The sharpest bend of the left side, as it goes on. A step of 0.01 is one of 0.01.
++    double bend(const std::vector<CSAMPLE>& out) {
++        double most = 0;
++        for (std::size_t i = 0; i < out.size(); i += 2) {
++            most = std::max(most, std::abs(out[i] - 2.0 * m_before[1] + m_before[0]));
++            m_before = {m_before[1], out[i]};
++        }
++        return most;
++    }
++
++    DjFilter m_filter;
++    long m_frame{};
++    std::vector<CSAMPLE> m_in;   // the last buffer that went in
++    std::vector<CSAMPLE> m_last; // and what came out
++    std::array<double, 2> m_before{};
++};
++
++TEST_F(DjFilterTest, InTheMiddleItIsTheMusicItself) {
++    play(0.1, 0, 0, {{50, 0.5}, {9000, 0.2}});
++    EXPECT_EQ(m_in, m_last);
++    // And again, wherever the knob has been.
++    play(0.3, 0.7, 0, {{50, 0.5}, {9000, 0.2}});
++    EXPECT_NE(m_in, m_last);
++    play(0.3, 0, 0, {{50, 0.5}, {9000, 0.2}});
++    EXPECT_EQ(m_in, m_last);
++    play(0.3, 0, 0.7, {{50, 0.5}, {9000, 0.2}});
++    EXPECT_NE(m_in, m_last);
++    play(0.3, 0, 0, {{50, 0.5}, {9000, 0.2}});
++    EXPECT_EQ(m_in, m_last);
++}
++
++TEST_F(DjFilterTest, ItIsSteepAndRingsWhereItCuts) {
++    // Half way down the corner is half way between the ends, on a scale of octaves.
++    const double corner = std::sqrt(DjFilter::kLowOpen * DjFilter::kLowClosed);
++    EXPECT_NEAR(0, gain(corner / 8, 0.5, 0), 0.5);
++    EXPECT_NEAR(DjFilter::kPeak - 3, gain(corner, 0.5, 0), 1);
++    EXPECT_LT(gain(corner * 4, 0.5, 0), -40);
++
++    const double other = std::sqrt(DjFilter::kHighOpen * DjFilter::kHighClosed);
++    EXPECT_NEAR(0, gain(other * 8, 0, 0.5), 0.5);
++    EXPECT_NEAR(DjFilter::kPeak - 3, gain(other, 0, 0.5), 1);
++    EXPECT_LT(gain(other / 4, 0, 0.5), -40);
++    // From there on it is 24 dB an octave.
++    EXPECT_NEAR(-24, gain(other / 8, 0, 0.5) - gain(other / 4, 0, 0.5), 1);
++}
++
++TEST_F(DjFilterTest, AtTheEndsSomethingIsLeft) {
++    EXPECT_NEAR(1, gain(45, 1, 0), 2);    // the weight of a kick
++    EXPECT_LT(gain(400, 1, 0), -50);      // and nothing else
++    EXPECT_NEAR(1, gain(14000, 0, 1), 2); // the edge of a hat
++    EXPECT_LT(gain(1000, 0, 1), -50);
++}
++
++TEST_F(DjFilterTest, HoweverTheKnobIsTurnedNothingTicks) {
++    const std::vector<std::pair<double, double>> note{{50, 0.6}};
++    bend(play(0.3, 0, 0, note));
++    // From one place to any other in one go, and that before it has got there.
++    for (const auto& [low, high] : std::vector<std::pair<double, double>>{
++                 {1, 0}, {0, 0}, {0, 1}, {0, 0}, {0.5, 0}, {0, 0.5}, {1, 0}, {0, 1}, {0.01, 0}, {0, 0}}) {
++        for (const double seconds : {0.005, 0.3}) {
++            SCOPED_TRACE(testing::Message() << low << " " << high << " " << seconds);
++            EXPECT_LT(bend(play(seconds, low, high, note)), 0.003);
++        }
++    }
++}
++
++} // namespace
+diff --git a/src/test/filtereffect_test.cpp b/src/test/filtereffect_test.cpp
+index 97a199f..7bf8531 100644
+--- a/src/test/filtereffect_test.cpp
++++ b/src/test/filtereffect_test.cpp
+@@ -5,8 +5,11 @@
+ #include <QMap>
+ #include <algorithm>
+ #include <cmath>
++#include <memory>
+ #include <vector>
+ 
++#include "control/controlobject.h"
++#include "effects/backends/builtin/djfilter.h"
+ #include "effects/backends/effectmanifest.h"
+ #include "engine/effects/engineeffectparameter.h"
+ #include "engine/effects/groupfeaturestate.h"
+@@ -51,7 +54,7 @@ class FilterEffectTest : public testing::Test {
+                 m_input[2 * frame] = sample;
+                 m_input[2 * frame + 1] = -sample;
+             }
+-            m_effect.processChannel(&m_state,
++            effect().processChannel(&m_state,
+                     m_input.data(),
+                     m_output.data(),
+                     m_engineParameters,
+@@ -65,6 +68,10 @@ class FilterEffectTest : public testing::Test {
+         return out;
+     }
+ 
++    virtual FilterEffect& effect() {
++        return m_effect;
++    }
++
+     static double peak(const std::vector<CSAMPLE>& samples) {
+         double peak = 0;
+         for (const CSAMPLE sample : samples) {
+@@ -130,4 +137,83 @@ TEST_F(FilterEffectTest, switchedOffAtTheEndTheMusicIsBack) {
+     EXPECT_NEAR(m_input[kSamples - 2], m_output[kSamples - 2], 0.05);
+ }
+ 
++/// The same with [Wax],filter on: the filter of a DJ mixer.
++class DjsFilterEffectTest : public FilterEffectTest {
++  protected:
++    void SetUp() override {
++        // The effect looks for the switch when it is made.
++        m_pEffect = std::make_unique<FilterEffect>();
++        m_pEffect->loadEngineEffectParameters(m_parameters);
++        use(true);
++    }
++    void use(bool isOn) {
++        m_switch.set(isOn ? 1 : 0);
++    }
++    FilterEffect& effect() override {
++        return *m_pEffect;
++    }
++
++    ControlObject m_switch{ConfigKey(QStringLiteral("[Wax]"), QStringLiteral("filter"))};
++    std::unique_ptr<FilterEffect> m_pEffect;
++};
++
++TEST_F(DjsFilterEffectTest, atBothEndsSomethingIsLeft) {
++    run(13, kOff[1], 40);
++    EXPECT_GT(peak(run(13, kOff[1], 40)), 0.5); // the 50 Hz
++    run(kOff[0], kOff[1], 40);
++    run(kOff[0], 22050, 40);
++    EXPECT_GT(peak(run(kOff[0], 22050, 40)), 0.08); // the 12 kHz
++    // And without the switch nothing is, as ever.
++    use(false);
++    run(kOff[0], 22050, 20);
++    EXPECT_EQ(0, peak(run(kOff[0], 22050, 40)));
++}
++
++TEST_F(DjsFilterEffectTest, halfWayIsHalfWay) {
++    DjFilter filter;
++    filter.setSampleRate(kSampleRate);
++    mixxx::SampleBuffer expected(kSamples);
++    const double range = 22050.0 / 13;
++    for (const auto& [low, high] : std::vector<std::pair<double, double>>{{0.5, 0}, {0.9, 0}, {0, 0}, {0, 0.25}}) {
++        SCOPED_TRACE(testing::Message() << low << " " << high);
++        for (int buffer = 0; buffer < 20; buffer++) {
++            run(22050 / std::pow(range, low), 13 * std::pow(range, high), 1);
++            filter.process(m_input.data(), expected.data(), kFrames, low, high);
++            for (SINT i = 0; i < kSamples; i++) {
++                ASSERT_NEAR(expected[i], m_output[i], 1e-5);
++            }
++        }
++    }
++}
++
++TEST_F(DjsFilterEffectTest, inTheMiddleItIsTheMusicItself) {
++    run(13, kOff[1], 40);
++    run(kOff[0], kOff[1], 60);
++    EXPECT_TRUE(std::equal(m_input.data(), m_input.data() + kSamples, m_output.data()));
++}
++
++TEST_F(DjsFilterEffectTest, changedOverWhileItIsTurnedItDoesNotTick) {
++    const double usual = step(run(kOff[0], kOff[1], 40));
++    for (const auto& [lpf, hpf] : std::vector<std::pair<double, double>>{{300, 13}, {22050, 300}, {22050, 13}}) {
++        run(lpf, hpf, 40);
++        step({m_output[kSamples - 2]});
++        for (const bool isOn : {false, true, false, true}) {
++            SCOPED_TRACE(testing::Message() << lpf << " " << hpf << " " << isOn);
++            use(isOn);
++            EXPECT_LE(step(run(lpf, hpf, 40)), 1.3 * usual);
++        }
++    }
++}
++
++TEST_F(DjsFilterEffectTest, switchedOffAnywhereTheMusicIsBack) {
++    for (const double lpf : {13.0, 300.0}) {
++        run(lpf, kOff[1], 40);
++        run(lpf, kOff[1], 1, EffectEnableState::Disabling);
++        EXPECT_NEAR(m_input[kSamples - 2], m_output[kSamples - 2], 0.01);
++        // Switched on again it begins with the music.
++        const auto out = run(lpf, kOff[1], 1, EffectEnableState::Enabling);
++        EXPECT_NEAR(m_input[0], out.front(), 0.01);
++    }
++}
++
+ } // namespace
+-- 
+2.50.0
+

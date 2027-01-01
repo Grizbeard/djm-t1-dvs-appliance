@@ -11,7 +11,7 @@ samplers take such loops by themselves, unheard, start them with the bar, and ca
 
 ## Where it is
 
-Three repositories, a branch `live-loop` in each. Mixxx's is on the owner's Mac only, and all of it is in the patches 0024 to 0031 (below).
+Three repositories, a branch `live-loop` in each. Mixxx's is on the owner's Mac only, and all of it is in the patches 0024 to 0034 (below).
 
 | | |
 |---|---|
@@ -27,10 +27,11 @@ Mixxx's branch, from the appliance's own and [the patches](../skin/patches/READM
 
 ```sh
 git -C ../mixxx switch -c live-loop origin/appliance/integration-skin
-git -C ../mixxx am "$PWD"/skin/patches/002[4-9]-*.patch "$PWD"/skin/patches/003[01]-*.patch
+git -C ../mixxx am "$PWD"/skin/patches/002[4-9]-*.patch "$PWD"/skin/patches/003[0-4]-*.patch
 ```
 
 0024 is the whole branch in one commit as it was on the morning of 31 December 2026, and 0029 the pads, the parts and split cue in another. 0030 has nothing to do with records: it is for Rubber Band. 0031 is a pad in the headphones.
+0032 is what came after the first evening with the pads, 0033 the filter of a DJ mixer, 0034 a filter for each sampler.
 A change after that is a patch of its own.
 
 ## Rules

@@ -26,7 +26,8 @@ All but 0024 and 0029 are small, and they touch quiet corners, so they usually
 rebase onto a newer `main` without trouble. (0024 is 22,000 lines and 0029
 11,000, nearly all of them in files of their own.) Nothing here is required to
 *build*: drop any patch you do not want and the rest still apply, but for 0026
-to 0029 and 0031, which go on from 0024 and from each other.
+to 0029 and 0031 to 0034, which go on from 0024 and from each other (0033 from
+0025 as well).
 
 ## What each one is for
 
@@ -62,8 +63,11 @@ to 0029 and 0031, which go on from 0024 and from each other.
 | 0029 loops of a record in the sampler's pads, their parts, and split cue | the sampler's pads take nothing from a record on *thru* but the loop its deck is playing, and start and stop on the nearest beat instead of the bar. There is no strip of pads along the bottom (`<WaxPad>`), nothing takes a loop's drums, bass or vocals away ([pi/stems](../../pi/stems/) has nobody to ask it), SHIFT + ACTIVE does not say which beat of a track is the one, and no channel is split between the ears |
 | 0030 Rubber Band: no gap in the sound when the first track is loaded | with key lock on *faster* (Rubber Band) and a buffer of 5.3 ms, the first track loaded after a start, on any deck, makes a short gap in everything that Mixxx plays. It needs none of the others |
 | 0031 a pad of the sampler in the headphones only | with the headphone CUE of a channel held whose fader is down, a pad plays in the room like any other, and the right one of the two buttons beside *cue: split, pads* does nothing |
+| 0032 the pads after their first evening | a pad's loop stops at the end of the bar and never at once, and one press too many with SHIFT empties it. A stem can only be cut, not ring out, and its page cannot be opened before the stems are there. The pads do not say what a press with SHIFT would do, and most of the switches on the options page's *sampler pads* do nothing |
+| 0033 the filter of a DJ mixer | *dj* for the filter knob on the options page does nothing: it is Mixxx's own, 12 dB an octave, and silent at both ends |
+| 0034 every sampler has a quick effect of its own | there is no filter for one loop: *filter knob, in the stems* on the options page does nothing |
 
-0007, 0013 to 0031 cost features. The rest are cosmetic, and the skin is built to
+0007, 0013 to 0034 cost features. The rest are cosmetic, and the skin is built to
 degrade quietly without them.
 
 There is no 0012 here. It was wet-only effect units, for post-fader effects
