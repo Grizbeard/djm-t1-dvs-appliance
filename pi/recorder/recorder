@@ -1,0 +1,75 @@
+#!/bin/bash
+# recorder: what did the kernel do with Mixxx's audio thread when the sound was interrupted? Run it on the
+# Pi as root. The README says what it is good for.
+#
+#   sudo nohup ./recorder [HOURS] &     wait for interruptions, 24 hours if not told otherwise
+#   sudo touch /tmp/djm-recorder/stop   end it
+#
+# SPDX-License-Identifier: MIT
+set -u
+STATS=/proc/asound/DJMT1Audio/stats
+OUT=/tmp/djm-recorder
+TRACE=/sys/kernel/tracing/instances/djm-recorder
+MOST=20                                     # recordings, each below 1 MB
+[ "$(id -u)" = 0 ] || { echo "only root may ask the kernel: sudo $0" >&2; exit 1; }
+[ -r $STATS ] || { echo "the mixer's driver is not there" >&2; exit 1; }
+[ -d $TRACE ] && { echo "one is running already, or its $TRACE has to go: rmdir" >&2; exit 1; }
+mkdir -p $OUT && chmod 755 $OUT && rm -f $OUT/stop
+
+say() { echo "$(date '+%F %T.%3N') $*" >>$OUT/log.txt; }
+interruptions() { awk '/^(capture|playback)\.xruns /{n += $2} END{print n + 0}' $STATS 2>/dev/null; }
+memory() { awk '/^(pgmigrate_success|compact_daemon_wake|pswpin|pswpout|pgmajfault) /{printf "%s %s  ", $1, $2}' /proc/vmstat; }
+# Mixxx's thread with real-time priority. A thread's name can have spaces, so what follows it is counted.
+audio_thread() {
+    local pid task
+    pid=$(pgrep -x mixxx | head -1); [ -n "$pid" ] || return
+    for task in /proc/"$pid"/task/*; do
+        [ "$(sed 's/.*) //' "$task/stat" 2>/dev/null | awk '{print $39}')" = 1 ] && { basename "$task"; return; }
+    done
+}
+off() {
+    echo 0 >$TRACE/tracing_on
+    for e in sched/sched_switch sched/sched_waking; do
+        echo '!stacktrace' >$TRACE/events/$e/trigger 2>/dev/null
+        echo 0 >$TRACE/events/$e/enable; echo 0 >$TRACE/events/$e/filter
+    done
+}
+aim() {     # when it sleeps and on what, who wakes it, when it runs; and who moves memory
+    off
+    echo "prev_pid==$1 || next_pid==$1" >$TRACE/events/sched/sched_switch/filter
+    echo "stacktrace if prev_pid==$1" >$TRACE/events/sched/sched_switch/trigger
+    echo "pid==$1" >$TRACE/events/sched/sched_waking/filter
+    for e in sched/sched_switch sched/sched_waking compaction/mm_compaction_begin compaction/mm_compaction_end \
+        migrate/mm_migrate_pages vmscan/mm_vmscan_direct_reclaim_begin; do
+        [ -d $TRACE/events/$e ] && echo 1 >$TRACE/events/$e/enable
+    done
+    echo >$TRACE/trace; echo 1 >$TRACE/tracing_on
+    say "listens to thread $1"
+}
+
+mkdir $TRACE || exit 1
+trap 'off; rmdir $TRACE; say "ended"' EXIT
+trap 'exit 1' INT TERM
+echo 3072 >$TRACE/buffer_size_kb; echo mono >$TRACE/trace_clock
+last=$(interruptions); thread=; kept=0
+say "begins; the driver has counted $last; $(memory)"
+for ((i = 0; i < ${1:-24} * 7200; i++)); do
+    [ -e $OUT/stop ] && break
+    if [ $((i % 20)) = 0 ]; then
+        now=$(audio_thread)
+        if [ -n "$now" ] && [ "$now" != "$thread" ]; then thread=$now; aim "$thread"; fi
+    fi
+    now=$(interruptions)
+    if [ -n "$now" ] && [ "$now" != "$last" ]; then
+        echo 0 >$TRACE/tracing_on
+        if [ "$now" -gt "$last" ] && [ $kept -lt $MOST ]; then
+            kept=$((kept + 1))
+            gzip -1q <$TRACE/trace >$OUT/$kept.txt.gz
+            say "interrupted: $last -> $now, kept as $kept.txt.gz; $(memory)"
+        else
+            say "$last -> $now, not kept; $(memory)"
+        fi
+        last=$now; echo >$TRACE/trace; echo 1 >$TRACE/tracing_on
+    fi
+    sleep 0.5
+done
