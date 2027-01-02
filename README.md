@@ -46,7 +46,7 @@ On the branch `day-one` the submodule comes from a fork instead,
 [`booherbg/djm-t1-linux`](https://github.com/booherbg/djm-t1-linux/tree/day-one), branch `day-one`:
 it has the driver that follows the mixer's clock, the tempo and key detector and the tests
 ([docs/day-one.md](docs/day-one.md)). On the branch `live-loop` it is that fork's `live-loop`, and
-Mixxx is the one above with patches 0024 to 0066 of [`skin/patches/`](skin/patches/).
+Mixxx is the one above with patches 0024 to 0069 of [`skin/patches/`](skin/patches/).
 
 The skin's Mixxx changes also live as a patch series in
 [`skin/patches/`](skin/patches/), which applies to a plain Mixxx commit; the

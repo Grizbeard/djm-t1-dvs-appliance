@@ -184,7 +184,7 @@ channel, with its fader, its EQ, the filter, the effects and the headphone CUE. 
 | held for 0.3 s while any loop plays | that beat of the bar [again and again](#slicing-it), as before |
 | empty, tapped without a loop | counts: this beat is that number, as before |
 | SHIFT + tap | half a beat, ÷2, ×2, as before |
-| SHIFT, held for 0.8 s | a full one **is emptied**, an empty one gets back **what was in it last** |
+| SHIFT, held for 0.3 s | a full one **is emptied**, an empty one gets back **what was in it last** |
 
 - **The lights** go on counting along: an empty pad is lit on its beat, a full one is lit all the time but on its beat. The one whose loop you
   hear is off for a moment on every beat, and the one that comes in next blinks fast. The buttons on the deck say how many beats are in there.
@@ -208,9 +208,9 @@ four, B1 to B4, for deck 2.
 
 | The pad | a press | SHIFT + press | its light |
 |---|---|---|---|
-| is empty, and the deck is on thru | **takes** 4, 8 or 16 beats from the nearest 1, unheard. How many: the number on the loop knob | held for 0.8 s: what was in it last **is back** | dim |
+| is empty, and the deck is on thru | **takes** 4, 8 or 16 beats from the nearest 1, unheard. How many: the number on the loop knob | held for 0.3 s: what was in it last **is back** | dim |
 | is taking | that is enough: it ends with the nearest of 1, 2 or 4 bars | drops it | blinks fast |
-| is ready | **starts** on the next 1 | **held for 0.8 s: empties it.** A tap does nothing | on |
+| is ready | **starts** on the next 1 | **held for 0.3 s: empties it.** A tap does nothing | on |
 | is about to start | does not start | does not start | blinks fast |
 | plays | **stops**, at once | stops, at once | off for a moment on every beat |
 

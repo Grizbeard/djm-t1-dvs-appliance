@@ -1,0 +1,139 @@
+From 7b48a8e54ad3c05737e96ff1ea9cc2018aedc591 Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Sat, 2 Jan 2027 09:05:46 -0600
+Subject: [PATCH 67/67] WaxPad: with SHIFT a third of a second empties it, or
+ brings it back
+
+It took 0.8 s, so that nobody empties one by mistake while SHIFT is stuck. The
+owner finds that too long, now that what was in it can be brought back. Their own
+taps say how short it may be: of 195 on one evening nine took more than 0.25 s,
+and one more than 0.3 s.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ src/engine/wax/waxpad.h       |  5 +++--
+ src/test/waxcues_test.cpp     | 12 ++++++------
+ src/test/waxdeckcues_test.cpp |  6 +++---
+ src/test/waxpads_test.cpp     | 13 +++++++------
+ 4 files changed, 19 insertions(+), 17 deletions(-)
+
+diff --git a/src/engine/wax/waxpad.h b/src/engine/wax/waxpad.h
+index e35c4ae..ea3f6de 100644
+--- a/src/engine/wax/waxpad.h
++++ b/src/engine/wax/waxpad.h
+@@ -6,8 +6,9 @@ class WaxPad {
+   public:
+     /// A button that is down for so long is not tapped, but held.
+     static constexpr double kHeldSeconds = 0.4;
+-    /// With SHIFT that empties it, or brings back what was in it, and nobody does so by mistake.
+-    static constexpr double kShiftSeconds = 0.8;
++    /// With SHIFT that empties it, or brings back what was in it. SHIFT may be on by itself, so this is
++    /// longer than a tap: of 195 taps of the owner's 9 took more than 0.25 s, and one more than 0.3 s.
++    static constexpr double kShiftSeconds = 0.3;
+ 
+     enum class State {
+         Empty = 0,
+diff --git a/src/test/waxcues_test.cpp b/src/test/waxcues_test.cpp
+index a1fedd0..2c1df24 100644
+--- a/src/test/waxcues_test.cpp
++++ b/src/test/waxcues_test.cpp
+@@ -265,12 +265,12 @@ TEST_F(WaxCuesTest, IfItIsWholeByThenItIsEmptiedAllTheSame) {
+     ASSERT_TRUE(loop->fromHere(grid, 4));
+     to(11);
+     tap(1);
+-    to(11.5);
++    to(12);
+     ASSERT_EQ(State::Taking, state(1));
+     downWithShift(1);
+-    to(12.9); // it is whole since 12
++    to(12.5); // it is whole a little after 12
+     ASSERT_EQ(State::Playing, state(1));
+-    to(13.3);
++    to(12.8);
+     up(1);
+     EXPECT_EQ(State::Empty, state(1));
+     EXPECT_TRUE(pCues->hasLast(1));
+@@ -860,7 +860,7 @@ TEST_F(WaxCuesTest, WithShiftAFullOneIsNotOursEitherIfItIsTapped) {
+     keepFrom(8, 2);
+     downWithShift(2);
+     EXPECT_TRUE(fixed.empty()) << "it may be held";
+-    to(now() + 1);
++    to(now() + 0.5);
+     up(2);
+     EXPECT_EQ(std::vector<int>{2}, fixed);
+     to(now() + 1);
+@@ -870,9 +870,9 @@ TEST_F(WaxCuesTest, WithShiftAFullOneIsNotOursEitherIfItIsTapped) {
+ TEST_F(WaxCuesTest, HeldWithShiftItIsEmptiedAndThenItIsBack) {
+     keepFrom(8, 2);
+     downWithShift(2);
+-    to(now() + 1.4);
++    to(now() + 0.5);
+     EXPECT_EQ(State::Ready, state(2));
+-    EXPECT_NEAR(0.7 / 0.8, pCues->held(2), 0.02);
++    EXPECT_NEAR(0.25 / 0.3, pCues->held(2), 0.05);
+     to(now() + 0.3);
+     EXPECT_EQ(State::Empty, state(2));
+     EXPECT_EQ(0, pCues->pad(2).beats());
+diff --git a/src/test/waxdeckcues_test.cpp b/src/test/waxdeckcues_test.cpp
+index 4626941..4c5f23f 100644
+--- a/src/test/waxdeckcues_test.cpp
++++ b/src/test/waxdeckcues_test.cpp
+@@ -212,10 +212,10 @@ TEST_F(WaxDeckCuesTest, HeldWithShiftOneIsEmptiedAndHasItsLoopAgain) {
+     keepOne(record.sound, 2);
+     EXPECT_EQ(0, cue(2, "last"));
+     downWithShift(2);
+-    play(record.sound, 17.55);
++    play(record.sound, 17.25);
+     EXPECT_EQ(State::Ready, state(2));
+-    EXPECT_NEAR(0.5 / WaxPad::kShiftSeconds, cue(2, "held"), 0.02);
+-    play(record.sound, 17.95);
++    EXPECT_NEAR(0.2 / WaxPad::kShiftSeconds, cue(2, "held"), 0.04);
++    play(record.sound, 17.45);
+     EXPECT_EQ(State::Empty, state(2));
+     EXPECT_EQ(1, cue(2, "last"));
+     EXPECT_EQ(0, cue(2, "held"));
+diff --git a/src/test/waxpads_test.cpp b/src/test/waxpads_test.cpp
+index f4bc380..49365fe 100644
+--- a/src/test/waxpads_test.cpp
++++ b/src/test/waxpads_test.cpp
+@@ -1575,7 +1575,8 @@ TEST_F(WaxPadsTest, WithShiftATapEmptiesNothing) {
+         tapWithShift(number);
+         EXPECT_EQ(State::Refused, stateOf(number));
+         EXPECT_EQ(static_cast<int>(WaxTake::Why::Hold), get(pad(number), "wax_pad_why"));
+-        holdWithShift(number, 0.6);
++        // As long as one of the owner's taps in twenty.
++        holdWithShift(number, 0.25);
+         play(now() + 1);
+         EXPECT_EQ(before, stateOf(number));
+         EXPECT_EQ(0, get(pad(number), "play"));
+@@ -1626,12 +1627,12 @@ TEST_F(WaxPadsTest, HeldWithShiftItIsEmptyAndHeldAgainItIsBack) {
+     const double level = get(pad(1), "pregain");
+     EXPECT_EQ(0, get(pad(1), "wax_pad_held"));
+     pressWithShift(1);
+-    play(now() + 0.4);
+-    EXPECT_NEAR(0.5, get(pad(1), "wax_pad_held"), 0.05);
++    play(now() + 0.15);
++    EXPECT_NEAR(0.5, get(pad(1), "wax_pad_held"), 0.1);
+     EXPECT_EQ(State::Ready, stateOf(1));
+-    play(now() + 0.35);
++    play(now() + 0.1);
+     EXPECT_EQ(State::Ready, stateOf(1));
+-    EXPECT_NEAR(0.94, get(pad(1), "wax_pad_held"), 0.05);
++    EXPECT_NEAR(0.83, get(pad(1), "wax_pad_held"), 0.1);
+     play(now() + 0.1);
+     EXPECT_EQ(State::Empty, stateOf(1));
+     EXPECT_EQ(0, get(pad(1), "wax_pad_held"));
+@@ -1646,7 +1647,7 @@ TEST_F(WaxPadsTest, HeldWithShiftItIsEmptyAndHeldAgainItIsBack) {
+     play(now() + 1);
+     EXPECT_EQ(State::Empty, stateOf(1));
+     // There it is again, as loud as it was.
+-    holdWithShift(1, 0.85);
++    holdWithShift(1, 0.35);
+     ASSERT_TRUE(playUntilItIs(State::Ready, 1, 3));
+     EXPECT_EQ(4, get(pad(1), "wax_loop"));
+     EXPECT_EQ(0, get(pad(1), "wax_pad_last"));
+-- 
+2.50.0
+

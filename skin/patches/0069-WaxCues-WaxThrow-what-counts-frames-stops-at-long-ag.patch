@@ -1,0 +1,64 @@
+From 364778fae8f2ffabfe5fc328c922e9ba4f6f0eda Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Sat, 2 Jan 2027 09:35:43 -0600
+Subject: [PATCH 69/69] WaxCues, WaxThrow: what counts frames stops at long ago
+
+After 12.4 hours on passthrough without a press an int had counted more frames than it can. All
+of them are set back before they are next used, so nobody has heard it. Found by a review with
+the sanitizer for undefined behavior.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ src/engine/wax/waxcues.cpp  | 6 ++++--
+ src/engine/wax/waxthrow.cpp | 2 +-
+ 2 files changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/src/engine/wax/waxcues.cpp b/src/engine/wax/waxcues.cpp
+index 6a8b863..b8da5e9 100644
+--- a/src/engine/wax/waxcues.cpp
++++ b/src/engine/wax/waxcues.cpp
+@@ -11,6 +11,8 @@ namespace {
+ constexpr double kTooLate = 0.5; // seconds
+ // So long a loop waits at most for somebody's beats to be known.
+ constexpr double kUnsureSeconds = 0.5;
++// So many frames ago is long ago. A night on passthrough has more of them than an int can count.
++constexpr int kLongAgo = 1 << 30;
+ 
+ } // namespace
+ 
+@@ -260,7 +262,7 @@ void WaxCues::arrive() {
+ 
+ void WaxCues::goOn(const How& how, int frames) {
+     m_frames = frames;
+-    m_ago += frames;
++    m_ago = std::min(m_ago + frames, kLongAgo);
+     m_over = m_pLoop->isOn() ? 0 : m_over + seconds(frames);
+     for (Pad& pad : m_pads) {
+         if (m_pLoop->kept() && m_pLoop->kept() == pad.round.get() &&
+@@ -278,7 +280,7 @@ void WaxCues::goOn(const How& how, int frames) {
+         Pad& pad = m_pads[i];
+         send(pad);
+         Finger& finger = pad.finger;
+-        finger.since += frames;
++        finger.since = std::min(finger.since + frames, kLongAgo);
+         if (finger.isWithShift()) {
+             if (seconds(finger.since) >= WaxPad::kShiftSeconds) {
+                 if (finger.want == Want::Empty) {
+diff --git a/src/engine/wax/waxthrow.cpp b/src/engine/wax/waxthrow.cpp
+index dc147a9..b92f3e8 100644
+--- a/src/engine/wax/waxthrow.cpp
++++ b/src/engine/wax/waxthrow.cpp
+@@ -184,7 +184,7 @@ void WaxThrow::follow(int frames) {
+         m_pLoop->stopThis();
+         return;
+     }
+-    m_sinceSpeed += frames;
++    m_sinceSpeed = std::min(m_sinceSpeed + frames, kSpeedFrames);
+     const WaxLoop::Place loop = m_pLoop->place();
+     m_tempo = loop.tempo;
+     if (loop.speed != m_speed && m_sinceSpeed >= kSpeedFrames) {
+-- 
+2.50.0
+

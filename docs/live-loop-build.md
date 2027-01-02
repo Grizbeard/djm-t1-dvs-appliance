@@ -11,7 +11,7 @@ samplers take such loops by themselves, unheard, start them with the bar, and ca
 
 ## Where it is
 
-Three repositories, a branch `live-loop` in each. Mixxx's is on the owner's Mac only, and all of it is in the patches 0024 to 0066 (below).
+Three repositories, a branch `live-loop` in each. Mixxx's is on the owner's Mac only, and all of it is in the patches 0024 to 0069 (below).
 
 | | |
 |---|---|
@@ -164,7 +164,7 @@ only of the record under it and of the next one.
 | `[Wax],shift` | 1 while the mixer's SHIFT is on, held or locked. Whoever knows it writes it, for the pictures: the bridge reads it from the mixer's HID reports, and the mapping passes it on. The bridge says it again every 2 s while it is on, for a Mixxx that was started since. A button, or MIDI could not set it |
 | `[ChannelN],wax_can_take` | 1 while the samplers of that deck can take from its record |
 | `[SamplerN],wax_pad` | 1 when its pad is pressed, 0 when it is let go of: a button of the mixer, or a finger on the screen |
-| `[SamplerN],wax_pad_shift` | the same with SHIFT. What plays stops, what does not has to be held for 0.8 s to be gone |
+| `[SamplerN],wax_pad_shift` | the same with SHIFT. What plays stops, what does not has to be held for 0.3 s to be gone |
 | `[SamplerN],wax_pad_held` | how far that is, 0 to 1 |
 | `[SamplerN],wax_pad_last` | 1 while it is empty and what was in it last can come back |
 | `[SamplerN],wax_pad_clear` | empty it at once. No button does that any more; for scripts and tests |
@@ -283,14 +283,15 @@ needle and the odd places were looked at, and now:
 | needle up for 1.8 s, down 0.31 to 0.75 of a beat over | 94 to 100 % | 7 to 8 %, and no beat for 8 to 9 % |
 | the same, but down in time (nothing to notice) | 4.0 % | 5.8 %, and no beat for 8.6 % |
 
-"Off the beat" here means away from where the detector has the beat for most of that song. Mixxx's own analysis of the same files has it
+"Off the beat" here means away from where the detector has the beat for most of that song. The grid saved with the same files has it
 somewhere else in 13 of the 81: half a beat over in 8, a quarter in 2, 0.12 to 0.16 of a beat in 3. **Who is right shows in where the
-kicks and the claps are.** Of the 8 the detector is, in 5 ("Steam", "The Answer", "Walk in Space", "Mwaki", "Dancing Queen"): there Mixxx has
-its lines between the kicks. Mixxx is right in 2 ("Nasty Dancer", "Disco Down"), and "Dark Lady" can be counted either way. In both that are a
+kicks and the claps are.** Of the 8 the detector is, in 5 ("Steam", "The Answer", "Walk in Space", "Mwaki", "Dancing Queen"): there the saved
+grid has its lines between the kicks. It is right in 2 ("Nasty Dancer", "Disco Down"), and "Dark Lady" can be counted either way. In both that are a
 quarter apart ("Higher State Of Consciousness", "Limit to Your Love") it is the detector. Where the two agree, both are on the kicks.
-So the detector is over in 2 or 3 of 81, and the lines of a track in 7.
+So the detector is over in 2 or 3 of 81, and the lines of a track in 7. (Those grids are Serato's: nearly all of the
+files carry one in their tags, and Mixxx takes it over instead of looking itself. That was only noticed on 2 January 2027.)
 
-The grid cannot know when it is over; the DJ hears it. With hot cue 1 pressed where Mixxx has the beat, 30 ms loose, this many went there:
+The grid cannot know when it is over; the DJ hears it. With hot cue 1 pressed where the saved grid has the beat, 30 ms loose, this many went there:
 
 | from the detector's beat | songs | after one press, before / now | after four |
 |---|---|---|---|

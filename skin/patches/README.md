@@ -100,8 +100,11 @@ goes for the test only.
 | 0064 what is kept is never half of one loop and half of another | it is, within half a second after a loop was over and another one asked for |
 | 0065 the sampler that has a loop knows it again, also if it was kept | one hears the same loop twice if a hot cue button plays it and the pad that has it too is tapped |
 | 0066 no report of the scan at the start over a full screen | if the stick with the music is not in, or has something new on it, a window comes up at the start, and the panel does not react until somebody has pressed its OK. It needs none of the others |
+| 0067 with SHIFT a third of a second empties a pad, or brings it back | both take 0.8 s, which is longer than it needs: a quick tap lasts 0.15 s |
+| 0068 a stored loop is on the card before the samplers' bank names it | if somebody pulls the plug within half a minute after a pad has taken a loop, Mixxx can start with a box that says it could not load a track, and the panel waits for its OK |
+| 0069 what counts frames stops at long ago | nothing that anybody hears: after a night on passthrough three counters run over |
 
-0007, 0013 to 0066 cost features. The rest are cosmetic, and the skin is built to
+0007, 0013 to 0069 cost features. The rest are cosmetic, and the skin is built to
 degrade quietly without them.
 
 There is no 0012 here. It was wet-only effect units, for post-fader effects

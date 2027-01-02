@@ -1,0 +1,109 @@
+From 44bb5bc92201c613b0a8b315e492af4a93733003 Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Sat, 2 Jan 2027 09:35:43 -0600
+Subject: [PATCH 68/68] WaxDeck: a stored loop is on the card before the
+ samplers' bank names it
+
+The bank is written three seconds after a pad has taken a loop, and synced. The loop's own file
+was not: for up to half a minute a pulled plug could leave a bank that names an empty file, and
+Mixxx then starts with a box that says it could not load a track. Found by a review, by reading.
+Now the thread that writes it syncs it too, after it has told everybody: nobody waits for that.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ src/engine/wax/waxdeck.cpp  |  6 ++++++
+ src/engine/wax/waxshelf.cpp | 18 ++++++++++++++++++
+ src/engine/wax/waxshelf.h   |  3 +++
+ src/test/waxshelf_test.cpp  |  7 +++++++
+ 4 files changed, 34 insertions(+)
+
+diff --git a/src/engine/wax/waxdeck.cpp b/src/engine/wax/waxdeck.cpp
+index d744a4d..c3e80c6 100644
+--- a/src/engine/wax/waxdeck.cpp
++++ b/src/engine/wax/waxdeck.cpp
+@@ -438,6 +438,12 @@ void WaxDeck::store(int source, Source* pSource) {
+     loop.firstBeat = WaxRound::kBefore + round.beat();
+     loop.one = WaxRound::kBefore + round.one();
+     emit loopStored(loop);
++    // Soon the bank of the samplers names it, and that is on the card at once. If this was not
++    // by then, and somebody pulls the plug, the bank names a file with nothing in it. Nobody
++    // waits for this: the sampler can read it already.
++    if (!loop.path.isEmpty() && !WaxShelf::settle(loop.path)) {
++        qWarning() << "WaxDeck: this loop may not be on the card yet:" << loop.path;
++    }
+ }
+ 
+ void WaxDeck::run(mixxx::audio::SampleRate sampleRate) {
+diff --git a/src/engine/wax/waxshelf.cpp b/src/engine/wax/waxshelf.cpp
+index 30f6628..56780c6 100644
+--- a/src/engine/wax/waxshelf.cpp
++++ b/src/engine/wax/waxshelf.cpp
+@@ -5,6 +5,11 @@
+ #include <QFile>
+ #include <QFileInfo>
+ #include <QRegularExpression>
++#include <QtGlobal>
++
++#ifdef Q_OS_UNIX
++#include <unistd.h>
++#endif
+ 
+ #include "engine/wax/waxround.h"
+ 
+@@ -28,6 +33,19 @@ QString WaxShelf::keep(const WaxRound& round) const {
+     return round.save(QFile::encodeName(path).constData()) ? path : QString();
+ }
+ 
++// static
++bool WaxShelf::settle(const QString& path) {
++    QFile file(path);
++    if (!file.open(QIODevice::ReadOnly)) {
++        return false;
++    }
++#ifdef Q_OS_UNIX
++    return fsync(file.handle()) == 0;
++#else
++    return true;
++#endif
++}
++
+ bool WaxShelf::has(const QString& path) const {
+     static const QRegularExpression name(QRegularExpression::anchoredPattern(
+             QStringLiteral("\\d{4}-\\d\\d-\\d\\d \\d\\d\\.\\d\\d\\.\\d\\d - "
+diff --git a/src/engine/wax/waxshelf.h b/src/engine/wax/waxshelf.h
+index 1807cb6..418b489 100644
+--- a/src/engine/wax/waxshelf.h
++++ b/src/engine/wax/waxshelf.h
+@@ -27,6 +27,9 @@ class WaxShelf {
+ 
+     /// In a file that is named after the time. Returns its path, or nothing if there is none.
+     QString keep(const WaxRound& round) const;
++    /// Returns when this file is on the card, where no pulled plug can shorten it any more, and
++    /// whether it is. It takes as long as the card does.
++    static bool settle(const QString& path);
+     /// Whether this file is one of them. Somebody may keep others in that folder.
+     bool has(const QString& path) const;
+ 
+diff --git a/src/test/waxshelf_test.cpp b/src/test/waxshelf_test.cpp
+index b66367c..e136298 100644
+--- a/src/test/waxshelf_test.cpp
++++ b/src/test/waxshelf_test.cpp
+@@ -68,6 +68,13 @@ TEST_F(WaxShelfTest, ItKnowsItsOwn) {
+     }
+ }
+ 
++TEST_F(WaxShelfTest, ItSaysWhetherALoopIsOnTheCard) {
++    const QString path = WaxShelf(m_folder).keep(round());
++    EXPECT_TRUE(WaxShelf::settle(path)) << path.toStdString();
++    ASSERT_TRUE(QFile::remove(path));
++    EXPECT_FALSE(WaxShelf::settle(path));
++}
++
+ TEST_F(WaxShelfTest, WhereItCannotWriteThereIsNothing) {
+     QFile file(getTestDataDir().filePath(QStringLiteral("file")));
+     ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+-- 
+2.50.0
+
