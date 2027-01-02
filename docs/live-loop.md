@@ -483,6 +483,8 @@ begin as loud as it was with the crossfader half way over.
   *For the next version:* 0.30 in place of 0.20 as the score for the first lock (`settled()` in `lib/djmt1-bpm`). On the first 150 s of the same songs that
   makes 175 s with a wrong tempo out of 264 s, and in 11 pieces of such chords there is a number for 11 % of the time and not for 39 %. The tempo is there after
   7 s as before, but nine times out of ten within 22 s and not 19 s.
+- **A night of it.** The package named above, on a Mac in a container, with random presses on all buttons, about 7,000 an hour: one hour, and then five more in one go,
+  without a crash, and closed by itself in 1.5 s after both. Mixxx had 1.33 GB after half an hour and 1.44 GB after five hours, the last half hour added 6 MB.
 - **The lamp.** With those drummers, letting go while it was green would have put the record within 6 ms of the loop half of the
   time, within 20 ms nine times out of ten, and more than 30 ms off one time in 20. With the machines, never. On 81 songs it was out
   2.4 s after a push by hand (nine in ten: 5.6 s), 4.6 s if the push was exactly half a beat (11 s), 0.8 s after the record had
