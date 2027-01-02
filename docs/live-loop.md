@@ -477,6 +477,9 @@ begin as loud as it was with the crossfader half way over.
   5.3 ([the numbers](live-loop-build.md#what-the-audio-thread-must-not-wait-for)). What did interrupt the sound was the
   system itself: it moved memory about while Mixxx needed it, mostly after a loop had been taken apart. It happened once in the evening of
   1 January 2027, and this version forbids it. If there ever is another one, `grep interrupted ~/.mixxx/mixxx.log` on the box says when.
+- **Soft records, the wrong speed, no beat.** 127 of the owner's songs, up to 50 dB softer: the same tempo in all of them, and the beat in the same place in 125.
+  A 33 played at 45 or a 45 played at 33: the tempo that is heard, or half or twice that, in 253 of 254. In speech, surf and crackle it finds no beat. In chords that are
+  held, without any drums, it may find one that is not there: on such a record tap along, or do not trust the number.
 - **The lamp.** With those drummers, letting go while it was green would have put the record within 6 ms of the loop half of the
   time, within 20 ms nine times out of ten, and more than 30 ms off one time in 20. With the machines, never. On 81 songs it was out
   2.4 s after a push by hand (nine in ten: 5.6 s), 4.6 s if the push was exactly half a beat (11 s), 0.8 s after the record had

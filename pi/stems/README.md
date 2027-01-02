@@ -106,7 +106,7 @@ clip on a Mac (M5, no graphics chip), the memory the most that the process had.
 
 | | vocals | drums | bass | other | computing | memory |
 |---|---|---|---|---|---|---|
-| **this one**, `htdemucs`, as `djm-stems.py` runs it | 8.8 | 9.9 | 9.2 | 5.2 | 1 (4.9 s) | 2.0 GB there, half of one on the box |
+| **this one**, `htdemucs`, as `djm-stems.py` runs it | 8.8 | 9.9 | 9.2 | 5.2 | 1 (4.9 s) | 2.0 GB |
 | `htdemucs_ft`, four of them, one for each stem | 8.5 | 9.9 | 9.2 | 5.3 | 9, at least 4 | 2.3 GB |
 | `BS-Roformer-SW`, with guitar and piano counted as other | 11.6 | 11.1 | 8.5 | 7.8 | 5.3 | 2.1 GB |
 | [Stem Fission](https://github.com/facebookresearch/stem-fission) v1-Small, by Meta, December 2026, MIT | 12.3 | 12.7 | 11.0 | 8.8 | 14 | 9.4 GB |
