@@ -881,7 +881,7 @@ QMenu QCheckBox::indicator {
   font-size: 32px;
 }
 
-#WaxCountRow WPushButton {
+WWaxCue {
   font-size: 26px;
   font-weight: bold;
 }

@@ -1,0 +1,1975 @@
+From 815979b17ba35ef55d406836ad39a2b925019dd2 Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Fri, 1 Jan 2027 18:09:41 -0600
+Subject: [PATCH 49/49] Wax: four buttons that keep the loops of a record and
+ bring them in again
+
+WaxCues, the hot cue buttons of a deck on passthrough, without anything of Mixxx in it. Tapped
+while there is a loop, an empty one keeps that. A full one brings its loop in on the next one,
+takes it back before that, and lets go of it while it is heard. Held, any of them plays its beat
+of the loop as before. With SHIFT, held, one is emptied or has again what was in it last. Nothing
+is connected to it yet.
+
+WaxGiven can be told that a loop is of a record that is not on any more.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ CMakeLists.txt              |    2 +
+ src/engine/wax/waxcues.cpp  |  344 ++++++++++
+ src/engine/wax/waxcues.h    |  175 +++++
+ src/engine/wax/waxgiven.cpp |    4 +-
+ src/engine/wax/waxgiven.h   |    5 +-
+ src/engine/wax/waxloop.cpp  |   11 +-
+ src/engine/wax/waxloop.h    |    5 +
+ src/test/waxcues_test.cpp   | 1280 +++++++++++++++++++++++++++++++++++
+ src/test/waxgiven_test.cpp  |   10 +
+ 9 files changed, 1830 insertions(+), 6 deletions(-)
+ create mode 100644 src/engine/wax/waxcues.cpp
+ create mode 100644 src/engine/wax/waxcues.h
+ create mode 100644 src/test/waxcues_test.cpp
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index d13e1a4..9411a58 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1372,6 +1372,7 @@ add_library(
+   src/engine/sync/internalclock.cpp
+   src/engine/sync/synccontrol.cpp
+   src/engine/wax/waxcompany.cpp
++  src/engine/wax/waxcues.cpp
+   src/engine/wax/waxdeck.cpp
+   src/engine/wax/waxdeckbeat.cpp
+   src/engine/wax/waxecho.cpp
+@@ -3034,6 +3035,7 @@ if(BUILD_TESTING)
+     src/test/seratotracklengthtest.cpp
+     src/test/signalpathtest.cpp
+     src/test/waxcompany_test.cpp
++    src/test/waxcues_test.cpp
+     src/test/waxdeck_test.cpp
+     src/test/waxencore_test.cpp
+     src/test/waxgiven_test.cpp
+diff --git a/src/engine/wax/waxcues.cpp b/src/engine/wax/waxcues.cpp
+new file mode 100644
+index 0000000..4d68348
+--- /dev/null
++++ b/src/engine/wax/waxcues.cpp
+@@ -0,0 +1,344 @@
++#include "engine/wax/waxcues.h"
++
++#include <algorithm>
++#include <cmath>
++
++#include "engine/wax/waxgrid.h"
++
++namespace {
++
++// Tapped so long after a loop was over, a button was still meant for that.
++constexpr double kTooLate = 0.5; // seconds
++
++} // namespace
++
++WaxCues::WaxCues(WaxLoop* pLoop)
++        : m_pLoop(pLoop),
++          m_over(kTooLate),
++          m_sent(0),
++          m_made(0) {
++}
++
++void WaxCues::setSampleRate(double sampleRate) {
++    if (sampleRate == m_sampleRate) {
++        return;
++    }
++    m_sampleRate = sampleRate;
++    rest();
++    for (Pad& pad : m_pads) {
++        pad.isThere = pad.isFull = false;
++        pad.parcel = 0;
++    }
++}
++
++bool WaxCues::isHeard(const Loop& loop) const {
++    return m_pLoop->hasTaken() && loop.number == m_pLoop->number();
++}
++
++bool WaxCues::isComingIn(const Pad& pad) const {
++    return m_pWaiting == &pad ||
++            (m_pLoop->coming() && m_pLoop->coming() == pad.round.get());
++}
++
++// Else a tap has nothing to wait for.
++bool WaxCues::canBeHeld() const {
++    return m_pLoop->isSlicing() && m_pLoop->isOn() && !m_pLoop->isMuted();
++}
++
++// The loop that there is now.
++bool WaxCues::isOfThisRecord() const {
++    const WaxRound* const pKept = m_pLoop->kept();
++    if (!pKept) {
++        return m_pLoop->number() > m_older;
++    }
++    return std::any_of(m_pads.begin(), m_pads.end(), [&](const Pad& pad) {
++        return pad.round.get() == pKept && m_given.isOfThisRecord(pad.loop.id);
++    });
++}
++
++WaxLoop::Kept WaxCues::kept(const Pad& pad) const {
++    const WaxRound* const pRound = pad.round.get();
++    return {pRound, pRound->one() + pRound->beat() + pad.loop.later};
++}
++
++WaxCues::Want WaxCues::meaning(const Pad& pad) const {
++    if (pad.wants != 0 || pad.parcel != 0) {
++        return Want::Forget;
++    }
++    if (!pad.isFull) {
++        return m_pLoop->isOn() || m_over < kTooLate ? Want::Keep : Want::Count;
++    }
++    if (isComingIn(pad)) {
++        return Want::TakeBack;
++    }
++    if (!isHeard(pad.loop)) {
++        return Want::Recall;
++    }
++    return m_pLoop->state() == WaxLoop::State::Leaving ? Want::Cut : Want::LetGo;
++}
++
++bool WaxCues::down(int number, const How& how) {
++    Pad& pad = m_pads[number - 1];
++    // It was pressed a buffer ago, on average.
++    pad.finger = {meaning(pad), m_pLoop->number(), m_frames};
++    if (pad.finger.want == Want::Count) {
++        pad.finger = {};
++        return false;
++    }
++    if (!canBeHeld()) {
++        act(pad, how);
++    }
++    return true;
++}
++
++bool WaxCues::downWithShift(int number) {
++    Pad& pad = m_pads[number - 1];
++    pad.finger = {};
++    if (!pad.isThere && pad.wants == 0 && pad.parcel == 0) {
++        return false;
++    }
++    pad.finger.want = Want::Shift;
++    pad.finger.since = m_frames;
++    return true;
++}
++
++bool WaxCues::up(int number, const How& how) {
++    Pad& pad = m_pads[number - 1];
++    const bool isForOthers = pad.finger.want == Want::Shift;
++    if (pad.finger.isHolding) {
++        m_pLoop->letGoOf(number);
++    } else if (!isForOthers) {
++        act(pad, how);
++    }
++    pad.finger = {};
++    return isForOthers;
++}
++
++void WaxCues::act(Pad& pad, const How& how) {
++    const Want want = std::exchange(pad.finger.want, Want::Nothing);
++    if (want == Want::Keep) {
++        if (pad.finger.number == m_pLoop->number() &&
++                (m_pLoop->isOn() || m_pLoop->sound().isThere())) {
++            pad.wants = pad.finger.number;
++        } else {
++            pad.shown.refuse(0);
++        }
++        return;
++    }
++    if (want != meaning(pad)) {
++        return; // It is not any more as the finger has found it.
++    }
++    switch (want) {
++    case Want::Forget:
++        pad.wants = pad.parcel = 0;
++        break;
++    case Want::Recall:
++        m_pLoop->takeBack();
++        m_pWaiting = &pad;
++        m_ago = pad.finger.since;
++        bringIn(how);
++        break;
++    case Want::TakeBack:
++        forget();
++        break;
++    case Want::LetGo:
++        m_pLoop->letGo(*how.pOwn, how.exit);
++        break;
++    case Want::Cut:
++        m_pLoop->cut(*how.pOwn);
++        break;
++    default:
++        break;
++    }
++}
++
++void WaxCues::bringIn(const How& how) {
++    if (m_pWaiting && !m_pWaiting->isNew) {
++        m_pLoop->recall(*how.pGrid, kept(*m_pWaiting), m_ago);
++        m_pWaiting = nullptr;
++    }
++}
++
++void WaxCues::forget() {
++    m_pWaiting = nullptr;
++    m_pLoop->takeBack();
++}
++
++void WaxCues::emptyOrBack(Pad& pad) {
++    if (pad.wants != 0 || pad.parcel != 0) {
++        pad.wants = pad.parcel = 0;
++        return;
++    }
++    if (isComingIn(pad)) {
++        forget();
++    }
++    pad.isFull = !pad.isFull;
++}
++
++// While it is heard, what the DJ says is said of it.
++void WaxCues::follow(Loop& loop) const {
++    const double before = loop.one;
++    loop.one = m_pLoop->one();
++    if (std::exchange(loop.isHeard, isHeard(loop)) && loop.isHeard) {
++        loop.later += loop.one - before;
++    }
++}
++
++// The loop that it wants, as soon as that is whole, and one after the other.
++void WaxCues::send(Pad& pad) {
++    if (pad.wants == 0) {
++        return;
++    }
++    const WaxLoop::Sound sound = m_pLoop->sound();
++    if (pad.wants != m_pLoop->number() || !(m_pLoop->isOn() || sound.isThere())) {
++        pad.wants = 0;
++        return;
++    }
++    if (m_parcel.pad != 0 || !sound.isThere()) {
++        return;
++    }
++    const int number = m_sent.load(std::memory_order_relaxed) + 1;
++    m_parcel.pad = static_cast<int>(&pad - m_pads.data()) + 1;
++    m_parcel.isOfThisRecord = isOfThisRecord();
++    m_parcel.loop = {};
++    m_parcel.loop.id = number;
++    m_parcel.loop.beats = sound.beats;
++    m_parcel.loop.perBeat = static_cast<double>(sound.length) / sound.beats;
++    m_parcel.loop.number = pad.wants;
++    follow(m_parcel.loop);
++    m_parcel.sampleRate = m_sampleRate;
++    m_parcel.sound = sound;
++    m_pLoop->hold(WaxLoop::Keeper, true);
++    pad.parcel = number;
++    pad.wants = 0;
++    m_sent.store(number, std::memory_order_release);
++}
++
++void WaxCues::arrive() {
++    const int number = m_made.load(std::memory_order_acquire);
++    if (m_parcel.pad != 0 && number == m_sent.load(std::memory_order_relaxed)) {
++        m_pLoop->hold(WaxLoop::Keeper, false);
++        Pad& pad = m_pads[m_parcel.pad - 1];
++        // Nobody may want it any more.
++        if (pad.parcel == number) {
++            pad.parcel = 0;
++            pad.isNew = pad.isThere = pad.isFull = true;
++            pad.loop = m_parcel.loop;
++            m_given.give(number, m_parcel.pad, m_parcel.isOfThisRecord);
++        }
++        m_parcel.pad = 0;
++    }
++    for (Pad& pad : m_pads) {
++        if (pad.isNew && !m_pLoop->isUsing(pad.round.get()) && !m_pLoop->isHeld()) {
++            pad.round.take();
++            pad.isNew = false;
++        }
++    }
++}
++
++void WaxCues::goOn(const How& how, int frames) {
++    m_frames = frames;
++    m_ago += frames;
++    m_over = m_pLoop->isOn() ? 0 : m_over + seconds(frames);
++    for (Pad& pad : m_pads) {
++        if (m_pLoop->kept() && m_pLoop->kept() == pad.round.get() &&
++                pad.loop.number != m_pLoop->number()) {
++            // It has come in, with this as its one.
++            pad.loop.number = m_pLoop->number();
++            pad.loop.isHeard = true;
++            pad.loop.one = kept(pad).one;
++        }
++        follow(pad.loop);
++    }
++    arrive();
++    bringIn(how);
++    for (int i = 0; i < kPads; i++) {
++        Pad& pad = m_pads[i];
++        send(pad);
++        Finger& finger = pad.finger;
++        finger.since += frames;
++        if (finger.want == Want::Shift) {
++            if (seconds(finger.since) >= WaxPad::kShiftSeconds) {
++                emptyOrBack(pad);
++                finger.want = Want::Nothing;
++            }
++        } else if (finger.want != Want::Nothing && !finger.isHolding &&
++                seconds(finger.since) >= kHeldSeconds && m_pLoop->canBeSliced()) {
++            m_pLoop->press(i + 1);
++            finger.isHolding = true;
++        }
++        pad.shown.next(slotOf(pad), seconds(frames));
++    }
++}
++
++void WaxCues::said(const WaxGrid& before, const WaxGrid& now, double heard) {
++    const WaxGiven::Loops were = m_given.loops();
++    m_given.said(before, now, heard);
++    for (int i = 0; i < kPads; i++) {
++        Pad& pad = m_pads[i];
++        const double later = m_given.loops()[i].later - were[i].later;
++        if (later == 0 || isHeard(pad.loop)) {
++            continue;
++        }
++        pad.loop.later += later * pad.loop.perBeat;
++        if (isComingIn(pad)) {
++            m_pWaiting = &pad; // once more, for it begins elsewhere
++        }
++    }
++}
++
++void WaxCues::endRecord() {
++    m_older = m_pLoop->number();
++    m_given.endRecord();
++    m_parcel.isOfThisRecord = false;
++}
++
++void WaxCues::rest() {
++    for (Pad& pad : m_pads) {
++        pad.finger = {};
++    }
++    m_pWaiting = nullptr;
++    m_over = kTooLate;
++}
++
++WaxPad::Slot WaxCues::slotOf(const Pad& pad) const {
++    WaxPad::Slot slot;
++    slot.isComing = pad.wants != 0 || pad.parcel != 0;
++    slot.fill = m_pLoop->fill();
++    slot.beats = pad.wants != 0 ? m_pLoop->beats()
++            : pad.parcel != 0   ? m_parcel.loop.beats
++                                : pad.loop.beats;
++    slot.isFull = slot.isLoop = pad.isFull;
++    slot.isPlaying = pad.isFull && isHeard(pad.loop);
++    slot.beat = slot.isPlaying ? m_pLoop->beatFromOne() : 0;
++    slot.beat -= std::floor(slot.beat);
++    slot.isWaiting = slot.isPlaying ? m_pLoop->state() == WaxLoop::State::Leaving
++                                    : isComingIn(pad);
++    slot.beatsLeft = slot.isWaiting ? static_cast<int>(std::ceil(m_pLoop->beatsLeft())) : 0;
++    slot.heldFor = pad.finger.want == Want::Shift ? seconds(pad.finger.since) : 0;
++    return slot;
++}
++
++double WaxCues::bpm(int number) const {
++    const Pad& pad = m_pads[number - 1];
++    return pad.isFull ? 60 * m_sampleRate / pad.loop.perBeat : 0;
++}
++
++// They go on counting along, all but the one that something happens to.
++bool WaxCues::isLit(int number, int beat) const {
++    const Pad& pad = m_pads[number - 1];
++    const WaxPad::State state = pad.shown.state();
++    const bool isCounting = pad.finger.want != Want::Shift &&
++            (state == WaxPad::State::Empty || state == WaxPad::State::Ready);
++    return pad.shown.isLit() != (isCounting && beat == number);
++}
++
++double WaxCues::held(int number) const {
++    const Finger& finger = m_pads[number - 1].finger;
++    return finger.want == Want::Shift ? seconds(finger.since) / WaxPad::kShiftSeconds : 0;
++}
++
++bool WaxCues::hasLast(int number) const {
++    const Pad& pad = m_pads[number - 1];
++    return pad.isThere && !pad.isFull && pad.wants == 0 && pad.parcel == 0;
++}
+diff --git a/src/engine/wax/waxcues.h b/src/engine/wax/waxcues.h
+new file mode 100644
+index 0000000..fd52aa4
+--- /dev/null
++++ b/src/engine/wax/waxcues.h
+@@ -0,0 +1,175 @@
++#pragma once
++
++#include <array>
++#include <atomic>
++#include <memory>
++#include <utility>
++
++#include "engine/wax/waxgiven.h"
++#include "engine/wax/waxhandover.h"
++#include "engine/wax/waxloop.h"
++#include "engine/wax/waxpad.h"
++#include "engine/wax/waxround.h"
++
++class WaxGrid;
++
++/// The four hot cue buttons of a deck on passthrough, as far as they keep its loops. What one has
++/// kept comes in again in place of the record, or of the loop that is heard (WaxLoop::recall()).
++///
++/// - Tapped while there is a loop, an empty one keeps that. Without one it is not ours: it counts.
++/// - Tapped, a full one brings its loop in, or takes it back before it is in, or lets go of it
++///   while it is what is heard.
++/// - Held while there is a loop, any of them plays its beat of that again and again (WaxSlicer).
++/// - Held with SHIFT, a full one is emptied, and an empty one has again what was in it last.
++///
++/// For the audio thread, but for make().
++class WaxCues {
++  public:
++    static constexpr int kPads = 4;
++    /// A button that is down for so long is held, and not tapped any more.
++    static constexpr double kHeldSeconds = 0.3;
++
++    /// What the deck knows of the moment.
++    struct How {
++        WaxGrid* pGrid{};      // the beats that a loop comes in with
++        const WaxGrid* pOwn{}; // the record's own, which a loop gives way to,
++        WaxLoop::Exit exit{};  // in this way
++    };
++
++    explicit WaxCues(WaxLoop* pLoop);
++
++    /// What was kept at another one is gone.
++    void setSampleRate(double sampleRate);
++
++    /// A button is pressed, 1 to 4. False if it has nothing to do with loops now: it counts.
++    bool down(int pad, const How& how);
++    /// ... with SHIFT. False if there is nothing that could be emptied, or brought back.
++    bool downWithShift(int pad);
++    /// It is let go of. True if it was pressed with SHIFT, and only tapped: then it is for somebody
++    /// else, after all.
++    bool up(int pad, const How& how);
++    /// Before every buffer that the loop plays, and after the buttons: this long.
++    void goOn(const How& how, int frames);
++    /// Nothing is to come in any more: the loop's own button was pressed.
++    void forget();
++    /// The DJ has said something about the beats of the record (WaxGiven). What was kept of that was
++    /// counted as it was then.
++    void said(const WaxGrid& before, const WaxGrid& now, double heard);
++    /// Another record is on.
++    void endRecord();
++    /// The deck is not on passthrough any more. They keep what they have.
++    void rest();
++
++    /// Any other thread, but always the same one, again and again: what is kept becomes a sound of
++    /// its own here, and the audio thread does not wait for it. `look(pad, round)` may look at that.
++    template<typename Look>
++    void make(Look look) {
++        for (Pad& pad : m_pads) {
++            pad.round.tidy();
++        }
++        const int number = m_sent.load(std::memory_order_acquire);
++        if (number == m_made.load(std::memory_order_relaxed)) {
++            return;
++        }
++        auto pRound = std::make_unique<const WaxRound>(m_parcel.sound, m_parcel.sampleRate);
++        look(m_parcel.pad, *pRound);
++        m_pads[m_parcel.pad - 1].round.give(std::move(pRound));
++        m_made.store(number, std::memory_order_release);
++    }
++
++    const WaxPad& pad(int pad) const {
++        return m_pads[pad - 1].shown;
++    }
++    /// The tempo that its loop was kept at, or 0.
++    double bpm(int pad) const;
++    /// Whether its light is on, while this is the beat of the bar that is heard, or the button
++    /// whose beat that is.
++    bool isLit(int pad, int beat) const;
++    /// So far somebody has held it with SHIFT, 0 to 1. Then something happens to it.
++    double held(int pad) const;
++    /// Whether it is empty, and there is something that could be in it again.
++    bool hasLast(int pad) const;
++
++  private:
++    /// What a tap means. That is settled when the finger comes down.
++    enum class Want {
++        Nothing,
++        Count,
++        Keep,
++        Forget, // what was to be kept
++        Recall,
++        TakeBack, // what was to come in
++        LetGo,
++        Cut,
++        Shift, // that it is for somebody else
++    };
++    struct Finger {
++        Want want{Want::Nothing};
++        int number{};     // WaxLoop::number(), when it came down
++        int since{};      // so many frames ago
++        bool isHolding{}; // the button plays its beat
++    };
++    /// What was kept.
++    struct Loop {
++        int id{}; // for m_given
++        int beats{};
++        double perBeat{}; // frames
++        double later{};   // So many more until the first of a bar, than when it was kept.
++        // While it is the one that is heard, it is that which says so.
++        int number{}; // WaxLoop::number()
++        bool isHeard{};
++        double one{}; // WaxLoop::one()
++    };
++    struct Pad {
++        WaxHandover<WaxRound> round;
++        Loop loop;
++        bool isNew{};   // round.take() has yet to be: what was there before may still be needed
++        bool isThere{}; // there is one, and nobody has emptied it since:
++        bool isFull{};
++        int wants{};  // the loop with this WaxLoop::number(), as soon as it is whole;
++        int parcel{}; // or that is on its way here.
++        Finger finger;
++        WaxPad shown;
++    };
++    struct Parcel {
++        int pad{}; // 0: none is out
++        bool isOfThisRecord{};
++        Loop loop;
++        double sampleRate{};
++        WaxLoop::Sound sound;
++    };
++
++    double seconds(int frames) const {
++        return frames / m_sampleRate;
++    }
++    bool isHeard(const Loop& loop) const;
++    bool isComingIn(const Pad& pad) const;
++    bool canBeHeld() const;
++    bool isOfThisRecord() const;
++    WaxLoop::Kept kept(const Pad& pad) const;
++    Want meaning(const Pad& pad) const;
++    void act(Pad& pad, const How& how);
++    void bringIn(const How& how);
++    void emptyOrBack(Pad& pad);
++    void follow(Loop& loop) const;
++    void send(Pad& pad);
++    void arrive();
++    WaxPad::Slot slotOf(const Pad& pad) const;
++
++    WaxLoop* const m_pLoop;
++    double m_sampleRate{};
++    std::array<Pad, kPads> m_pads;
++    WaxGiven m_given;
++    int m_older{};   // The loops up to this number were of another record.
++    int m_frames{};  // of the last buffer
++    double m_over{}; // There has been no loop for so long, seconds.
++    // This one is to come in as soon as it can be had. That one, or the last that did, was asked for so
++    // many frames ago.
++    const Pad* m_pWaiting{};
++    int m_ago{};
++
++    // One at a time: it is the other thread's from the moment that it is sent until it is made.
++    Parcel m_parcel;
++    std::atomic<int> m_sent;
++    std::atomic<int> m_made;
++};
+diff --git a/src/engine/wax/waxgiven.cpp b/src/engine/wax/waxgiven.cpp
+index c989031..5cc3bd0 100644
+--- a/src/engine/wax/waxgiven.cpp
++++ b/src/engine/wax/waxgiven.cpp
+@@ -17,10 +17,10 @@ double sinceOne(const WaxGrid& grid, double at) {
+ 
+ } // namespace
+ 
+-void WaxGiven::give(int id, int sampler) {
++void WaxGiven::give(int id, int sampler, bool isOfThisRecord) {
+     const int index = indexOf(sampler);
+     m_loops[index] = {id, 0};
+-    m_records[index] = {true, 1};
++    m_records[index] = {isOfThisRecord, 1};
+ }
+ 
+ void WaxGiven::endRecord() {
+diff --git a/src/engine/wax/waxgiven.h b/src/engine/wax/waxgiven.h
+index 26a7e68..90ed41c 100644
+--- a/src/engine/wax/waxgiven.h
++++ b/src/engine/wax/waxgiven.h
+@@ -26,8 +26,9 @@ class WaxGiven {
+         return (sampler - 1) % kMost;
+     }
+ 
+-    /// It is on its way to this sampler, and what was there before is gone.
+-    void give(int id, int sampler);
++    /// It is on its way to this sampler, and what was there before is gone. The record that it is of
++    /// may not be the one that is on any more.
++    void give(int id, int sampler, bool isOfThisRecord = true);
+     /// There is another record on, or nobody can tell any more which beat was which. For the loops
+     /// of the one that was on, all stays as it is.
+     void endRecord();
+diff --git a/src/engine/wax/waxloop.cpp b/src/engine/wax/waxloop.cpp
+index 07bb63a..6a152b7 100644
+--- a/src/engine/wax/waxloop.cpp
++++ b/src/engine/wax/waxloop.cpp
+@@ -1376,12 +1376,19 @@ WaxLoop::View WaxLoop::view() const {
+     return v;
+ }
+ 
++double WaxLoop::fill() const {
++    if (hasTaken()) {
++        return 1;
++    }
++    return m_length == 0 ? 0 : std::clamp(static_cast<double>(m_now - m_start) / m_length, 0.0, 1.0);
++}
++
+ bool WaxLoop::canBeSliced() const {
+-    return m_slicer.how() != WaxSlicer::How::Off && hasTaken() && !m_muted;
++    return isSlicing() && hasTaken() && !m_muted;
+ }
+ 
+ bool WaxLoop::willBeSliced() const {
+-    return m_slicer.how() != WaxSlicer::How::Off && m_state == State::Filling &&
++    return isSlicing() && m_state == State::Filling &&
+             m_now >= m_start + m_length - m_fade - frames(kSoon);
+ }
+ 
+diff --git a/src/engine/wax/waxloop.h b/src/engine/wax/waxloop.h
+index d429f96..d5ebcd8 100644
+--- a/src/engine/wax/waxloop.h
++++ b/src/engine/wax/waxloop.h
+@@ -174,6 +174,8 @@ class WaxLoop {
+     bool hasTaken() const {
+         return !m_voice.live;
+     }
++    /// So much of it is there, 0 to 1.
++    double fill() const;
+     /// Whether the record has taken over again, and the loop only fades out.
+     bool isGoing() const {
+         return m_state == State::Leaving && m_voice.live;
+@@ -269,6 +271,9 @@ class WaxLoop {
+     void setSlicing(WaxSlicer::How how) {
+         m_slicer.setHow(how);
+     }
++    bool isSlicing() const {
++        return m_slicer.how() != WaxSlicer::How::Off;
++    }
+     /// Whether they do anything: it is switched on, and the loop is heard.
+     bool canBeSliced() const;
+     /// Whether it will be in a moment, so that a button is meant for its first beat already.
+diff --git a/src/test/waxcues_test.cpp b/src/test/waxcues_test.cpp
+new file mode 100644
+index 0000000..afa17ee
+--- /dev/null
++++ b/src/test/waxcues_test.cpp
+@@ -0,0 +1,1280 @@
++#include "engine/wax/waxcues.h"
++
++#include <gtest/gtest.h>
++
++#include <cmath>
++#include <cstdint>
++#include <functional>
++#include <memory>
++#include <optional>
++#include <utility>
++#include <vector>
++
++#include "engine/wax/waxround.h"
++#include "test/waxlooptest.h"
++
++namespace {
++
++using State = WaxPad::State;
++
++constexpr int kBlock = 256;
++
++/// The hot cue buttons of a deck, its loop, and whoever makes what is kept.
++class WaxCuesTest : public WaxLoopTest {
++  protected:
++    WaxCuesTest() {
++        freshCues();
++    }
++
++    void freshCues() {
++        fresh();
++        pCues = std::make_unique<WaxCues>(&*loop);
++        pCues->setSampleRate(kRate);
++        loop->setSlicing(WaxSlicer::How::Repeat);
++        beats();
++        counted.clear();
++        fixed.clear();
++        makes = true;
++    }
++
++    WaxCues::How how() {
++        return {&grid, &grid, WaxLoop::Exit::Cut};
++    }
++
++    void next() {
++        const std::int64_t now = history->end();
++        std::vector<CSAMPLE> buffer(record.begin() + 2 * now, record.begin() + 2 * (now + kBlock));
++        history->write(buffer.data(), kBlock);
++        pCues->goOn(how(), kBlock);
++        loop->process(grid, buffer.data(), kBlock);
++        out.insert(out.end(), buffer.begin(), buffer.end());
++        if (makes) {
++            pCues->make([this](int pad, const WaxRound& round) { made.emplace_back(pad, round); });
++        }
++    }
++    /// Until that beat of the record.
++    void to(double beat) {
++        ASSERT_LE(beat * kBeat, static_cast<double>(record.size()) / 2);
++        while (static_cast<double>(history->end() + kBlock) <= beat * kBeat) {
++            next();
++        }
++    }
++    double now() const {
++        return static_cast<double>(history->end()) / kBeat;
++    }
++
++    void down(int pad) {
++        if (!pCues->down(pad, how())) {
++            counted.push_back(pad);
++        }
++    }
++    void downWithShift(int pad) {
++        if (!pCues->downWithShift(pad)) {
++            fixed.push_back(pad);
++        }
++    }
++    void up(int pad) {
++        if (pCues->up(pad, how())) {
++            fixed.push_back(pad);
++        }
++    }
++    /// For a fifth of a beat: 0.1 s.
++    void tap(int pad) {
++        down(pad);
++        to(now() + 0.2);
++        up(pad);
++    }
++    void hold(int pad, double beats, bool withShift = false) {
++        withShift ? downWithShift(pad) : down(pad);
++        to(now() + beats);
++        up(pad);
++    }
++    /// A loop of four beats from there on, and it plays.
++    void loopFrom(double beat, int beats = 4) {
++        to(beat + 0.1);
++        ASSERT_TRUE(loop->fromHere(grid, beats));
++        to(beat + beats + 0.3);
++        ASSERT_EQ(WaxLoop::State::Looping, loop->state());
++    }
++    /// And it is kept there, and the record is back.
++    void keepFrom(double beat, int pad, int beats = 4) {
++        loopFrom(beat, beats);
++        tap(pad);
++        to(now() + 0.3);
++        ASSERT_EQ(State::Playing, state(pad));
++        loop->cut(grid);
++        to(now() + 2);
++        ASSERT_EQ(WaxLoop::State::Off, loop->state());
++        ASSERT_EQ(State::Ready, state(pad));
++    }
++
++    State state(int pad) const {
++        return pCues->pad(pad).state();
++    }
++    bool isLit(int pad, int beat = 0) const {
++        return pCues->isLit(pad, beat);
++    }
++    /// What is heard at that beat of the record, as a beat of the record. Nowhere near a join.
++    double heardAtBeat(double beat) const {
++        return heardAt(static_cast<std::int64_t>(beat * kBeat)) / kBeat;
++    }
++
++    const std::vector<CSAMPLE> record{ruler(64, {0})};
++    std::unique_ptr<WaxCues> pCues;
++    std::vector<int> counted;
++    std::vector<int> fixed;
++    std::vector<std::pair<int, WaxRound>> made;
++    bool makes{};
++};
++
++TEST_F(WaxCuesTest, WithoutALoopAnEmptyOneCounts) {
++    to(8.2);
++    down(3);
++    EXPECT_EQ(std::vector<int>{3}, counted);
++    to(8.4);
++    up(3);
++    hold(2, 3);
++    EXPECT_EQ((std::vector<int>{3, 2}), counted);
++    EXPECT_TRUE(fixed.empty());
++    EXPECT_EQ(State::Empty, state(3));
++    EXPECT_TRUE(made.empty());
++}
++
++TEST_F(WaxCuesTest, TappedWhileALoopPlaysItKeepsThat) {
++    loopFrom(8);
++    down(2);
++    to(12.5);
++    EXPECT_EQ(State::Empty, state(2)) << "it may be held";
++    up(2);
++    to(12.6);
++    EXPECT_TRUE(counted.empty());
++    EXPECT_EQ(State::Playing, state(2)); // for it is what one hears
++    EXPECT_EQ(4, pCues->pad(2).beats());
++    EXPECT_NEAR(120, pCues->bpm(2), 0.01);
++    for (const int other : {1, 3, 4}) {
++        EXPECT_EQ(State::Empty, state(other));
++        EXPECT_EQ(0, pCues->pad(other).beats());
++        EXPECT_EQ(0, pCues->bpm(other));
++    }
++    ASSERT_EQ(1u, made.size());
++    EXPECT_EQ(2, made[0].first);
++    EXPECT_EQ(WaxRound(loop->sound(), kRate).frames(), made[0].second.frames());
++    // Nothing has happened to the loop.
++    to(20);
++    for (double beat = 12.3; beat < 19.9; beat += 0.25) {
++        EXPECT_NEAR(8 + std::fmod(beat - 8, 4), heardAtBeat(beat), 1e-3) << beat;
++    }
++}
++
++TEST_F(WaxCuesTest, AlsoWhileThatIsStillBeingMade) {
++    to(8.1);
++    ASSERT_TRUE(loop->fromHere(grid, 4));
++    to(9);
++    tap(1);
++    to(10);
++    EXPECT_EQ(State::Taking, state(1));
++    EXPECT_EQ(4, pCues->pad(1).beats());
++    EXPECT_NEAR(0.5, pCues->pad(1).fill(), 0.02);
++    EXPECT_TRUE(made.empty());
++    to(12.3);
++    EXPECT_EQ(State::Playing, state(1));
++    EXPECT_EQ(1u, made.size());
++    EXPECT_TRUE(counted.empty());
++}
++
++TEST_F(WaxCuesTest, TappedAgainBeforeThatItIsNotKept) {
++    to(8.1);
++    ASSERT_TRUE(loop->fromHere(grid, 4));
++    to(9);
++    tap(1);
++    to(10);
++    tap(1);
++    to(10.5);
++    EXPECT_EQ(State::Empty, state(1));
++    to(14);
++    EXPECT_EQ(State::Empty, state(1));
++    EXPECT_TRUE(made.empty());
++}
++
++TEST_F(WaxCuesTest, NorIfItIsHeldWithShift) {
++    to(8.1);
++    ASSERT_TRUE(loop->fromHere(grid, 4));
++    to(9);
++    tap(1);
++    next();
++    ASSERT_EQ(State::Taking, state(1));
++    hold(1, 1.7, true);
++    EXPECT_TRUE(fixed.empty());
++    EXPECT_EQ(State::Empty, state(1));
++    to(14);
++    EXPECT_EQ(State::Empty, state(1));
++    EXPECT_TRUE(made.empty());
++}
++
++TEST_F(WaxCuesTest, WhatIsNeverWholeIsNotKept) {
++    to(8.1);
++    ASSERT_TRUE(loop->fromHere(grid, 4));
++    to(9);
++    tap(1);
++    to(10);
++    loop->letGo(grid, WaxLoop::Exit::Cut);
++    to(10.1);
++    EXPECT_EQ(State::Empty, state(1)) << "the DJ does not want it: that is no mistake";
++    // Nor is the next one.
++    ASSERT_TRUE(loop->fromHere(grid, 4));
++    to(16);
++    EXPECT_EQ(State::Empty, state(1));
++    EXPECT_TRUE(made.empty());
++}
++
++TEST_F(WaxCuesTest, ALittleTooLateItIsStillThere) {
++    loopFrom(8);
++    loop->cut(grid);
++    to(13.5); // it was over on 13
++    ASSERT_EQ(WaxLoop::State::Off, loop->state());
++    tap(4);
++    to(13.9);
++    EXPECT_EQ(State::Ready, state(4));
++    EXPECT_TRUE(counted.empty());
++    // And later than that somebody counts.
++    to(14.5);
++    tap(3);
++    EXPECT_EQ(std::vector<int>{3}, counted);
++}
++
++TEST_F(WaxCuesTest, OfOneThatWasKeptThereIsNothingLeftThen) {
++    keepFrom(8, 2);
++    to(21);
++    tap(2);
++    to(25);
++    loop->cut(grid);
++    to(26.3);
++    tap(3);
++    EXPECT_TRUE(counted.empty());
++    to(26.55);
++    EXPECT_EQ(State::Refused, state(3));
++    to(29);
++    EXPECT_EQ(State::Empty, state(3));
++}
++
++TEST_F(WaxCuesTest, FromHereOnThereIsAnother) {
++    // The loop was let go of, and another one is being made already: it is that one that is meant.
++    loopFrom(8);
++    down(1);
++    loop->stop();
++    to(12.4);
++    ASSERT_TRUE(loop->fromHere(grid, 4));
++    up(1);
++    to(12.5);
++    EXPECT_EQ(State::Refused, state(1)) << "that was for the one before";
++    to(18);
++    EXPECT_EQ(State::Empty, state(1));
++}
++
++TEST_F(WaxCuesTest, EachKeepsOne) {
++    loopFrom(8);
++    tap(1);
++    to(12.6);
++    ASSERT_TRUE(loop->resize(2));
++    to(14.5);
++    tap(2);
++    to(15);
++    EXPECT_EQ(4, pCues->pad(1).beats());
++    EXPECT_EQ(2, pCues->pad(2).beats());
++    // Both are what one hears, for the one is a part of the other.
++    EXPECT_EQ(State::Playing, state(1));
++    EXPECT_EQ(State::Playing, state(2));
++}
++
++TEST_F(WaxCuesTest, OneAfterTheOther) {
++    loopFrom(8);
++    makes = false; // that takes a while
++    tap(1);
++    tap(2);
++    to(14);
++    for (const int pad : {1, 2}) {
++        EXPECT_EQ(State::Taking, state(pad));
++        EXPECT_EQ(1, pCues->pad(pad).fill());
++        EXPECT_EQ(4, pCues->pad(pad).beats());
++    }
++    makes = true;
++    to(14.1);
++    EXPECT_EQ(State::Playing, state(1));
++    EXPECT_EQ(State::Playing, state(2));
++    ASSERT_EQ(2u, made.size());
++    EXPECT_EQ(made[0].second.frames(), made[1].second.frames());
++}
++
++TEST_F(WaxCuesTest, WhileSomebodyReadsItNoOtherLoopBegins) {
++    loopFrom(8);
++    makes = false;
++    tap(1);
++    to(13);
++    loop->stop();
++    to(13.1);
++    ASSERT_TRUE(loop->fromHere(grid, 4));
++    to(14);
++    EXPECT_EQ(WaxLoop::State::Off, loop->state());
++    makes = true;
++    to(14.1);
++    EXPECT_EQ(WaxLoop::State::Filling, loop->state());
++    ASSERT_EQ(1u, made.size());
++    EXPECT_NEAR(8.0 + 1, made[0].second.frames()[2 * (WaxRound::kBefore + made[0].second.length() / 4) + 1] * std::pow(2.0, 34) / kBeat, 0.01);
++}
++
++TEST_F(WaxCuesTest, TappedItComesInOnTheNextOne) {
++    keepFrom(8, 2);
++    to(21.3);
++    down(2); // there is nothing to wait for
++    to(21.4);
++    EXPECT_EQ(State::Starting, state(2));
++    EXPECT_EQ(3, pCues->pad(2).in());
++    up(2);
++    to(23.3);
++    EXPECT_EQ(1, pCues->pad(2).in());
++    to(24.3);
++    EXPECT_EQ(State::Playing, state(2));
++    EXPECT_EQ(0, pCues->pad(2).in());
++    to(32);
++    for (double beat = 24.25; beat < 31.9; beat += 0.25) {
++        EXPECT_NEAR(8 + std::fmod(beat - 8, 4), heardAtBeat(beat), 1e-3) << beat;
++    }
++    EXPECT_NEAR(23.5, heardAtBeat(23.5), 1e-3);
++    EXPECT_TRUE(counted.empty());
++}
++
++TEST_F(WaxCuesTest, ItWasPressedAMomentAgo) {
++    // A press is known only with the next buffer: that one was still in time.
++    keepFrom(8, 2);
++    to(20.25);
++    next();
++    ASSERT_GT(now(), 20.25);
++    down(2);
++    next();
++    next();
++    EXPECT_EQ(State::Playing, state(2));
++}
++
++TEST_F(WaxCuesTest, ALittleLateItIsInAtOnce) {
++    keepFrom(8, 2);
++    to(20.2);
++    down(2);
++    to(20.3);
++    EXPECT_EQ(State::Playing, state(2));
++    to(21);
++    EXPECT_NEAR(8.5, heardAtBeat(20.5), 1e-3);
++}
++
++TEST_F(WaxCuesTest, TappedAgainItDoesNotComeIn) {
++    keepFrom(8, 2);
++    to(21.3);
++    tap(2);
++    to(22);
++    down(2);
++    to(22.1);
++    EXPECT_EQ(State::Ready, state(2));
++    up(2);
++    to(26);
++    EXPECT_EQ(WaxLoop::State::Off, loop->state());
++    EXPECT_NEAR(25.5, heardAtBeat(25.5), 1e-3);
++}
++
++TEST_F(WaxCuesTest, WhileItWaitsTheOthersStillCount) {
++    keepFrom(8, 2);
++    to(21.3);
++    tap(2);
++    to(22.1);
++    down(1);
++    EXPECT_EQ(std::vector<int>{1}, counted);
++}
++
++TEST_F(WaxCuesTest, InPlaceOfTheLoopThatPlays) {
++    keepFrom(8, 2);
++    loopFrom(24);
++    to(29.1); // the loop has gone round once: it plays its second beat
++    down(2);
++    to(29.3);
++    EXPECT_EQ(State::Ready, state(2)) << "it may be held";
++    up(2);
++    to(29.4);
++    EXPECT_EQ(State::Starting, state(2));
++    EXPECT_EQ(3, pCues->pad(2).in());
++    to(36);
++    EXPECT_NEAR(27.5, heardAtBeat(31.5), 1e-3);
++    EXPECT_NEAR(8.5, heardAtBeat(32.5), 1e-3);
++    EXPECT_EQ(State::Playing, state(2));
++}
++
++TEST_F(WaxCuesTest, WhatCountsIsWhenTheFingerCameDown) {
++    keepFrom(8, 2);
++    loopFrom(24);
++    to(32.1);
++    down(2);
++    to(32.5); // later than a quarter of a beat after the one
++    up(2);
++    to(33);
++    EXPECT_EQ(State::Playing, state(2));
++    EXPECT_NEAR(8.75, heardAtBeat(32.75), 1e-3);
++}
++
++TEST_F(WaxCuesTest, OneForTheOther) {
++    keepFrom(8, 1);
++    keepFrom(20, 2);
++    to(29);
++    tap(1);
++    to(30);
++    tap(2); // nothing plays yet, and so this is the one that comes in
++    to(30.5);
++    EXPECT_EQ(State::Ready, state(1));
++    EXPECT_EQ(State::Starting, state(2));
++    to(33);
++    EXPECT_EQ(State::Playing, state(2));
++    tap(1);
++    to(33.5);
++    EXPECT_EQ(State::Starting, state(1));
++    EXPECT_EQ(State::Playing, state(2));
++    to(37);
++    EXPECT_EQ(State::Playing, state(1));
++    EXPECT_EQ(State::Ready, state(2));
++    EXPECT_NEAR(8.5, heardAtBeat(36.5), 1e-3);
++}
++
++TEST_F(WaxCuesTest, TakenBackTheOtherLoopPlaysOn) {
++    keepFrom(8, 2);
++    loopFrom(24);
++    to(29);
++    tap(2);
++    to(30);
++    tap(2);
++    to(30.3);
++    EXPECT_EQ(State::Ready, state(2));
++    to(37);
++    EXPECT_NEAR(24.5, heardAtBeat(36.5), 1e-3);
++}
++
++TEST_F(WaxCuesTest, TakenBackAMomentTooLateItIsIn) {
++    keepFrom(8, 2);
++    loopFrom(24);
++    to(29);
++    tap(2);
++    to(31.9);
++    down(2);
++    to(32.1);
++    up(2);
++    to(37);
++    EXPECT_EQ(State::Playing, state(2));
++    EXPECT_EQ(WaxLoop::State::Looping, loop->state());
++}
++
++TEST_F(WaxCuesTest, TakenBackTooLateAnotherOneIsStillToCome) {
++    keepFrom(8, 1);
++    keepFrom(20, 2);
++    loopFrom(36);
++    to(41);
++    tap(2);
++    to(43.9);
++    down(2); // it may be held
++    to(44.3);
++    ASSERT_EQ(State::Playing, state(2));
++    down(1);
++    to(44.45);
++    up(1);
++    up(2);
++    to(45);
++    EXPECT_EQ(State::Starting, state(1));
++}
++
++TEST_F(WaxCuesTest, LetGoOfAlreadyItIsNotCut) {
++    keepFrom(8, 2);
++    to(21);
++    tap(2);
++    to(25);
++    down(2);
++    loop->letGo(grid, WaxLoop::Exit::Cut); // with the loop's own button
++    to(25.2);
++    up(2);
++    to(26.5);
++    EXPECT_EQ(State::Stopping, state(2));
++    EXPECT_NEAR(10.25, heardAtBeat(26.25), 1e-3);
++}
++
++TEST_F(WaxCuesTest, TheNextOneIsNotLetGoOf) {
++    keepFrom(8, 1);
++    keepFrom(20, 2);
++    to(34);
++    tap(2);
++    to(38);
++    tap(1);
++    to(39.9);
++    down(2);
++    to(40.1);
++    ASSERT_EQ(State::Playing, state(1));
++    up(2);
++    to(45);
++    EXPECT_EQ(State::Playing, state(1));
++}
++
++TEST_F(WaxCuesTest, TappedWhileItPlaysTheRecordIsBackWithTheBar) {
++    keepFrom(8, 2);
++    to(21);
++    tap(2);
++    to(25);
++    tap(2);
++    to(25.5);
++    EXPECT_EQ(State::Stopping, state(2));
++    EXPECT_EQ(3, pCues->pad(2).in());
++    to(29);
++    EXPECT_EQ(State::Ready, state(2));
++    EXPECT_NEAR(11.5, heardAtBeat(27.5), 1e-3);
++    EXPECT_NEAR(28.5, heardAtBeat(28.5), 1e-3);
++}
++
++TEST_F(WaxCuesTest, TappedOnceMoreItIsBackOnTheNextBeat) {
++    keepFrom(8, 2);
++    to(21);
++    tap(2);
++    to(25);
++    tap(2);
++    to(25.5);
++    tap(2);
++    to(27);
++    EXPECT_EQ(State::Ready, state(2));
++    EXPECT_NEAR(26.5, heardAtBeat(26.5), 1e-3);
++}
++
++TEST_F(WaxCuesTest, TheLoopThatWasKeptIsLetGoOfLikeThatToo) {
++    loopFrom(8);
++    tap(3);
++    to(13.2);
++    tap(3);
++    to(13.6);
++    EXPECT_EQ(State::Stopping, state(3));
++    to(17);
++    EXPECT_EQ(State::Ready, state(3));
++    EXPECT_NEAR(16.5, heardAtBeat(16.5), 1e-3);
++}
++
++TEST_F(WaxCuesTest, WhatHasStoppedByItselfDoesNotStartAgain) {
++    keepFrom(8, 2);
++    to(21);
++    tap(2);
++    to(25);
++    tap(2);
++    to(27.9); // the record is about to be back
++    down(2);
++    to(28.1);
++    up(2);
++    to(33);
++    EXPECT_EQ(State::Ready, state(2));
++    EXPECT_EQ(WaxLoop::State::Off, loop->state());
++}
++
++TEST_F(WaxCuesTest, OneThatIsOnItsWayOutStaysIfAnotherIsToCome) {
++    keepFrom(8, 2);
++    loopFrom(24);
++    to(29);
++    loop->letGo(grid, WaxLoop::Exit::Cut);
++    to(29.2);
++    tap(2);
++    to(33);
++    EXPECT_EQ(State::Playing, state(2));
++    EXPECT_NEAR(27.5, heardAtBeat(31.5), 1e-3);
++}
++
++TEST_F(WaxCuesTest, HeldItPlaysItsBeatOfTheLoop) {
++    keepFrom(8, 2);
++    loopFrom(24, 4);
++    const int number = loop->number();
++    for (const int pad : {2, 3}) { // full or empty
++        SCOPED_TRACE(pad);
++        const double from = pad == 2 ? 32 : 40;
++        to(from + 0.1);
++        down(pad);
++        to(from + 0.6);
++        EXPECT_EQ(1, loop->button()) << "not yet";
++        to(from + 0.8);
++        EXPECT_EQ(pad, loop->button());
++        to(from + 3.1);
++        EXPECT_EQ(pad, loop->button());
++        EXPECT_NEAR(24 + pad - 0.5, heardAtBeat(from + 2.5), 1e-3);
++        up(pad);
++        to(from + 4.8);
++        EXPECT_EQ(1, loop->button());
++        EXPECT_NEAR(24.5, heardAtBeat(from + 4.5), 1e-3);
++        EXPECT_EQ(pad == 2 ? State::Ready : State::Empty, state(pad));
++        EXPECT_EQ(number, loop->number());
++    }
++    EXPECT_EQ(1u, made.size());
++}
++
++TEST_F(WaxCuesTest, HeldUntilTheLoopIsThereItPlaysItsBeatThen) {
++    to(8.1);
++    ASSERT_TRUE(loop->fromHere(grid, 4));
++    to(9);
++    down(3);
++    to(12.1);
++    EXPECT_EQ(3, loop->button());
++    to(14);
++    up(3);
++    to(14.1);
++    EXPECT_EQ(State::Empty, state(3));
++}
++
++TEST_F(WaxCuesTest, IfNoBeatCanBePlayedThereIsNothingToWaitFor) {
++    loop->setSlicing(WaxSlicer::How::Off);
++    loopFrom(8);
++    down(2);
++    to(12.35);
++    EXPECT_EQ(State::Playing, state(2));
++    to(14);
++    up(2);
++    to(14.1);
++    EXPECT_EQ(State::Playing, state(2)) << "that was one press";
++}
++
++TEST_F(WaxCuesTest, NorWhileItPlaysInASampler) {
++    loopFrom(8);
++    loop->mute();
++    to(12.5);
++    down(2);
++    to(12.55);
++    EXPECT_EQ(State::Playing, state(2));
++}
++
++TEST_F(WaxCuesTest, WithShiftAnEmptyOneIsNotOurs) {
++    to(8);
++    downWithShift(1);
++    EXPECT_EQ(std::vector<int>{1}, fixed);
++    to(12);
++    up(1);
++    EXPECT_EQ(std::vector<int>{1}, fixed);
++}
++
++TEST_F(WaxCuesTest, WithShiftAFullOneIsNotOursEitherIfItIsTapped) {
++    keepFrom(8, 2);
++    downWithShift(2);
++    EXPECT_TRUE(fixed.empty()) << "it may be held";
++    to(now() + 1);
++    up(2);
++    EXPECT_EQ(std::vector<int>{2}, fixed);
++    to(now() + 1);
++    EXPECT_EQ(State::Ready, state(2));
++}
++
++TEST_F(WaxCuesTest, HeldWithShiftItIsEmptiedAndThenItIsBack) {
++    keepFrom(8, 2);
++    downWithShift(2);
++    to(now() + 1.4);
++    EXPECT_EQ(State::Ready, state(2));
++    EXPECT_NEAR(0.7 / 0.8, pCues->held(2), 0.02);
++    to(now() + 0.3);
++    EXPECT_EQ(State::Empty, state(2));
++    EXPECT_EQ(0, pCues->pad(2).beats());
++    EXPECT_EQ(0, pCues->held(2));
++    EXPECT_TRUE(pCues->hasLast(2));
++    EXPECT_FALSE(pCues->hasLast(1));
++    to(now() + 3); // the finger may stay
++    EXPECT_EQ(State::Empty, state(2));
++    up(2);
++    EXPECT_TRUE(fixed.empty());
++    hold(2, 1.7, true);
++    EXPECT_EQ(State::Ready, state(2));
++    EXPECT_EQ(4, pCues->pad(2).beats());
++    EXPECT_FALSE(pCues->hasLast(2));
++    EXPECT_TRUE(fixed.empty());
++    // And it is what it was.
++    to(25);
++    tap(2);
++    to(29);
++    EXPECT_NEAR(8.5, heardAtBeat(28.5), 1e-3);
++}
++
++TEST_F(WaxCuesTest, EmptyAgainItCounts) {
++    keepFrom(8, 2);
++    hold(2, 1.7, true);
++    to(20);
++    down(2);
++    EXPECT_EQ(std::vector<int>{2}, counted);
++    up(2);
++    // Tapped with SHIFT it is the other thing, although there is something that could be back.
++    downWithShift(2);
++    to(20.2);
++    up(2);
++    EXPECT_EQ(std::vector<int>{2}, fixed);
++}
++
++TEST_F(WaxCuesTest, EmptiedBeforeItIsInItDoesNotComeIn) {
++    keepFrom(8, 2);
++    to(20.5);
++    tap(2);
++    hold(2, 1.7, true);
++    EXPECT_EQ(State::Empty, state(2));
++    to(26);
++    EXPECT_EQ(WaxLoop::State::Off, loop->state());
++}
++
++TEST_F(WaxCuesTest, EmptiedWhileItPlaysItPlaysOn) {
++    keepFrom(8, 2);
++    to(21);
++    tap(2);
++    to(25);
++    hold(2, 1.7, true);
++    EXPECT_EQ(State::Empty, state(2));
++    EXPECT_EQ(WaxLoop::State::Looping, loop->state());
++    to(33);
++    EXPECT_NEAR(8.5, heardAtBeat(32.5), 1e-3);
++    // It is an empty one now, and a loop plays.
++    tap(2);
++    to(33.5);
++    EXPECT_EQ(State::Playing, state(2));
++    tap(2);
++    to(37);
++    EXPECT_EQ(State::Ready, state(2));
++}
++
++TEST_F(WaxCuesTest, APartOfItInItsPlace) {
++    // The pad gets half of what is heard, and that is still a part of what it had.
++    keepFrom(8, 2);
++    to(21);
++    tap(2);
++    to(25);
++    hold(2, 1.7, true);
++    ASSERT_TRUE(loop->resize(2));
++    to(30.5);
++    tap(2);
++    to(31);
++    EXPECT_EQ(State::Playing, state(2));
++    EXPECT_EQ(2, pCues->pad(2).beats());
++    loop->cut(grid);
++    to(33);
++    EXPECT_EQ(State::Ready, state(2));
++    tap(2);
++    to(39);
++    EXPECT_EQ(State::Playing, state(2));
++    for (const double beat : {36.25, 36.75, 37.25, 37.75, 38.25}) {
++        EXPECT_NEAR(8 + std::fmod(beat, 2), heardAtBeat(beat), 1e-3) << beat;
++    }
++}
++
++TEST_F(WaxCuesTest, WantedWhileTheOldOneStillFadesOut) {
++    keepFrom(8, 2);
++    to(21);
++    tap(2);
++    to(25);
++    hold(2, 1.7, true);
++    ASSERT_TRUE(loop->resize(2));
++    to(30.5);
++    tap(2);
++    to(31);
++    loop->letGo(grid, WaxLoop::Exit::Fade); // over one beat, from 32 on
++    to(32.1);
++    down(2);
++    to(32.5);
++    EXPECT_EQ(State::Starting, state(2));
++    up(2);
++    to(40);
++    EXPECT_EQ(State::Playing, state(2));
++    // It is where it would be, had it been there at once.
++    EXPECT_NEAR(9.5, heardAtBeat(33.5), 1e-3);
++    EXPECT_NEAR(8.5, heardAtBeat(34.5), 1e-3);
++}
++
++TEST_F(WaxCuesTest, NothingIsThrownAwayThatSomebodyStillReads) {
++    keepFrom(8, 2);
++    to(21);
++    tap(2);
++    to(25);
++    hold(2, 1.7, true);
++    tap(2);
++    to(27.5); // it has another one by now, and what is heard is the one before
++    ASSERT_EQ(State::Playing, state(2));
++    makes = false;
++    tap(3); // and of that there is to be a third
++    to(28);
++    loop->stop();
++    to(29);
++    makes = true;
++    to(29.5);
++    EXPECT_EQ(State::Ready, state(3));
++    ASSERT_EQ(3u, made.size());
++    EXPECT_EQ(made[0].second.frames(), made[2].second.frames());
++}
++
++TEST_F(WaxCuesTest, WhileThatIsSoThereIsNoOtherToCome) {
++    keepFrom(8, 1);
++    keepFrom(20, 2);
++    to(33);
++    tap(2);
++    to(37);
++    hold(2, 1.7, true);
++    ASSERT_TRUE(loop->resize(2));
++    to(42.5);
++    tap(2);
++    to(43);
++    loop->letGo(grid, WaxLoop::Exit::Fade); // on 44
++    to(44.4);
++    tap(1);
++    EXPECT_EQ(State::Starting, state(1));
++    tap(2);
++    EXPECT_EQ(State::Ready, state(1));
++    EXPECT_EQ(State::Starting, state(2));
++    to(49);
++    EXPECT_EQ(State::Playing, state(2));
++    EXPECT_NEAR(20.5, heardAtBeat(48.5), 1e-3);
++}
++
++TEST_F(WaxCuesTest, AtAnotherSampleRateItDoesNotComeInEither) {
++    keepFrom(8, 2);
++    to(21);
++    tap(2);
++    to(25);
++    hold(2, 1.7, true);
++    ASSERT_TRUE(loop->resize(2));
++    to(30.5);
++    tap(2);
++    to(31);
++    loop->letGo(grid, WaxLoop::Exit::Fade);
++    to(32.1);
++    down(2);
++    to(32.5);
++    ASSERT_EQ(State::Starting, state(2));
++    pCues->setSampleRate(44100);
++    to(40);
++    EXPECT_EQ(WaxLoop::State::Off, loop->state());
++    EXPECT_EQ(State::Empty, state(2));
++}
++
++TEST_F(WaxCuesTest, NorOnceThruIsOff) {
++    keepFrom(8, 2);
++    to(21);
++    tap(2);
++    to(25);
++    hold(2, 1.7, true);
++    ASSERT_TRUE(loop->resize(2));
++    to(30.5);
++    tap(2);
++    to(31);
++    loop->letGo(grid, WaxLoop::Exit::Fade);
++    to(32.1);
++    down(2);
++    pCues->rest();
++    loop->reset();
++    to(40);
++    EXPECT_EQ(WaxLoop::State::Off, loop->state());
++    EXPECT_EQ(State::Ready, state(2));
++}
++
++TEST_F(WaxCuesTest, WithTheLoopsOwnButtonItIsNotWantedAnyMore) {
++    keepFrom(8, 2);
++    to(21);
++    tap(2);
++    to(25);
++    hold(2, 1.7, true);
++    ASSERT_TRUE(loop->resize(2));
++    to(30.5);
++    tap(2);
++    to(31);
++    loop->letGo(grid, WaxLoop::Exit::Fade);
++    to(32.1);
++    tap(2);
++    ASSERT_EQ(State::Starting, state(2));
++    pCues->forget();
++    to(40);
++    EXPECT_EQ(State::Ready, state(2));
++    EXPECT_EQ(WaxLoop::State::Off, loop->state());
++}
++
++TEST_F(WaxCuesTest, TappedAgainOnItsWayThereItIsNotKept) {
++    keepFrom(8, 2);
++    hold(2, 1.7, true);
++    loopFrom(24);
++    makes = false;
++    tap(2);
++    to(28.7);
++    EXPECT_EQ(State::Taking, state(2));
++    EXPECT_FALSE(pCues->hasLast(2));
++    tap(2);
++    makes = true;
++    to(29.5);
++    EXPECT_EQ(State::Empty, state(2));
++    // And what was in it before is not lost.
++    loop->cut(grid);
++    to(31.5);
++    hold(2, 1.7, true);
++    EXPECT_EQ(State::Ready, state(2));
++    to(37.5);
++    tap(2);
++    to(41);
++    EXPECT_NEAR(8.5, heardAtBeat(40.5), 1e-3);
++}
++
++TEST_F(WaxCuesTest, WhatTheDjSaysLaterIsTrueOfThemToo) {
++    keepFrom(8, 2);
++    keepFrom(20, 3);
++    // That was no one: we had it wrong all the time. It is two beats later.
++    const WaxGrid before = grid;
++    to(28.1);
++    grid.setCount(grid.nearest(28 * kBeat), 3);
++    pCues->said(before, grid, 28.1 * kBeat);
++    to(28.5);
++    tap(2);
++    to(36);
++    // Its ones are where the record's are: what was 10 comes in on 30.
++    EXPECT_NEAR(29.5, heardAtBeat(29.5), 1e-3);
++    EXPECT_NEAR(10.5, heardAtBeat(30.5), 1e-3);
++    EXPECT_NEAR(8.5, heardAtBeat(32.5), 1e-3);
++    tap(3);
++    to(43);
++    EXPECT_NEAR(22.5, heardAtBeat(38.5), 1e-3);
++}
++
++TEST_F(WaxCuesTest, IfNobodySaysAnythingItStaysAsItWas) {
++    keepFrom(10, 2); // its one is the third beat
++    loopFrom(20);
++    to(25);
++    for (const int one : {28, 40, 52}) {
++        SCOPED_TRACE(one);
++        tap(2);
++        to(one + 1);
++        ASSERT_EQ(State::Playing, state(2));
++        EXPECT_NEAR(12.5, heardAtBeat(one + 0.5), 1e-3);
++        loop->cut(grid);
++        to(one + 2.5);
++        ASSERT_TRUE(loop->fromHere(grid, 4));
++        to(one + 9);
++    }
++}
++
++TEST_F(WaxCuesTest, AHalfBeatToo) {
++    keepFrom(8, 2);
++    const WaxGrid before = grid;
++    grid.shift(kBeat / 2.0, static_cast<double>(history->end()));
++    pCues->said(before, grid, static_cast<double>(history->end()));
++    to(21);
++    tap(2);
++    to(30);
++    EXPECT_NEAR(8.75, heardAtBeat(24.75), 1e-3);
++}
++
++TEST_F(WaxCuesTest, SaidWhileItWaitsItComesInByThat) {
++    keepFrom(8, 2);
++    to(21.3);
++    tap(2);
++    to(22.1);
++    const WaxGrid before = grid;
++    grid.setCount(grid.nearest(22 * kBeat), 1);
++    pCues->said(before, grid, 22.1 * kBeat);
++    to(26);
++    EXPECT_EQ(State::Playing, state(2));
++    // That is now; and what was the third beat of its bar is the first.
++    EXPECT_NEAR(10.5, heardAtBeat(22.5), 1e-3);
++    EXPECT_NEAR(8.5, heardAtBeat(24.5), 1e-3);
++}
++
++TEST_F(WaxCuesTest, AlsoOfAPartOfOne) {
++    keepFrom(8, 2);
++    to(21);
++    tap(2);
++    to(25);
++    ASSERT_TRUE(loop->resize(2));
++    to(26.5);
++    tap(3);
++    to(27);
++    ASSERT_EQ(State::Playing, state(3));
++    loop->cut(grid);
++    to(28.1);
++    const WaxGrid before = grid;
++    grid.setCount(grid.nearest(28 * kBeat), 4);
++    pCues->said(before, grid, 28.1 * kBeat);
++    tap(3);
++    to(31);
++    EXPECT_NEAR(9.5, heardAtBeat(29.5), 1e-3);
++    EXPECT_NEAR(8.5, heardAtBeat(30.5), 1e-3);
++}
++
++TEST_F(WaxCuesTest, ButAPartOfAnOlderOneIsOlderToo) {
++    keepFrom(8, 2);
++    pCues->endRecord();
++    keepFrom(20, 1);
++    to(33);
++    tap(2);
++    to(37);
++    ASSERT_TRUE(loop->resize(2));
++    to(38.5);
++    tap(3);
++    to(39);
++    loop->cut(grid);
++    to(40.1);
++    const WaxGrid before = grid;
++    grid.setCount(grid.nearest(40 * kBeat), 4);
++    pCues->said(before, grid, 40.1 * kBeat);
++    tap(3);
++    to(43);
++    EXPECT_NEAR(8.5, heardAtBeat(41.5), 1e-3);
++    EXPECT_NEAR(9.5, heardAtBeat(42.5), 1e-3);
++}
++
++TEST_F(WaxCuesTest, SaidOfTheLoopAndOfTheRecordItIsSaidOnce) {
++    loopFrom(8);
++    tap(2);
++    to(13.1);
++    const WaxGrid before = grid;
++    grid.setCount(grid.nearest(13 * kBeat), 1);
++    loop->countNow(1, kBlock);
++    pCues->said(before, grid, 13.1 * kBeat);
++    to(13.5);
++    loop->cut(grid);
++    to(15.5);
++    tap(2);
++    to(22);
++    EXPECT_NEAR(9.5, heardAtBeat(17.5), 1e-3);
++}
++
++TEST_F(WaxCuesTest, SaidAsItIsBeingKept) {
++    for (const bool later : {false, true}) {
++        SCOPED_TRACE(later);
++        freshCues();
++        loopFrom(8);
++        makes = !later;
++        down(2);
++        to(12.5);
++        up(2);
++        next();
++        if (later) {
++            to(13);
++        }
++        loop->countNow(2, kBlock + static_cast<int>((later ? 1 : 0.5) * kBeat));
++        makes = true;
++        to(13.5);
++        ASSERT_EQ(State::Playing, state(2));
++        loop->cut(grid);
++        to(17.5);
++        tap(2);
++        to(24);
++        EXPECT_NEAR(11.5, heardAtBeat(20.5), 1e-3);
++    }
++}
++
++TEST_F(WaxCuesTest, SaidAsItComesIn) {
++    keepFrom(8, 2);
++    to(20.1);
++    down(2);
++    next();
++    ASSERT_TRUE(loop->hasTaken());
++    loop->countNow(3, kBlock);
++    to(21);
++    EXPECT_EQ(State::Playing, state(2));
++    loop->cut(grid);
++    to(23);
++    tap(2);
++    to(25);
++    EXPECT_NEAR(10.5, heardAtBeat(24.5), 1e-3);
++}
++
++TEST_F(WaxCuesTest, OverBeforeItIsThere) {
++    // The needle went up while it was being made: it is of the record before.
++    loopFrom(8);
++    makes = false;
++    tap(2);
++    to(12.7);
++    pCues->endRecord();
++    makes = true;
++    to(13);
++    loop->cut(grid);
++    to(18.1);
++    const WaxGrid before = grid;
++    grid.setCount(grid.nearest(18 * kBeat), 1);
++    pCues->said(before, grid, 18.1 * kBeat);
++    tap(2);
++    to(25);
++    EXPECT_NEAR(8.5, heardAtBeat(22.5), 1e-3);
++}
++
++TEST_F(WaxCuesTest, ButNotOfOneThatWasOnAnotherRecord) {
++    keepFrom(8, 2);
++    pCues->endRecord();
++    const WaxGrid before = grid;
++    to(28.1);
++    grid.setCount(grid.nearest(28 * kBeat), 3);
++    pCues->said(before, grid, 28.1 * kBeat);
++    to(28.5);
++    tap(2);
++    to(36);
++    EXPECT_NEAR(8.5, heardAtBeat(30.5), 1e-3);
++}
++
++TEST_F(WaxCuesTest, NorOfOneThatWasKeptOnlyUnderTheNextRecord) {
++    // The loop has played on while the record was changed.
++    loopFrom(8);
++    grid.reset();
++    pCues->endRecord();
++    to(16);
++    beats();
++    tap(2);
++    to(16.5);
++    ASSERT_EQ(State::Playing, state(2));
++    loop->cut(grid);
++    to(18.1);
++    const WaxGrid before = grid;
++    grid.setCount(grid.nearest(18 * kBeat), 1);
++    pCues->said(before, grid, 18.1 * kBeat);
++    tap(2);
++    to(25);
++    EXPECT_NEAR(8.5, heardAtBeat(22.5), 1e-3);
++}
++
++TEST_F(WaxCuesTest, WhatIsSaidOfTheLoopThatPlaysIsTrueOfTheOneThatIsKept) {
++    loopFrom(8);
++    tap(2);
++    to(13.1);
++    loop->countNow(1, kBlock); // and we had that as the second
++    to(13.5);
++    loop->cut(grid);
++    to(17.5);
++    tap(2);
++    to(25);
++    EXPECT_NEAR(9.5, heardAtBeat(20.5), 1e-3);
++    // Also of one that has been brought back.
++    loop->countNow(3, kBlock); // 9 was the one, and so this is another 1
++    to(25.5);
++    const double heard = heardAtBeat(25.25);
++    loop->cut(grid);
++    to(27);
++    tap(2);
++    to(30);
++    EXPECT_NEAR(8 + std::fmod(heard - 8 + 2 + 0.25, 4), heardAtBeat(28.5), 1e-3);
++}
++
++TEST_F(WaxCuesTest, AsOftenAsTheLoopIsMadeShorterAndLonger) {
++    // Rounding must not add up, however long the record has played.
++    loopFrom(40, 4);
++    grid.setCount(0, 3);
++    loop->countNow(3, kBlock + static_cast<int>(0.3 * kBeat));
++    tap(2);
++    to(now() + 0.1);
++    ASSERT_EQ(4, pCues->pad(2).beats());
++    for (int i = 0; i < 20; i++) {
++        loop->resize(i % 2 == 0 ? 1 : 4);
++        to(now() + 0.5);
++    }
++    loop->cut(grid);
++    to(58.5);
++    tap(2);
++    to(63);
++    EXPECT_NEAR(42.5, heardAtBeat(62.5), 1e-3);
++}
++
++TEST_F(WaxCuesTest, WhatThePadsShow) {
++    keepFrom(8, 2);
++    EXPECT_FALSE(isLit(1, 2));
++    EXPECT_TRUE(isLit(1, 1)) << "an empty one counts along";
++    EXPECT_TRUE(isLit(2, 1)) << "a full one is lit";
++    EXPECT_FALSE(isLit(2, 2)) << "but on its beat";
++    EXPECT_TRUE(isLit(2, 0));
++    to(21);
++    tap(2);
++    // The one that comes in next blinks, whatever beat that is.
++    int changes = 0;
++    bool was = isLit(2, 2);
++    for (const double end = now() + 1; now() < end;) { // half a second
++        next();
++        changes += isLit(2, 2) != was ? 1 : 0;
++        was = isLit(2, 2);
++        EXPECT_EQ(was, isLit(2, 3));
++    }
++    EXPECT_NEAR(4, changes, 1);
++    // And the one that plays is off for a moment on every beat.
++    to(25.1);
++    EXPECT_FALSE(isLit(2, 3));
++    to(25.5);
++    EXPECT_TRUE(isLit(2, 2));
++    EXPECT_TRUE(isLit(2, 3));
++    // With SHIFT one sees that something is about to happen to it.
++    loop->cut(grid);
++    to(28);
++    downWithShift(2);
++    next();
++    EXPECT_FALSE(isLit(2, 1));
++    EXPECT_FALSE(isLit(2, 2));
++}
++
++TEST_F(WaxCuesTest, WhileABeatIsHeldTheLightsStayOnIt) {
++    loopFrom(8);
++    down(3);
++    to(15);
++    EXPECT_TRUE(isLit(3, loop->button()));
++    EXPECT_FALSE(isLit(1, loop->button()));
++    EXPECT_FALSE(isLit(4, loop->button()));
++}
++
++TEST_F(WaxCuesTest, TheyStayWhileThruIsOff) {
++    keepFrom(8, 2);
++    to(21);
++    tap(2);
++    to(24.5);
++    down(3);
++    pCues->rest();
++    loop->reset();
++    grid.reset();
++    next();
++    down(4);
++    EXPECT_EQ(std::vector<int>{4}, counted) << "there has been no loop for long";
++    to(30);
++    EXPECT_EQ(State::Ready, state(2));
++    EXPECT_EQ(State::Empty, state(3));
++    up(3); // that was before
++    to(31);
++    EXPECT_EQ(State::Empty, state(3));
++    beats();
++    tap(2);
++    to(34);
++    EXPECT_EQ(State::Playing, state(2));
++    EXPECT_NEAR(8.5, heardAtBeat(32.5), 1e-3);
++}
++
++TEST_F(WaxCuesTest, WhatWasOnItsWayThereGetsThere) {
++    loopFrom(8);
++    makes = false;
++    tap(2);
++    to(12.7);
++    ASSERT_EQ(State::Taking, state(2));
++    pCues->rest();
++    loop->reset();
++    to(13);
++    EXPECT_EQ(State::Taking, state(2));
++    makes = true;
++    to(13.5);
++    EXPECT_EQ(State::Ready, state(2));
++}
++
++TEST_F(WaxCuesTest, AtAnotherSampleRateTheyAreGone) {
++    keepFrom(8, 2);
++    keepFrom(20, 3);
++    hold(3, 1.7, true);
++    ASSERT_TRUE(pCues->hasLast(3));
++    pCues->setSampleRate(kRate);
++    next();
++    EXPECT_EQ(State::Ready, state(2));
++    loopFrom(32);
++    makes = false;
++    tap(1);
++    next();
++    pCues->setSampleRate(44100);
++    makes = true;
++    to(37);
++    for (const int pad : {1, 2, 3, 4}) {
++        EXPECT_EQ(State::Empty, state(pad));
++        EXPECT_FALSE(pCues->hasLast(pad));
++    }
++}
++
++TEST_F(WaxCuesTest, WithoutABeatItIsInAtOnce) {
++    keepFrom(8, 2);
++    grid.reset();
++    to(21.6);
++    down(2);
++    to(21.7);
++    EXPECT_EQ(State::Playing, state(2));
++}
++
++} // namespace
+diff --git a/src/test/waxgiven_test.cpp b/src/test/waxgiven_test.cpp
+index 3a177a1..c9ffa48 100644
+--- a/src/test/waxgiven_test.cpp
++++ b/src/test/waxgiven_test.cpp
+@@ -130,6 +130,16 @@ TEST_F(WaxGivenTest, WhatIsSaidOfTheNextRecordIsNotSaidOfThis) {
+     EXPECT_NEAR(2, std::abs(later(6)), 1e-6);
+ }
+ 
++TEST_F(WaxGivenTest, ALoopCanBeOfARecordThatIsNotOnAnyMore) {
++    given.give(5, 1, false);
++    given.give(6, 2);
++    EXPECT_FALSE(given.isOfThisRecord(5));
++    EXPECT_TRUE(given.isOfThisRecord(6));
++    count(113, 1);
++    EXPECT_EQ(0, later(5));
++    EXPECT_NEAR(1, later(6), 1e-6);
++}
++
+ TEST_F(WaxGivenTest, CountedTwiceAsFast) {
+     given.give(5, 1);
+     say(104, [&] { grid.doubleTempo(); });
+-- 
+2.50.0
+

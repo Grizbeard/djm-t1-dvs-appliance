@@ -1,0 +1,38 @@
+From 21c08edb25e51d3fd36c5625c4119f16ee111df4 Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Sat, 2 Jan 2027 00:03:52 -0600
+Subject: [PATCH 66/66] Library: no report of the scan at the start over a full
+ screen
+
+If the stick with the music was not plugged in, or there was anything new on
+it, a window came up at the start that says so, and until somebody had pressed
+its button nothing else could be touched. On a panel that has nothing but Mixxx
+that is a box which does not react. What it says is in the log as well.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ src/mixxxmainwindow.cpp | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/src/mixxxmainwindow.cpp b/src/mixxxmainwindow.cpp
+index 60d87b1..e5ebae2 100644
+--- a/src/mixxxmainwindow.cpp
++++ b/src/mixxxmainwindow.cpp
+@@ -1263,6 +1263,12 @@ void MixxxMainWindow::slotLibraryScanSummaryDlg(const LibraryScanResultSummary&
+         return;
+     }
+ 
++    // Nobody has asked for the scan at the start. On a screen that has nothing but
++    // Mixxx its report would be in the way until somebody has found the button.
++    if (result.autoscan && isFullScreen()) {
++        return;
++    }
++
+     // Don't show the report dialog when the scan is run during startup and no
+     // noteworthy changes have been detected.
+     if (result.autoscan &&
+-- 
+2.50.0
+

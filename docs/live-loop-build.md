@@ -11,11 +11,12 @@ samplers take such loops by themselves, unheard, start them with the bar, and ca
 
 ## Where it is
 
-Three repositories, a branch `live-loop` in each. Mixxx's is on the owner's Mac only, and all of it is in the patches 0024 to 0046 (below).
+Three repositories, a branch `live-loop` in each. Mixxx's is on the owner's Mac only, and all of it is in the patches 0024 to 0066 (below).
 
 | | |
 |---|---|
 | Mixxx: the loop | `src/engine/wax/`: `WaxHistory` (the memory), `WaxTracker` (the thread), `WaxMatch` (compares the record with its loop, on that thread), `WaxGrid` (beat and count), `WaxHand` (notices that a hand has moved the record), `WaxLoop`, `WaxSlicer` (which of its beats the four pads play), `WaxFade` (from one sound to another), `WaxEcho` (how something rings out), `WaxPeaks` and `WaxLane` (for the picture), `WaxDeck` (all of them, and the controls). `EngineDeck` calls it. `waveformrendererwax` draws the lane. Tests `src/test/wax*` |
+| Mixxx: loops in the hot cue pads | `WaxCues` (what a press does, and what is kept), `WaxLoop::recall()` (one comes in), `WaxPartner` (the beat of another deck, as far as it is one to go by) and `WaxSteady` (whether its tempo has changed as a pitch fader changes it, or as a hand does), `WaxEvents` (presses, in their order), `src/widget/wwaxcue` (the skin's `<WaxCue>`) and `waxpicture` (a small picture of a loop, here and on the strip) |
 | Mixxx: the throw | `WaxThrow` (the deck's side of it), `WaxCatcher` (the sampler as the deck sees it), `WaxRound` and `WaxShelf` (one round of the loop, as a file), `src/mixer/waxlooploader` (makes a track of the file and loads it, on the main thread), `WaxSampler` (the sampler's side), `WaxEncore`, `WaxPace`, `WaxCompany` and `WaxDeckBeat` (a loop played another time: when it starts, how it keeps up, with whom, and what a deck's beat is). In Mixxx's own code: `EngineBuffer::playExactlyFrom()`, `isCached()` and `keepCached()` |
 | Mixxx: the pads | `WaxTake` (what a pad takes from the record), `WaxPad` (what it shows), `WaxSamplerPad` (what a press does), `WaxGiven` (the loops that a deck has given away, and where their one is), `WaxTwin` and `WaxTwins` (hear how far a loop is off its own record), `src/mixer/waxstoredloop` (reads a loop's file again), `src/widget/wwaxpad` (the skin's `<WaxPad>`: a field of the strip). All of them together, with all of Mixxx but its windows: `src/test/waxpads_test.cpp` |
 | Mixxx: the parts | `WaxParts` (a loop less what is off), `WaxHandover` (from the main thread to the audio thread and back), `src/mixer/waxpartsloader` (asks for the parts, and gets them). In Mixxx's own code: `CachingReader::read()` lets `WaxParts` have what it has read |
@@ -28,13 +29,15 @@ Mixxx's branch, from the appliance's own and [the patches](../skin/patches/READM
 
 ```sh
 git -C ../mixxx switch -c live-loop origin/appliance/integration-skin
-git -C ../mixxx am "$PWD"/skin/patches/002[4-9]-*.patch "$PWD"/skin/patches/00[34]?-*.patch
+git -C ../mixxx am "$PWD"/skin/patches/002[4-9]-*.patch "$PWD"/skin/patches/00[3-6]?-*.patch
 ```
 
 0024 is the whole branch in one commit as it was on the morning of 31 December 2026, and 0029 the pads, the parts and split cue in another. 0030 has nothing to do with records: it is for Rubber Band. 0031 is a pad in the headphones.
 0032 is what came after the first evening with the pads, 0033 the filter of a DJ mixer, 0034 a filter for each sampler, 0035 live stems,
 0036 what a review of those found. 0037 to 0041 show what is locked and how fast everything is, 0042 to 0044 and 0046 are about the beat after a hand
 on the record or on its fader, and 0045 has nothing to do with records: it is for any loop that ends where its file does.
+0047 to 0049, 0051 and 0052 are the loops in the hot cue pads, 0060 to 0065 what a review of those found, 0050 is for a turntable that is switched off, 0053 writes down what is in the
+samplers and 0057 what was switched, 0058 and 0059 are how Mixxx ends, 0066 is how it starts without the music, and 0054 to 0056 are about what [the audio thread must not wait for](#what-the-audio-thread-must-not-wait-for).
 A change after that is a patch of its own.
 
 ## Rules
@@ -100,6 +103,11 @@ Each has its test in `src/test/wax*_test.cpp`.
 18. The room never hears a split. A fader that nobody has spoken of is up, and so is one that is not exactly at 0.
 19. A pad plays until somebody stops it. Its loop ends where its file does, and a buffer may end on that very frame: to `EngineBuffer` that
     was the end of the track (once in half an hour or so), until it asked whether the reader is at the end as well.
+20. A loop that comes back from a hot cue pad takes the place of what is heard, and is never on top of it. It comes in on a one, in step from its first
+    hit, and there is no hole and no bang, whatever was there: the record, a loop of it, another one that was kept, or a loop that is just leaving.
+    What is kept stays as it was made: a slice, a shorter loop or a hand on the record changes nothing in it.
+21. Only its pitch fader changes the tempo of what goes by another deck. A hand on that platter, its motor switched off, a scratch or a jump is
+    not heard in the loop: less than 0.6 % where the turntable stops within two seconds.
 
 It is made for 48 kHz, which is what the box runs at. At 44.1 kHz it works, but the detector hears tempos from 69 to 138 only
 (not 75 to 150), and a change of the rate has the picture's filters worked out on the audio thread.
@@ -126,6 +134,10 @@ only of the record under it and of the next one.
 | `[ChannelN],wax_can_slice` | 1 while the pads are the loop's, and do not count: it is whole, the deck plays it and not a sampler, and `slices` is not 0. Also from 80 ms before that, and until half a second after it |
 | `[ChannelN],wax_slice_1` to `_4` | 1 when the pad is pressed, 0 when it is let go of |
 | `[ChannelN],wax_slice` | which of the four is heard, pressed or not; 0 while the pads are not the loop's |
+| `[Wax],cue_loops` | whether the hot cue pads keep loops; kept; 1 to begin with. It needs `pads`, `loop` and `enabled` |
+| `[ChannelN],wax_can_cue` | 1 while the deck is on thru and they do. Then a press is `wax_cue_N`, whatever it means, and neither `wax_slice_N` nor `wax_count_set_N` |
+| `[ChannelN],wax_cue_1` to `_4`, `wax_cue_shift_1` to `_4` | 1 when the pad is pressed, 0 when it is let go of; and the same with SHIFT |
+| `[ChannelN],wax_cue_1_state` to `wax_cue_4_state` | as `wax_pad_state` below: 0 empty, 1 about to be kept, 2 ready, 3 about to come in, 4 playing, 5 about to go, 6 refused. So are `wax_cue_N_beats`, `_in`, `_lamp`, `_held` and `_last` as those of a sampler's pad |
 | `[ChannelN],wax_beats_half`, `_double`, `_halve`, `_nudge`, `_reset` | half a beat over; twice or half the tempo; ms; listen again |
 | `[ChannelN],wax_bpm`, `wax_beat_distance` | tempo and place in the beat of what is heard (the loop's while looping, as fast as it is going) |
 | `[ChannelN],wax_pushed` | another number whenever a hand has moved the record, or Mixxx finds that it was none. Not if only the detector has changed its mind. It is there before the beat is in its new place, so a script reads that first and this after it |
@@ -428,6 +440,47 @@ let go of. In 12,000 sessions of a minute and a half, with 1,788,000 presses in 
 the size was changed twice within 15 ms could one of the two leave out the size in between. (It takes that many: an earlier fault, one tick when a
 loop grows just where it starts over, came up once in 6,000.)
 
+## How a loop gets into a hot cue pad, and back
+
+`WaxCues` has the four pads, and `WaxDeck` asks it before every buffer what is to be done. A press means what the pad finds when the finger comes down
+(`meaning()`); if that is no longer so when it comes up, nothing happens. While a loop can be sliced, a tap counts when the finger comes up, for until
+then it may be a hold. Everywhere else it counts at once.
+
+**Keeping.** As soon as the loop is whole, its frames go to the tracker's thread as a throw's do, and come back as a `WaxRound`: one round with its join
+faded in. Nobody waits for that, and until it has been read no other loop is begun in that place of the memory (`WaxLoop::hold()`). A round that is still
+heard is not given back before it has faded out (`isUsing()`). One that was kept can be kept again in another pad, made shorter, or thrown to a sampler.
+
+**Coming in.** `WaxLoop::recall()` says which round, and where its one is. While the record or a loop of it is heard, `plan()` puts it on the next one
+of the beats it goes by, at their tempo; while another loop is heard, `entry()` works out in every buffer where that one's next one is. It begins with the
+quiet before the hit, in the same fade as a loop's own join. Up to a quarter of a beat late it comes in at once, where it would be. From the first frame on it is
+*the* loop of the deck: lamp, count, slices, throw, `letGo()` and the picture need to know nothing of where it is from, but that it is read between
+the frames, at its own speed (`Voice::ratio`).
+
+**What a press means is settled once.** On which beat a loop comes in is decided when it is asked for, and after that only if the beats themselves are
+others (`Coming::notBefore`, `WaxGrid::epoch()`). Worked out anew in every buffer, a press a little more than a quarter of a beat late was in time as
+soon as the beats turned out to be five milliseconds from there, and the loop was in, in the middle of the bar. So with SHIFT: whether the button is to
+be emptied or to have back what was in it is settled when the finger comes down, not when it has been held for long enough.
+
+**A loop is the same one wherever it is from.** A throw compares what the deck plays with what the sampler has: which loop of the record it was
+(`Sound::origin`), which part of that (`since`), and how long. All three stay with it in a hot cue button.
+
+**Whose beats it goes by** is settled in `WaxDeck::findGuide()`, in this order:
+
+| | |
+|---|---|
+| it takes the place of a loop of the record that is on | the record's grid: glued as any loop is, at most 2 % beside it |
+| it comes in in place of the record, and that has a beat | the same |
+| ... and that has none, or the needle is up | `WaxPartner`: who leads, by `WaxCompany`, as for a sampler's pad |
+| nobody plays | its own tempo, at once |
+| that one is gone, or it was no pitch fader | it goes on as it was, and stays alone. A deck that is only cued must not pull at what the floor hears |
+
+With a partner the tempo is not held to 2 %, for both are heard all the time: `setWithOthers()` has the loop go along wherever the fader goes, by 4 % in a second,
+and its usual tempo is then that one (`m_usual`). Its lead, which is the piece of quiet before the first hit, is as much shorter as it is faster.
+
+**How it was tested:** `waxcues_test`, `waxrecall_test`, `waxpartner_test` and `waxevents_test` by themselves, with records whose every frame says where it is from;
+`waxdeckcues_test` with the deck around it and the real detector; and `waxpads_test` with all of Mixxx but its windows. In these tests lines of the
+code were then broken on purpose, one at a time, and a test written for each that nobody had noticed.
+
 ## How a loop gets into a sampler
 
 Three threads have to do with it, and none of them waits for another.
@@ -483,8 +536,10 @@ A loop that is turned down to nothing (the knob's last 64th, −40 dB) is to eve
 starts anew, in time with whoever it is by then. Only if a deck leads it does that go on, because its record waits for it.
 
 After that `WaxPace` keeps it in time as `WaxLoop::follow()` does a loop on a deck: only by its speed, at most 2 % beside the other's
-tempo, closer than 3 ms being close enough. It is given up at 0.15 of a beat, and then the loop goes on as fast as it was two seconds
-ago, because a hand slows a platter down before it is noticed. It is taken up again when both the place and the tempo are right. After 8 s
+tempo, closer than 3 ms being close enough. It is given up at 0.15 of a beat, or as soon as the other's tempo is more than
+6 % off what it was two seconds ago (`WaxSteady`): nobody moves a pitch fader like that, it is a hand or the motor's brake. Then the loop goes on as fast as it
+was two seconds ago. With the first rule alone a turntable that was switched off took the loop along for a moment, by 3 % if it stops within a second and by 6 in
+four; now it is 0.3 and 1.3. It is taken up again when both the place and the tempo are right. After 8 s
 without, another one is looked for that is in time already, and if there is none it goes on alone, for good.
 
 **Half a beat over.** All of this goes by lines: the loop's own, which come from the live detector, and those of a track, which come from
@@ -637,6 +692,55 @@ paint themselves. The one that is in the headphones says *listening*, by `wax_pa
 
 Measured in the real program with the real mapping, on the stand-in mixer, from the button to what goes into the mixer's three stereo inputs: its
 kicks are 0 to 1 ms from the record's; the samplers' bus is all zeros meanwhile; and a loop that the room hears too is the same in both, bit for bit.
+
+## What the audio thread must not wait for
+
+The box plays buffers of 256 frames, 5.33 ms, and there are two of them. From the moment at which the audio thread is woken it has about
+4.3 ms. If it takes longer, the driver counts an interruption (`capture.xruns` in `/proc/asound/DJMT1Audio/stats`), both streams begin
+anew, and that is heard.
+
+**It is not computing that takes too long.** On the box itself, 1 January 2027: the whole engine with two decks and eight pads, at the
+lowest priority beside the Mixxx that ran there, each thing that a DJ can do six times. In ms:
+
+| | usual | at most |
+|---|---|---|
+| one deck on thru, two | 0.05, 0.08 | 0.13, 0.17 |
+| eight pads, ready | 0.14 | 0.34 |
+| eight pads play | 0.26 | 0.9 |
+| something begins or ends: a pad, its parts with an echo, a loop, the filter, thru, the needle | | 0.35 to 0.75 |
+| a pad begins with key lock | | 1.3 |
+| six pads play with key lock | 1.8 | 2.5, once 3.1 |
+
+With the processor's caches emptied before every buffer little takes twice as long (one deck 0.09, eight pads that play 0.44), and much as long
+as before (six pads with key lock 1.85).
+
+**It is memory.** In the evening of 1 January the sound was interrupted once while the owner played, 20 s after a loop had been taken apart. Nobody
+was recording then, but a recording of what the kernel did with the audio thread caught the next ones in the act. The kernel moves pages about to have its free memory in
+large pieces ("compaction"). It takes up to 1900 pages away at once, 30 MB, copies them, and puts them back, and whoever touches one of
+them waits until then: up to 7.8 ms. It does so ahead of need, and on this box it soon believes there is need: Raspberry Pi OS divides the
+memory into eight nodes (`numa=fake=8`), and with pages of 16 KB a large piece is one of 32 MB. Each loop that was taken apart made
+it move 21,000 to 31,000 pages.
+
+What is done about it:
+
+1. The package brings two settings of the kernel, `/usr/lib/sysctl.d/60-mixxx-appliance-live.conf`. `vm.compaction_proactiveness = 0`: nothing
+   ahead of need. Taking a loop apart then moved no page at all, twice out of twice. `vm.compact_unevictable_allowed = 0`: locked
+   memory stays where it is, whatever the need.
+2. Mixxx locks its memory (`src/util/memorylock.h`), all that it uses, and only that. Tried on the box with 48 MB of a small program, in a memory full of
+   holes, and the kernel told to tidy up: of 3072 pages it moved 1700 to 2000, with the lock alone 1700 to 2200, and with the lock and the second
+   setting none, three times out of three. They are not swapped out either. Qt's JavaScript, in which the mapping runs, gives memory back
+   in a way that does not work with locked memory; the box's Qt (6.8.2) knows that, and clears it itself.
+3. Mixxx reads its own code at the start, and that of the libraries that the audio thread uses. Otherwise a page of it is read when it is first
+   needed: up to 4 ms each on the bench, 8 times in three and a half minutes of random hands. Now not once in five.
+4. Each player makes its stretchers before there is any sound, and not with its first track (1.3 ms). And one that begins
+   clears as much of its memory as it needs, and not all of it (1.3 MB).
+
+**To see it:** Mixxx writes a line with "interrupted" into its log, at most two in a second. For what the kernel did, see
+[pi/recorder](../pi/recorder/README.md). Until this version is on the box, anything that fills its memory can interrupt the sound, also a `find /`
+over ssh.
+
+Mixxx's own threads are not in each other's way: in five minutes of random hands the audio thread never waited more than 0.3 ms for another one
+of them, but for the moment at which Mixxx is closed.
 
 ## Building and trying it on a Mac
 

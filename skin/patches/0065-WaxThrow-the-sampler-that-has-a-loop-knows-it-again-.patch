@@ -1,0 +1,484 @@
+From 5e3b08aa263b65acc0dacec4554f65c97ab362ae Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Fri, 1 Jan 2027 23:42:58 -0600
+Subject: [PATCH 65/65] WaxThrow: the sampler that has a loop knows it again,
+ also if it was kept
+
+Tapping a pad that holds the very loop which the deck plays hands that over to
+it, or one would hear it twice. But once the loop had been kept in a hot cue
+button and came in from there, it was another one to the deck, and one did hear
+it twice. A loop knows now which one it was when it came from the record, and
+which part of that it is, whoever has kept it since. And what a sampler has is
+not forgotten any more once others have got four loops after it.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ src/engine/wax/waxloop.cpp    |   6 ++
+ src/engine/wax/waxloop.h      |   2 +
+ src/engine/wax/waxround.cpp   |   2 +
+ src/engine/wax/waxround.h     |   9 ++
+ src/engine/wax/waxthrow.cpp   |  50 +++++++---
+ src/engine/wax/waxthrow.h     |  15 +--
+ src/test/waxdeckcues_test.cpp |  33 +++++++
+ src/test/waxthrow_test.cpp    | 169 ++++++++++++++++++++++++++++++++++
+ 8 files changed, 268 insertions(+), 18 deletions(-)
+
+diff --git a/src/engine/wax/waxloop.cpp b/src/engine/wax/waxloop.cpp
+index a1bab54..3f6b60e 100644
+--- a/src/engine/wax/waxloop.cpp
++++ b/src/engine/wax/waxloop.cpp
+@@ -1481,6 +1481,8 @@ WaxLoop::Sound WaxLoop::soundOfRound() const {
+     s.beats = m_beats;
+     s.beat = (lead() + m_shift) * ratio;
+     s.fromOne = m_fromOne;
++    s.origin = round.origin();
++    s.since = round.since();
+     if (isWholeRound()) {
+         // From its own start on, which may be some beats before that of the loop.
+         const double perBeat = static_cast<double>(round.length()) / round.beats();
+@@ -1494,6 +1496,9 @@ WaxLoop::Sound WaxLoop::soundOfRound() const {
+     s.length = static_cast<int>(std::lround(m_length * ratio));
+     s.fade = static_cast<int>(m_fade * ratio);
+     s.early = static_cast<int>(m_early * ratio);
++    // A moment before its start is not its end: that is the same part.
++    const double rounds = (s.from + 0.25 * s.length / s.beats) / round.length();
++    s.since += s.from - static_cast<int>(std::floor(rounds)) * round.length();
+     return s;
+ }
+ 
+@@ -1516,6 +1521,7 @@ WaxLoop::Sound WaxLoop::sound() const {
+     s.beats = m_beats;
+     s.beat = lead() + m_shift;
+     s.fromOne = m_fromOne;
++    s.origin = m_number;
+     return s;
+ }
+ 
+diff --git a/src/engine/wax/waxloop.h b/src/engine/wax/waxloop.h
+index bf750e9..d5d42cc 100644
+--- a/src/engine/wax/waxloop.h
++++ b/src/engine/wax/waxloop.h
+@@ -93,6 +93,8 @@ class WaxLoop {
+         int beats{};
+         double beat{};          // the first of them is so many frames after its start
+         std::int64_t fromOne{}; // and so many beats after the first of a bar
++        int origin{};           // Its number() when it came from the record, whoever has kept it since,
++        int since{};            // and it begins so many frames after the start of that.
+         /// Or it is not whole yet.
+         bool isThere() const {
+             return pFrames || pRound;
+diff --git a/src/engine/wax/waxround.cpp b/src/engine/wax/waxround.cpp
+index f1ee444..8dda896 100644
+--- a/src/engine/wax/waxround.cpp
++++ b/src/engine/wax/waxround.cpp
+@@ -16,6 +16,8 @@ WaxRound::WaxRound(const WaxLoop::Sound& loop, double sampleRate)
+           m_beats(loop.beats),
+           m_beat(loop.beat),
+           m_fromOne(static_cast<int>(loop.fromOne)),
++          m_origin(loop.origin),
++          m_since(loop.since),
+           m_frames(static_cast<std::size_t>(kBefore + loop.length) * 2) {
+     const CSAMPLE* pLoop = loop.pFrames + 2 * loop.before;
+     std::vector<CSAMPLE> part;
+diff --git a/src/engine/wax/waxround.h b/src/engine/wax/waxround.h
+index 22f9e9d..7c4d4a8 100644
+--- a/src/engine/wax/waxround.h
++++ b/src/engine/wax/waxround.h
+@@ -43,6 +43,13 @@ class WaxRound {
+     double one() const {
+         return m_one;
+     }
++    /// WaxLoop::Sound
++    int origin() const {
++        return m_origin;
++    }
++    int since() const {
++        return m_since;
++    }
+ 
+     /// So many frames of somebody who goes round and round in it, from so many after its start on, and
+     /// so much faster. As fast as it is, and from a whole frame on, they are its own.
+@@ -59,5 +66,7 @@ class WaxRound {
+     double m_beat;
+     int m_fromOne;
+     double m_one{};
++    int m_origin;
++    int m_since;
+     std::vector<CSAMPLE> m_frames;
+ };
+diff --git a/src/engine/wax/waxthrow.cpp b/src/engine/wax/waxthrow.cpp
+index 4b614f8..dc147a9 100644
+--- a/src/engine/wax/waxthrow.cpp
++++ b/src/engine/wax/waxthrow.cpp
+@@ -1,6 +1,8 @@
+ #include "engine/wax/waxthrow.h"
+ 
+ #include <algorithm>
++#include <cmath>
++#include <cstdlib>
+ 
+ #include "engine/wax/waxcatcher.h"
+ 
+@@ -46,12 +48,20 @@ bool WaxThrow::handOver(int sampler, int id, WaxCatcher* pCatcher) {
+     const auto copy = std::find_if(m_copies.begin(), m_copies.end(), [&](const Copy& other) {
+         return id != 0 && other.id == id && other.sampler == sampler;
+     });
+-    if (!canBeThrown() || !pCatcher || copy == m_copies.end() || copy->closed < 0 ||
+-            m_pLoop->closed() != copy->closed || m_pLoop->sound().length != copy->length) {
++    if (!canBeThrown() || !pCatcher || copy == m_copies.end()) {
+         return false;
+     }
+-    m_closed = copy->closed;
+-    m_length = copy->length;
++    // As many beats from the same one on. Played at another tempo a part may be a frame longer.
++    const WaxLoop::Sound sound = m_pLoop->sound();
++    const int later = sound.since - copy->since;
++    if (!sound.isThere() || sound.origin != copy->origin ||
++            std::abs(sound.length - copy->length) > 2 ||
++            std::abs(later) * sound.beats > sound.length / 4) {
++        return false;
++    }
++    m_closed = m_pLoop->closed();
++    m_length = sound.length;
++    m_later = later;
+     m_sampler = sampler;
+     m_pCatcher = pCatcher;
+     m_isHandedOver = true;
+@@ -93,16 +103,31 @@ void WaxThrow::send() {
+     }
+     m_closed = m_pLoop->closed();
+     m_length = sound.length;
++    m_later = 0;
+     m_waited = 0;
+     m_step = Step::Sent;
+     m_isHandedOver = false;
+     m_pLoop->hold(WaxLoop::Thrower, true);
+     const int id = ++s_lastId;
+     m_number++;
+-    m_copies[m_number % m_copies.size()] = {id, m_sampler, m_closed, m_length};
++    remember(id, sound);
+     m_parcel.setValue(Parcel{m_number, id, m_sampler, m_level, m_sampleRate, sound});
+ }
+ 
++// In place of what that sampler had, or the oldest of all.
++void WaxThrow::remember(int id, const WaxLoop::Sound& sound) {
++    auto copy = std::find_if(m_copies.begin(), m_copies.end(), [this](const Copy& other) {
++        return other.sampler == m_sampler;
++    });
++    if (copy == m_copies.end()) {
++        copy = std::min_element(m_copies.begin(),
++                m_copies.end(),
++                [](const Copy& a, const Copy& b) { return a.id < b.id; });
++    }
++    *copy = {id, m_sampler, sound.origin, sound.since, sound.length};
++    m_given = {id, m_sampler};
++}
++
+ bool WaxThrow::wait(int frames) {
+     m_waited += frames;
+     const Arrival arrival = m_arrival.getValue();
+@@ -129,15 +154,16 @@ bool WaxThrow::wait(int frames) {
+         return true;
+     }
+     const WaxLoop::Place loop = m_pLoop->place();
++    // There it is in what the sampler has:
++    const auto placeOf = [&](double at) {
++        at += m_later;
++        return at - std::floor(at / loop.length) * loop.length;
++    };
+     if (loop.left >= frames * loop.speed) {
+-        double beat = loop.at + loop.left - frames;
+-        if (beat < 0) {
+-            beat += loop.length;
+-        }
+-        pCatcher->prepare(beat);
+-    } else if (pCatcher->prepare(loop.at) && m_how == How::Throw) {
++        pCatcher->prepare(placeOf(loop.at + loop.left - frames));
++    } else if (pCatcher->prepare(placeOf(loop.at)) && m_how == How::Throw) {
+         m_pCatcher = pCatcher;
+-        m_pCatcher->start(loop.at, loop.speed);
++        m_pCatcher->start(placeOf(loop.at), loop.speed);
+         m_pLoop->mute();
+         m_speed = loop.speed;
+         m_tempo = loop.tempo;
+diff --git a/src/engine/wax/waxthrow.h b/src/engine/wax/waxthrow.h
+index f1152bf..b36476f 100644
+--- a/src/engine/wax/waxthrow.h
++++ b/src/engine/wax/waxthrow.h
+@@ -74,8 +74,7 @@ class WaxThrow {
+         int sampler{};
+     };
+     Given lastGiven() const {
+-        const Copy& copy = m_copies[m_number % m_copies.size()];
+-        return {copy.id, copy.sampler};
++        return m_given;
+     }
+     /// Whether it has been given away as it is: its size cannot be changed any more.
+     bool isSent() const {
+@@ -118,15 +117,17 @@ class WaxThrow {
+         int number{};
+         WaxCatcher* pCatcher{};
+     };
+-    /// What has been given away, and to whom.
++    /// What one of them was given last. That may be kept as well, and come in on the deck again.
+     struct Copy {
+         int id{};
+         int sampler{};
+-        std::int64_t closed{};
++        int origin{};
++        int since{};
+         int length{};
+     };
+ 
+     bool isTheOne() const;
++    void remember(int id, const WaxLoop::Sound& sound);
+     void send();
+     bool wait(int frames);
+     void follow(int frames);
+@@ -139,8 +140,10 @@ class WaxThrow {
+     int m_sampler{};
+     double m_level{};
+     int m_number{}; // of the last parcel
+-    std::array<Copy, 4> m_copies{};
+-    bool m_isHandedOver{}; // the sampler had it already
++    Given m_given;
++    std::array<Copy, 8> m_copies{};
++    bool m_isHandedOver{}; // the sampler had it already,
++    int m_later{};         // and what the deck has of it begins so many frames later
+     std::int64_t m_closed{};
+     int m_length{};
+     std::int64_t m_waited{}; // frames
+diff --git a/src/test/waxdeckcues_test.cpp b/src/test/waxdeckcues_test.cpp
+index a4977f4..4626941 100644
+--- a/src/test/waxdeckcues_test.cpp
++++ b/src/test/waxdeckcues_test.cpp
+@@ -624,6 +624,39 @@ TEST_F(WaxDeckCuesTest, OneThatIsHeardGoesToASamplerAsAnyLoop) {
+     EXPECT_EQ(1, heardAgain(22.1, 27.9, -4));
+ }
+ 
++// The sampler has the very loop of the button. Else one would hear it twice.
++TEST_F(WaxDeckCuesTest, TheSamplerThatHasItAlreadyGoesOnWithIt) {
++    const TestRecord record(24000, 50);
++    giveShelf();
++    play(record.sound, 12.05);
++    set(kGroup, "wax_count_set", 1);
++    play(record.sound, 14.05);
++    press("wax_loop_last");
++    play(record.sound, 14.5);
++    tap(2);
++    waitUntilKept(record.sound, 2);
++    throwTo(3);
++    waitUntilStored(record.sound, 1);
++    pDeck->loopArrived(1, &sampler);
++    for (const double at : {18.6, 28.6}) {
++        SCOPED_TRACE(at);
++        play(record.sound, at - 2.5);
++        ASSERT_EQ(5, get("wax_loop_state"));
++        press("wax_loop_from_here"); // the record is back at 18 or 28 s
++        play(record.sound, at);
++        ASSERT_EQ(0, get("wax_loop_state"));
++        sampler.playing = false;
++        tap(2);
++        play(record.sound, at + 3);
++        ASSERT_EQ(State::Playing, state(2));
++        ASSERT_EQ(2, get("wax_loop_state"));
++        EXPECT_TRUE(pDeck->handOver(3, stored.id, &sampler));
++        play(record.sound, at + 4);
++        EXPECT_EQ(5, get("wax_loop_state"));
++        EXPECT_EQ(3, get("wax_thrown"));
++    }
++}
++
+ TEST_F(WaxDeckCuesTest, OneThatOnlyWaitsDoesNotGoToASampler) {
+     const TestRecord record(24000, 30);
+     giveShelf();
+diff --git a/src/test/waxthrow_test.cpp b/src/test/waxthrow_test.cpp
+index b9d97fa..cf0a6c8 100644
+--- a/src/test/waxthrow_test.cpp
++++ b/src/test/waxthrow_test.cpp
+@@ -89,6 +89,30 @@ class WaxThrowTest : public testing::Test {
+     double beatAt(std::int64_t frame) const {
+         return static_cast<double>(frame) / record.beat;
+     }
++    double now() const {
++        return beatAt(history->end());
++    }
++    /// That sampler gets a copy of the loop, and nobody hears that. Its id.
++    int copyTo(int number) {
++        EXPECT_TRUE(pThrow->to(number, 1, WaxThrow::How::Copy));
++        next();
++        store();
++        load();
++        play(now() + 1.1);
++        EXPECT_EQ(0, pThrow->isOnItsWayTo());
++        EXPECT_FALSE(loop->isMuted());
++        return pThrow->parcel().id;
++    }
++    /// The sampler that has a copy of the loop goes on with it, on a beat, and where that is.
++    void expectItGoesOn() {
++        play(now() + 1.1);
++        EXPECT_EQ(3, pThrow->isIn());
++        EXPECT_TRUE(loop->isMuted());
++        EXPECT_NEAR(std::round(beatAt(startedAt)), beatAt(startedAt), 0.05);
++        const WaxLoop::Place place = loop->place();
++        EXPECT_NEAR(0, std::remainder(place.at - sampler.at, place.length), 1);
++        EXPECT_EQ(0, failures);
++    }
+     /// Beats 4 to 8 were kept, and the one is in the middle of that: it is wanted again.
+     void recallOne() {
+         grid.setCount(0, 3);
+@@ -911,4 +935,149 @@ TEST_F(WaxThrowTest, WhoHasACopyOfAnotherLoopCannot) {
+     EXPECT_TRUE(pThrow->canBeThrown());
+ }
+ 
++// One that was kept is the same loop, however often it has come in since.
++TEST_F(WaxThrowTest, WhoHasACopyOfOneThatWasKeptCanGoOnWithThat) {
++    recallOne();
++    play(15);
++    ASSERT_EQ(&*kept, loop->kept());
++    const int id = copyTo(3);
++    EXPECT_EQ(&*kept, loop->kept());
++    for (int i = 0; i < 2; i++) {
++        loop->stop();
++        play(now() + 1);
++        EXPECT_FALSE(pThrow->handOver(3, id, &sampler));
++        recall();
++        play(now() + 5.1);
++        ASSERT_EQ(&*kept, loop->kept());
++        ASSERT_TRUE(pThrow->handOver(3, id, &sampler));
++        expectItGoesOn();
++    }
++}
++
++// And so it is if it was kept of the very loop that the sampler has.
++TEST_F(WaxThrowTest, AlsoIfTheDeckHasItFromTheRecord) {
++    play(8.3);
++    ASSERT_TRUE(loop->last(grid, 4, 0));
++    play(9.1);
++    const int id = copyTo(3);
++    kept.emplace(loop->sound(), 48000);
++    loop->stop();
++    play(now() + 1);
++    recall();
++    play(now() + 5.1);
++    ASSERT_EQ(&*kept, loop->kept());
++    ASSERT_TRUE(pThrow->handOver(3, id, &sampler));
++    expectItGoesOn();
++}
++
++TEST_F(WaxThrowTest, APartOfItIsAnotherLoop) {
++    recallOne();
++    play(15);
++    const int whole = copyTo(3);
++    ASSERT_TRUE(loop->resize(2));
++    play(now() + 2);
++    EXPECT_FALSE(pThrow->handOver(3, whole, &sampler));
++    const int part = copyTo(2);
++    ASSERT_TRUE(loop->resize(4));
++    play(now() + 2);
++    EXPECT_FALSE(pThrow->handOver(2, part, &sampler));
++    // At any tempo that part is as long as it was.
++    for (const double tempo : {1.0, 0.97, 1.02, 1.029}) {
++        SCOPED_TRACE(tempo);
++        loop->stop();
++        play(now() + 1);
++        const double beat = record.beat / tempo;
++        grid = WaxGrid();
++        grid.update(WaxBeats{true, true, beat, static_cast<double>(history->end())},
++                static_cast<double>(history->end()));
++        recall();
++        ASSERT_TRUE(loop->resize(2));
++        play(now() + 2.1);
++        ASSERT_EQ(2, loop->beats());
++        ASSERT_TRUE(pThrow->handOver(2, part, &sampler));
++        play(now() + 1.1);
++        EXPECT_EQ(2, pThrow->isIn());
++    }
++}
++
++TEST_F(WaxThrowTest, AlsoIfThatPartWasKept) {
++    recallOne();
++    play(15);
++    ASSERT_TRUE(loop->resize(2));
++    play(17);
++    const int id = copyTo(3);
++    const WaxRound part(loop->sound(), 48000);
++    loop->stop();
++    play(now() + 1);
++    loop->recall(grid, {&part, part.one() + part.beat()});
++    play(now() + 5.1);
++    ASSERT_EQ(&part, loop->kept());
++    ASSERT_TRUE(pThrow->handOver(3, id, &sampler));
++    expectItGoesOn();
++    loop->stop();
++    play(now() + 1);
++}
++
++// Who counts otherwise by now has it from another beat on.
++TEST_F(WaxThrowTest, SoIsOneThatBeginsElsewhere) {
++    recallOne();
++    play(15);
++    ASSERT_TRUE(loop->resize(2));
++    play(17);
++    const int part = copyTo(2);
++    loop->stop();
++    play(now() + 1);
++    loop->recall(grid, {&*kept, kept->one() + kept->beat() + record.beat});
++    ASSERT_TRUE(loop->resize(2));
++    play(now() + 5.1);
++    ASSERT_EQ(2, loop->beats());
++    EXPECT_FALSE(pThrow->handOver(2, part, &sampler));
++}
++
++// By now the DJ has put its one a hair from where it was, or a bar. Those are the same beats, and the
++// sampler goes on where the deck is in them, from one frame to the next.
++TEST_F(WaxThrowTest, ThePartThatIsHeardGoesOnInTheSampler) {
++    for (const double moved : {0.0, -7.0, 31.0, -4 * record.beat, 4 * record.beat - 20}) {
++        SCOPED_TRACE(moved);
++        const auto playIt = [&](bool isHandedOver) {
++            fresh();
++            recallOne();
++            ASSERT_TRUE(loop->resize(2));
++            play(15);
++            const int part = copyTo(3);
++            loop->stop();
++            play(now() + 1);
++            loop->recall(grid, {&*kept, kept->one() + kept->beat() + moved});
++            ASSERT_TRUE(loop->resize(2));
++            play(24.3); // it goes round on 24 and 26
++            ASSERT_EQ(2, loop->beats());
++            if (isHandedOver) {
++                EXPECT_TRUE(pThrow->handOver(3, part, &sampler));
++            }
++            play(27);
++        };
++        playIt(false);
++        const std::vector<CSAMPLE> alone = deck;
++        playIt(true);
++        ASSERT_EQ(1, sampler.starts);
++        // Where each of them goes round is another matter.
++        const auto end = startedAt + static_cast<std::int64_t>(0.9 * record.beat);
++        for (std::int64_t i = 2 * startedAt; i < 2 * end; i++) {
++            ASSERT_NEAR(alone[i], both[i], 1e-6) << i / 2 - startedAt;
++        }
++    }
++}
++
++TEST_F(WaxThrowTest, WhatOneOfThemHasIsNotForgottenForWhatTheOthersGet) {
++    play(8.3);
++    ASSERT_TRUE(loop->last(grid, 4, 0));
++    play(9.1);
++    const int id = copyTo(3);
++    for (int i = 0; i < 12; i++) {
++        copyTo(2);
++    }
++    ASSERT_TRUE(pThrow->handOver(3, id, &sampler));
++    expectItGoesOn();
++}
++
+ } // namespace
+-- 
+2.50.0
+

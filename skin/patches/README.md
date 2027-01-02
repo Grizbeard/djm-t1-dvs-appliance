@@ -22,12 +22,13 @@ git checkout -b terminal-wide 5adc3efebf33918b1e46bb4b0f5e342d8c39655e
 git am /path/to/mixxx-terminal-wide/patches/*.patch
 ```
 
-All but 0024, 0029, 0032 and 0035 are small, and they touch quiet corners, so
+All but 0024, 0029, 0032, 0035 and 0051 are small, and they touch quiet corners, so
 they usually rebase onto a newer `main` without trouble. (0024 is 22,000 lines,
-0029 14,500, 0032 3,700 and 0035 2,200, nearly all of them in files of their
-own.) Nothing here is required to *build*: drop any patch you do not want and
-the rest still apply, but for 0026 to 0029, 0031 to 0044 and 0046, which go on
-from 0024 and from each other (0033 from 0025 as well).
+0029 14,500, 0032 3,700, 0035 2,200 and 0051 3,100, nearly all of them in files of
+their own.) Nothing here is required to *build*: drop any patch you do not want and
+the rest still apply, but for 0026 to 0029, 0031 to 0044, 0046 to 0053 and 0056,
+which go on from 0024 and from each other (0033 from 0025 as well). Of 0054 that
+goes for the test only.
 
 ## What each one is for
 
@@ -79,7 +80,28 @@ from 0024 and from each other (0033 from 0025 as well).
 | 0045 a loop that ends where its file does goes on | about once in half an hour a pad that plays stops all by itself. It needs none of the others |
 | 0046 a pad goes along when its record is moved a little | a loop over its own record is 30 ms off for ten seconds after a small push |
 
-0007, 0013 to 0046 cost features. The rest are cosmetic, and the skin is built to
+| 0047 a loop that was kept comes in on the next one | the hot cue pads of a deck on *thru* count, but keep no loops. It takes 0047 to 0049, 0051 and 0052 for that |
+| 0048 a loop that was kept can be kept again, shortened, thrown, and taken back | see 0047 |
+| 0049 four buttons that keep the loops of a record | see 0047 |
+| 0050 a turntable that is switched off does not pull the loops of the pads down | a pad that goes along with a record runs down with it for a moment when the turntable is switched off |
+| 0051 the hot cue buttons of a deck on passthrough keep its loops | see 0047 |
+| 0052 `<WaxCue>` | see 0047. And the deck does not show the count either, for that is where it is now |
+| 0053 what is in the samplers is written down three seconds after it has changed | after the plug has been pulled the samplers have what they had when Mixxx last ended by itself |
+| 0054 what a player stretches with is made before there is any sound | the first track of every deck and every sampler takes the audio thread a millisecond more |
+| 0055 Mixxx stays in memory | the sound can be interrupted when the system moves memory about, and when a piece of the program has to be read from the card. Two settings of the system belong to it, which come with the package of this branch ([why](../../docs/live-loop-build.md#what-the-audio-thread-must-not-wait-for)). It needs none of the others |
+| 0056 a line in the log when the sound was interrupted | nobody can tell afterwards when that was |
+| 0057 a switch stays where it was put even if somebody pulls the plug | what was switched on the options page since the start is as it was before after the plug has been pulled. It needs none of the others |
+| 0058 SIGTERM ends Mixxx the proper way | when the mixer has been switched off and on while a track plays, Mixxx asks on the panel whether it may exit, and after 30 s the kiosk kills it whatever the answer was: nothing is saved, not even a new hot cue. With the patch it starts again within a second, and all is saved. It needs none of the others |
+| 0059 Mixxx ends with its main window | if another window is open at a shut down, the panel gets black around it and the Pi stays on. It needs none of the others |
+| 0060 what SHIFT means is settled when the finger comes down | a hot cue button that is held with SHIFT to drop the loop which it is just getting, while that loop is let go of: the next press of it is the end of Mixxx |
+| 0061 which one a loop comes in on is settled when it is asked for | a loop that waits comes in in the middle of a bar if the beats turn out to be some milliseconds from where they were, or the pitch fader is moved. And one of one or two beats goes out before the bar is over |
+| 0062 what is to come in still does if the loop before it is stopped | a loop that was asked for never comes if the needle is lifted or the sampler is stopped before it is in |
+| 0063 nothing ticks in the echo of a loop that makes room for the next | it does, three quarters of a beat after a loop was asked for a little late |
+| 0064 what is kept is never half of one loop and half of another | it is, within half a second after a loop was over and another one asked for |
+| 0065 the sampler that has a loop knows it again, also if it was kept | one hears the same loop twice if a hot cue button plays it and the pad that has it too is tapped |
+| 0066 no report of the scan at the start over a full screen | if the stick with the music is not in, or has something new on it, a window comes up at the start, and the panel does not react until somebody has pressed its OK. It needs none of the others |
+
+0007, 0013 to 0066 cost features. The rest are cosmetic, and the skin is built to
 degrade quietly without them.
 
 There is no 0012 here. It was wet-only effect units, for post-fader effects

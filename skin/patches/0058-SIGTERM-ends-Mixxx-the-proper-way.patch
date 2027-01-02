@@ -1,0 +1,304 @@
+From 4dc15b219c06fdb4b381077959096c46289e20a2 Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Fri, 1 Jan 2027 23:08:44 -0600
+Subject: [PATCH 58/58] SIGTERM ends Mixxx the proper way
+
+When the system told Mixxx to stop, it was gone on the spot: nothing was
+written down, not the settings, nor a hot cue that somebody had just set on a
+track that was still loaded. It leaves its event loop now and closes as if
+somebody had quit. It does not ask whether it may while something plays, and a
+question that is open is not waited for. What it returns is 143, so that it can
+be told from somebody who wanted to quit.
+
+On the appliance that is how Mixxx is started again when the mixer has been
+switched off and on. While a track played it asked whether it may exit, and
+was killed after 30 seconds whatever the answer was.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ CMakeLists.txt                 |  2 +
+ src/main.cpp                   | 12 ++++-
+ src/test/quitonsignal_test.cpp | 76 ++++++++++++++++++++++++++++++++
+ src/util/quitonsignal.cpp      | 80 ++++++++++++++++++++++++++++++++++
+ src/util/quitonsignal.h        | 33 ++++++++++++++
+ 5 files changed, 201 insertions(+), 2 deletions(-)
+ create mode 100644 src/test/quitonsignal_test.cpp
+ create mode 100644 src/util/quitonsignal.cpp
+ create mode 100644 src/util/quitonsignal.h
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index c65d22f..b715484 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1714,6 +1714,7 @@ add_library(
+   src/util/moc_included_test.cpp
+   src/util/movinginterquartilemean.cpp
+   src/util/nmcli.cpp
++  src/util/quitonsignal.cpp
+   src/util/rangelist.cpp
+   src/util/readaheadsamplebuffer.cpp
+   src/util/ringdelaybuffer.cpp
+@@ -3018,6 +3019,7 @@ if(BUILD_TESTING)
+     src/test/portmidicontroller_test.cpp
+     src/test/portmidienumeratortest.cpp
+     src/test/queryutiltest.cpp
++    src/test/quitonsignal_test.cpp
+     src/test/rangelist_test.cpp
+     src/test/readaheadmanager_test.cpp
+     src/test/remixcrossoverlink_test.cpp
+diff --git a/src/main.cpp b/src/main.cpp
+index d961786..f454614 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -34,6 +34,7 @@
+ #include "util/cmdlineargs.h"
+ #include "util/console.h"
+ #include "util/logging.h"
++#include "util/quitonsignal.h"
+ #include "util/sandbox.h"
+ #include "util/versionstore.h"
+ 
+@@ -58,6 +59,13 @@ const QString kNotifyMaxDbgTimeKey = QStringLiteral("notify_max_dbg_time");
+ // An indicator that the QPixmapCache was too small.
+ constexpr int kPixmapCacheLimitAt100PercentZoom = 32 * 1024; // 32 MByte
+ 
++/// Until somebody quits, or the system tells Mixxx to stop.
++int runEventLoop(MixxxApplication* pApp) {
++    // It is the application's, because most of what has to be saved is saved after this.
++    const auto* pQuitOnSignal = new mixxx::QuitOnSignal(pApp);
++    return pQuitOnSignal->exitCode(pApp->exec());
++}
++
+ int runMixxx(MixxxApplication* pApp, const CmdlineArgs& args) {
+     CmdlineArgs::Instance().parseForUserFeedback();
+ 
+@@ -84,7 +92,7 @@ int runMixxx(MixxxApplication* pApp, const CmdlineArgs& args) {
+         if (!qmlApplication.isReady()) {
+             exitCode = kFatalErrorOnStartupExitCode;
+         } else {
+-            exitCode = pApp->exec();
++            exitCode = runEventLoop(pApp);
+         }
+     } else
+ #endif
+@@ -137,7 +145,7 @@ int runMixxx(MixxxApplication* pApp, const CmdlineArgs& args) {
+             mainWindow.show();
+ 
+             qDebug() << "Running Mixxx";
+-            exitCode = pApp->exec();
++            exitCode = runEventLoop(pApp);
+         }
+     }
+     return exitCode;
+diff --git a/src/test/quitonsignal_test.cpp b/src/test/quitonsignal_test.cpp
+new file mode 100644
+index 0000000..05d2ea0
+--- /dev/null
++++ b/src/test/quitonsignal_test.cpp
+@@ -0,0 +1,76 @@
++#include "util/quitonsignal.h"
++
++#include <gtest/gtest.h>
++
++#include <QApplication>
++#include <QEventLoop>
++#include <QTimer>
++#include <csignal>
++
++#include "test/mixxxtest.h"
++
++#ifndef __WINDOWS__
++
++namespace {
++
++class QuitOnSignalTest : public MixxxTest {
++  protected:
++    /// What the program returns if `then` happens while it runs. -1: it went on.
++    template<typename Then>
++    static int run(Then then) {
++        QTimer giveUp;
++        QObject::connect(&giveUp, &QTimer::timeout, [] { QCoreApplication::exit(-1); });
++        giveUp.start(2000);
++        QTimer::singleShot(0, application(), then);
++        return application()->exec();
++    }
++
++    static void tellToStop() {
++        EXPECT_EQ(0, std::raise(SIGTERM));
++    }
++};
++
++TEST_F(QuitOnSignalTest, ToldToStopItEndsTheProperWay) {
++    const mixxx::QuitOnSignal quit;
++    EXPECT_EQ(mixxx::QuitOnSignal::kExitCode, quit.exitCode(run(tellToStop)));
++}
++
++TEST_F(QuitOnSignalTest, SomebodyWhoWantedToQuitIsNotToldToStop) {
++    const mixxx::QuitOnSignal quit;
++    EXPECT_EQ(0, quit.exitCode(run([] { QCoreApplication::quit(); })));
++}
++
++TEST_F(QuitOnSignalTest, AQuestionThatIsOpenIsNotWaitedFor) {
++    const mixxx::QuitOnSignal quit;
++    bool isOver = false;
++    const int code = run([&isOver] {
++        QTimer::singleShot(0, application(), tellToStop);
++        QEventLoop question;
++        question.exec();
++        isOver = true;
++    });
++    EXPECT_TRUE(isOver);
++    EXPECT_EQ(mixxx::QuitOnSignal::kExitCode, quit.exitCode(code));
++}
++
++TEST_F(QuitOnSignalTest, WhatWasToldToStopDoesNotLookAsIfSomebodyHadQuit) {
++    // The window of a question that is over closes, and with the last window Qt quits.
++    const mixxx::QuitOnSignal quit;
++    const int code = run([] {
++        QTimer::singleShot(0, application(), tellToStop);
++        QEventLoop question;
++        question.exec();
++        QCoreApplication::exit(0);
++    });
++    EXPECT_EQ(mixxx::QuitOnSignal::kExitCode, quit.exitCode(code));
++}
++
++TEST_F(QuitOnSignalTest, WhileItSavesItIsNotStoppedAgain) {
++    const mixxx::QuitOnSignal quit;
++    run(tellToStop);
++    tellToStop(); // would end this test, and all the others with it
++}
++
++} // namespace
++
++#endif
+diff --git a/src/util/quitonsignal.cpp b/src/util/quitonsignal.cpp
+new file mode 100644
+index 0000000..19a9782
+--- /dev/null
++++ b/src/util/quitonsignal.cpp
+@@ -0,0 +1,80 @@
++#include "util/quitonsignal.h"
++
++#include <QCoreApplication>
++#include <QSocketNotifier>
++#include <QtDebug>
++
++#include "moc_quitonsignal.cpp"
++#include "util/assert.h"
++
++#ifndef __WINDOWS__
++#include <fcntl.h>
++#include <unistd.h>
++
++#include <cerrno>
++#include <csignal>
++
++namespace {
++
++// Hardly anything may be done where a signal is caught, but a pipe can be written to. The event
++// loop reads it.
++int s_pipe[2] = {-1, -1};
++struct sigaction s_before;
++
++void caught(int) {
++    const int error = errno;
++    [[maybe_unused]] const auto written = write(s_pipe[1], "", 1);
++    errno = error;
++}
++
++} // namespace
++
++#endif
++
++namespace mixxx {
++
++QuitOnSignal::QuitOnSignal(QObject* pParent)
++        : QObject(pParent) {
++#ifndef __WINDOWS__
++    VERIFY_OR_DEBUG_ASSERT(s_pipe[0] == -1) {
++        return;
++    }
++    if (pipe(s_pipe) != 0) {
++        qWarning() << "No pipe: Mixxx will not save anything when it is told to stop";
++        return;
++    }
++    for (const int end : s_pipe) {
++        fcntl(end, F_SETFD, FD_CLOEXEC);
++        fcntl(end, F_SETFL, O_NONBLOCK);
++    }
++    auto* pNotifier = new QSocketNotifier(s_pipe[0], QSocketNotifier::Read, this);
++    connect(pNotifier, &QSocketNotifier::activated, this, [this] {
++        char read1;
++        while (read(s_pipe[0], &read1, 1) > 0) {
++        }
++        qInfo() << "Told to stop";
++        m_isToldToStop = true;
++        QCoreApplication::exit(kExitCode);
++    });
++    struct sigaction action = {};
++    action.sa_handler = caught;
++    action.sa_flags = SA_RESTART;
++    sigemptyset(&action.sa_mask);
++    sigaction(SIGTERM, &action, &s_before);
++#endif
++}
++
++QuitOnSignal::~QuitOnSignal() {
++#ifndef __WINDOWS__
++    if (s_pipe[0] == -1) {
++        return;
++    }
++    sigaction(SIGTERM, &s_before, nullptr);
++    for (int& end : s_pipe) {
++        close(end);
++        end = -1;
++    }
++#endif
++}
++
++} // namespace mixxx
+diff --git a/src/util/quitonsignal.h b/src/util/quitonsignal.h
+new file mode 100644
+index 0000000..ebf85ef
+--- /dev/null
++++ b/src/util/quitonsignal.h
+@@ -0,0 +1,33 @@
++#pragma once
++
++#include <QObject>
++
++namespace mixxx {
++
++/// The system tells a program to stop with SIGTERM: when the computer is switched off, for
++/// example. That ends Mixxx on the spot, and nothing is saved. While there is one of these, Mixxx
++/// leaves its event loop instead, as if somebody had quit. But it does not ask whether it may, and
++/// does not wait for the answer to a question that is open.
++///
++/// To be made when the event loop is about to start, and not sooner: what asks before that goes on
++/// asking until it gets an answer.
++class QuitOnSignal : public QObject {
++    Q_OBJECT
++  public:
++    /// As the shell says it of a program that SIGTERM has ended. Not 0, which is for somebody who
++    /// has quit: where Mixxx is all there is, the computer may be switched off then.
++    static constexpr int kExitCode = 128 + 15;
++
++    explicit QuitOnSignal(QObject* pParent = nullptr);
++    ~QuitOnSignal() override;
++
++    /// What the program has to return: `exitCode`, unless it was told to stop.
++    int exitCode(int exitCode) const {
++        return m_isToldToStop ? kExitCode : exitCode;
++    }
++
++  private:
++    bool m_isToldToStop{false};
++};
++
++} // namespace mixxx
+-- 
+2.50.0
+

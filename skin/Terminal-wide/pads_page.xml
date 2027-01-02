@@ -1,8 +1,8 @@
 <!DOCTYPE template>
 <!--
   Description:
-    How the sampler's pads work with a record on thru (docs/live-loop.md): every choice there is
-    about them, each with its own switch. The options page opens it in its own place, and its back
+    How the pads work with a record on thru (docs/live-loop.md): every choice there is about the
+    sampler's, and whether the hot cue buttons keep loops, each with its own switch. The options page opens it in its own place, and its back
     button closes it, as with the Wi-Fi panel and the diagnostics: [TerminalWide],pads_panel,
     which is not persisted.
 
@@ -41,7 +41,7 @@
           <Label>
             <ObjectName>PadsTitle</ObjectName>
             <Size>0me,54f</Size>
-            <Text>sampler pads, with a record on thru</Text>
+            <Text>pads, with a record on thru</Text>
           </Label>
 
         </Children>
@@ -325,6 +325,40 @@
                     <State><Number>1</Number><Text>loop</Text></State>
                     <Connection>
                       <ConfigKey>[Wax],filter_loop</ConfigKey>
+                      <ButtonState>LeftButton</ButtonState>
+                    </Connection>
+                  </PushButton>
+                </Children>
+              </WidgetGroup>
+              <Label>
+                <ObjectName>OptionsSection</ObjectName>
+                <Size>0me,32f</Size>
+                <Text>the hot cue pads</Text>
+              </Label>
+              <WidgetGroup>
+                <ObjectName>OptionRow</ObjectName>
+                <Layout>horizontal</Layout>
+                <Size>0me,56f</Size>
+                <Children>
+                  <Label>
+                    <ObjectName>OptionCaption</ObjectName>
+                    <Size>450f,54f</Size>
+                    <Text>keep loops in them, too</Text>
+                  </Label>
+                  <Label>
+                    <ObjectName>OptionsNote</ObjectName>
+                    <Size>0me,54f</Size>
+                    <Text>tap one while a loop plays</Text>
+                  </Label>
+                  <PushButton>
+                    <ObjectName>OptWaxCueLoops</ObjectName>
+                    <Tooltip>on: with a record on thru, a hot cue pad that is tapped while a loop plays keeps that loop. Tapped later, it comes in on the next 1, in place of the record, and tapped again it goes with the bar. Held, a pad plays its beat as ever. off: the pads keep nothing.</Tooltip>
+                    <Size>220f,54f</Size>
+                    <NumberStates>2</NumberStates>
+                    <State><Number>0</Number><Text>off</Text></State>
+                    <State><Number>1</Number><Text>on</Text></State>
+                    <Connection>
+                      <ConfigKey>[Wax],cue_loops</ConfigKey>
                       <ButtonState>LeftButton</ButtonState>
                     </Connection>
                   </PushButton>

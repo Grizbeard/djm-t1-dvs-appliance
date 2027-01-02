@@ -649,13 +649,16 @@ WTrackProperty,
   border: 3px solid #e4e6e7;
   border-radius: 10px;
 }
-#Mixxx #WaxCountRow WPushButton#WaxCount[displayValue="0"] {
-  background-color: #111415;
-  color: #666f75;
-}
-#Mixxx #WaxCountRow WPushButton#WaxCount[displayValue="1"] {
-  background-color: #e4e6e7;
-  color: #000000;
+/* The hot cue buttons on thru paint themselves: the beat that is heard, and a
+   loop that is kept there as a sampler pad shows its own. */
+WWaxCue {
+  qproperty-groundColor: #111415;
+  qproperty-dimColor: #666f75;
+  qproperty-beatColor: #e4e6e7;
+  qproperty-onBeatColor: #000000;
+  qproperty-readyColor: #f7f7f8;
+  qproperty-takingColor: #e4e6e7;
+  qproperty-playingColor: #e4e6e7;
 }
 
 #Mixxx WPushButton#LoopActivate[displayValue="1"] {

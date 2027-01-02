@@ -1,0 +1,141 @@
+From c79fe307dfa417da1fa17feccc72f5aebf548d2c Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Fri, 1 Jan 2027 23:37:18 -0600
+Subject: [PATCH 64/64] WaxCues: what is kept is never half of one loop and
+ half of another
+
+Half a second after a loop was over a button still kept it. If another one had
+been asked for in the meantime, what it kept was the sound of the one, as long
+as the other, also if that had been taken back. Now it says that there is
+nothing to keep.
+
+And a test for what a push of the loop's knob does while one loop is heard and
+another is to come: whoever pushes wants the record.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ src/engine/wax/waxdeck.cpp    |  3 ++-
+ src/engine/wax/waxloop.cpp    |  1 +
+ src/engine/wax/waxloop.h      |  3 ++-
+ src/test/waxcues_test.cpp     | 31 +++++++++++++++++++++++++++++++
+ src/test/waxdeckcues_test.cpp | 20 ++++++++++++++++++++
+ 5 files changed, 56 insertions(+), 2 deletions(-)
+
+diff --git a/src/engine/wax/waxdeck.cpp b/src/engine/wax/waxdeck.cpp
+index 291ea4b..d744a4d 100644
+--- a/src/engine/wax/waxdeck.cpp
++++ b/src/engine/wax/waxdeck.cpp
+@@ -750,7 +750,8 @@ void WaxDeck::obey(int frames) {
+     const bool turned = beats != m_size;
+     if (commands & (FromHere | Last)) {
+         m_refusedUntil = 0; // that was the one before
+-        // One that was still to come in is not to any more, and that is all.
++        // One that was still to come in is not to any more. If it was to in place of the record, that is
++        // all. Else the loop that is heard is let go of as well: whoever pushes wants the record.
+         const bool on = m_cues.forget() || (state != WaxLoop::State::Off && !m_loop.isGoing());
+         if (on && commands & FromHere) {
+             m_loop.letGo(m_grid, exit());
+diff --git a/src/engine/wax/waxloop.cpp b/src/engine/wax/waxloop.cpp
+index 82cf0ea..a1bab54 100644
+--- a/src/engine/wax/waxloop.cpp
++++ b/src/engine/wax/waxloop.cpp
+@@ -259,6 +259,7 @@ void WaxLoop::wait() {
+     m_beats = m_coming.pRound->beats();
+     m_length = m_coming.length;
+     m_start = m_coming.start - m_length;
++    m_endKnown = false; // nobody knows any more how long the last one was
+ }
+ 
+ WaxLoop::Entry WaxLoop::entry(std::int64_t now) const {
+diff --git a/src/engine/wax/waxloop.h b/src/engine/wax/waxloop.h
+index 2a90010..bf750e9 100644
+--- a/src/engine/wax/waxloop.h
++++ b/src/engine/wax/waxloop.h
+@@ -255,7 +255,8 @@ class WaxLoop {
+     /// another one: the loop's are where that is. The numbers of its bars change by 1 at most.
+     void countLike(const WaxGrid& grid);
+     View view() const;
+-    /// It stays as it is until the next loop begins, also once it is over.
++    /// It stays as it is until the next loop begins, also once it is over. Or until one that was kept is
++    /// to come in in place of the record.
+     Sound sound() const;
+     Place place() const;
+     /// While somebody reads it: then the next one begins when they are done.
+diff --git a/src/test/waxcues_test.cpp b/src/test/waxcues_test.cpp
+index 0f8f9f5..a1fedd0 100644
+--- a/src/test/waxcues_test.cpp
++++ b/src/test/waxcues_test.cpp
+@@ -322,6 +322,37 @@ TEST_F(WaxCuesTest, OfOneThatWasKeptThereIsNothingLeftThen) {
+     EXPECT_EQ(State::Empty, state(3));
+ }
+ 
++// A loop is just over, and another one was asked for, which is shorter. Then it is too late for the first,
++// also if the other one is not to come after all. What nobody may get is some of each.
++TEST_F(WaxCuesTest, NorIfAnotherIsToCome) {
++    for (const bool isTakenBack : {false, true}) {
++        SCOPED_TRACE(isTakenBack);
++        freshCues();
++        keepFrom(8, 2, 2);
++        loopFrom(20);
++        loop->cut(grid);
++        to(25.05);
++        ASSERT_EQ(WaxLoop::State::Off, loop->state());
++        down(2);
++        next();
++        up(2);
++        if (isTakenBack) {
++            down(2);
++            next();
++            up(2);
++        }
++        down(1);
++        next();
++        up(1);
++        to(25.4);
++        EXPECT_EQ(State::Refused, state(1));
++        EXPECT_EQ(isTakenBack ? State::Ready : State::Starting, state(2));
++        EXPECT_EQ(1u, made.size()) << "only the first";
++        to(32);
++        EXPECT_EQ(State::Empty, state(1));
++    }
++}
++
+ TEST_F(WaxCuesTest, FromHereOnThereIsAnother) {
+     // The loop was let go of, and another one is being made already: it is that one that is meant.
+     loopFrom(8);
+diff --git a/src/test/waxdeckcues_test.cpp b/src/test/waxdeckcues_test.cpp
+index d580dcd..a4977f4 100644
+--- a/src/test/waxdeckcues_test.cpp
++++ b/src/test/waxdeckcues_test.cpp
+@@ -275,6 +275,26 @@ TEST_F(WaxDeckCuesTest, ThePushOfTheLoopTakesItBack) {
+     EXPECT_EQ(0, heardAgain(23.7, 24.4, -20));
+ }
+ 
++// Whatever plays or is to come: a push of the knob is for the record.
++TEST_F(WaxDeckCuesTest, AlsoInPlaceOfALoopAndThenTheRecordIsBack) {
++    const TestRecord record(24000, 40);
++    keepOne(record.sound, 2);
++    play(record.sound, 20.05);
++    press("wax_loop_last");
++    play(record.sound, 22.7);
++    ASSERT_EQ(2, get("wax_loop_state"));
++    tap(2); // the next one is at 24 s
++    play(record.sound, 23.2);
++    ASSERT_EQ(State::Starting, state(2));
++    press("wax_loop_from_here");
++    play(record.sound, 23.4);
++    EXPECT_EQ(State::Ready, state(2));
++    EXPECT_EQ(3, get("wax_loop_state"));
++    play(record.sound, 28);
++    EXPECT_EQ(0, get("wax_loop_state"));
++    EXPECT_TRUE(isTheRecord(record.sound, 24.05, 28));
++}
++
+ TEST_F(WaxDeckCuesTest, SwitchedOffTheyAreAsTheyWere) {
+     const TestRecord record(24000, 40);
+     EXPECT_EQ(1, ControlObject::get(ConfigKey(kWax, "cue_loops")));
+-- 
+2.50.0
+

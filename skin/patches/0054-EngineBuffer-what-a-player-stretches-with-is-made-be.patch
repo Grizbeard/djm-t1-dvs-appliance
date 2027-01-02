@@ -1,0 +1,210 @@
+From a14690262390747f35422feb841e38e7604def42 Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Fri, 1 Jan 2027 22:04:59 -0600
+Subject: [PATCH 54/54] EngineBuffer: what a player stretches with is made
+ before there is any sound
+
+It was made with the first track of each player, by the audio thread: 1.3 ms of the 5.3 that a
+Raspberry Pi 5 has for 256 frames, with a line for the log. SoundManager has it done now as soon
+as the sample rate is known. And a stretcher that begins clears as much of its two buffers as it
+needs, and not a megabyte.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ CMakeLists.txt                                |  1 +
+ .../enginebufferscalerubberband.cpp           |  4 +-
+ src/engine/enginebuffer.cpp                   | 31 ++++++++++-----
+ src/engine/enginebuffer.h                     |  6 +++
+ src/engine/enginemixer.cpp                    |  8 ++++
+ src/engine/enginemixer.h                      |  2 +
+ src/soundio/soundmanager.cpp                  |  1 +
+ src/test/soundmanager_test.cpp                | 38 +++++++++++++++++++
+ 8 files changed, 80 insertions(+), 11 deletions(-)
+ create mode 100644 src/test/soundmanager_test.cpp
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 6820f9c..fa0f85f 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -3072,6 +3072,7 @@ if(BUILD_TESTING)
+     src/test/waxtwins_test.cpp
+     src/test/skincontext_test.cpp
+     src/test/softtakeover_test.cpp
++    src/test/soundmanager_test.cpp
+     src/test/soundproxy_test.cpp
+     src/test/soundsourceproviderregistrytest.cpp
+     src/test/sqliteliketest.cpp
+diff --git a/src/engine/bufferscalers/enginebufferscalerubberband.cpp b/src/engine/bufferscalers/enginebufferscalerubberband.cpp
+index c37c4d2..2afc458 100644
+--- a/src/engine/bufferscalers/enginebufferscalerubberband.cpp
++++ b/src/engine/bufferscalers/enginebufferscalerubberband.cpp
+@@ -438,7 +438,9 @@ void EngineBufferScaleRubberBand::reset() {
+     size_t remaining_padding = getPreferredStartPad();
+     const size_t block_size = std::min<size_t>(remaining_padding, m_buffers[0].size());
+     for (auto& buffer : m_buffers) {
+-        buffer.clear();
++        // Not all of it: a megabyte for two channels, which also takes everything else out of the
++        // caches.
++        SampleUtil::clear(buffer.data(), static_cast<SINT>(block_size));
+     }
+     while (remaining_padding > 0) {
+         const size_t pad_samples = std::min<size_t>(remaining_padding, block_size);
+diff --git a/src/engine/enginebuffer.cpp b/src/engine/enginebuffer.cpp
+index 14e89f3..c066cdd 100644
+--- a/src/engine/enginebuffer.cpp
++++ b/src/engine/enginebuffer.cpp
+@@ -1217,6 +1217,26 @@ void EngineBuffer::processTrackLocked(
+     hintReader(rate);
+ }
+ 
++bool EngineBuffer::hasScalers() const {
++    const mixxx::audio::SignalInfo& signal = m_pScaleLinear->getOutputSignal();
++    return signal.getSampleRate() ==
++            mixxx::audio::SampleRate::fromDouble(m_pSampleRate->get()) &&
++            signal.getChannelCount() == m_channelCount;
++}
++
++void EngineBuffer::makeScalers() {
++    m_sampleRate = mixxx::audio::SampleRate::fromDouble(m_pSampleRate->get());
++
++    // If the sample rate has changed, force Rubberband to reset so that
++    // it doesn't reallocate when the user engages keylock during playback.
++    // We do this even if rubberband is not active.
++    m_pScaleLinear->setSignal(m_sampleRate, m_channelCount);
++    m_pScaleST->setSignal(m_sampleRate, m_channelCount);
++#ifdef __RUBBERBAND__
++    m_pScaleRB->setSignal(m_sampleRate, m_channelCount);
++#endif
++}
++
+ void EngineBuffer::process(CSAMPLE* pOutput, const std::size_t bufferSize) {
+     // Bail if we receive a buffer size with incomplete sample frames. Assert in debug builds.
+     VERIFY_OR_DEBUG_ASSERT((bufferSize % m_channelCount) == 0) {
+@@ -1233,16 +1253,7 @@ void EngineBuffer::process(CSAMPLE* pOutput, const std::size_t bufferSize) {
+     // - Set last sample value (m_fLastSampleValue) so that rampOut works? Other
+     //   miscellaneous upkeep issues.
+ 
+-    m_sampleRate = mixxx::audio::SampleRate::fromDouble(m_pSampleRate->get());
+-
+-    // If the sample rate has changed, force Rubberband to reset so that
+-    // it doesn't reallocate when the user engages keylock during playback.
+-    // We do this even if rubberband is not active.
+-    m_pScaleLinear->setSignal(m_sampleRate, m_channelCount);
+-    m_pScaleST->setSignal(m_sampleRate, m_channelCount);
+-#ifdef __RUBBERBAND__
+-    m_pScaleRB->setSignal(m_sampleRate, m_channelCount);
+-#endif
++    makeScalers();
+ 
+     if (isTrackLoaded() && m_pause.tryLock()) {
+         processTrackLocked(pOutput, bufferSize, m_sampleRate);
+diff --git a/src/engine/enginebuffer.h b/src/engine/enginebuffer.h
+index 2f1cc63..7c9cefc 100644
+--- a/src/engine/enginebuffer.h
++++ b/src/engine/enginebuffer.h
+@@ -153,6 +153,12 @@ class EngineBuffer : public EngineObject {
+     void requestEnableSync(bool enabled);
+     void requestSyncMode(SyncMode mode);
+ 
++    /// What it plays with is made for the sample rate, and that takes a millisecond on a Raspberry
++    /// Pi 5. process() sees to it if it has to, but that is with the first track, and others may be
++    /// playing by then. So it is done as soon as the sample rate is known, before there is any sound.
++    void makeScalers();
++    bool hasScalers() const;
++
+     // The process methods all run in the audio callback.
+     void process(CSAMPLE* pOut, const std::size_t bufferSize) override;
+     void processSlip(std::size_t bufferSize);
+diff --git a/src/engine/enginemixer.cpp b/src/engine/enginemixer.cpp
+index a4332ac..a6cc38f 100644
+--- a/src/engine/enginemixer.cpp
++++ b/src/engine/enginemixer.cpp
+@@ -235,6 +235,14 @@ std::span<const CSAMPLE> EngineMixer::getSidechainBuffer() const {
+     return m_sidechainMix.span();
+ }
+ 
++void EngineMixer::makeScalers() {
++    for (const auto& pChannelInfo : std::as_const(m_channels)) {
++        if (EngineBuffer* const pPlayer = pChannelInfo->m_pChannel->getEngineBuffer()) {
++            pPlayer->makeScalers();
++        }
++    }
++}
++
+ void EngineMixer::processChannels(std::size_t bufferSize) {
+     // Update internal sync lock rate.
+     m_pEngineSync->onCallbackStart(m_sampleRate, bufferSize);
+diff --git a/src/engine/enginemixer.h b/src/engine/enginemixer.h
+index 1901239..7b4511c 100644
+--- a/src/engine/enginemixer.h
++++ b/src/engine/enginemixer.h
+@@ -76,6 +76,8 @@ class EngineMixer : public QObject, public AudioSource {
+     void onOutputDisconnected(const AudioOutput& output) override;
+     void onInputConnected(const AudioInput& input);
+     void onInputDisconnected(const AudioInput& input);
++    /// What the players need for this sample rate, see EngineBuffer.
++    void makeScalers();
+ 
+     void process(const std::size_t bufferSize);
+ 
+diff --git a/src/soundio/soundmanager.cpp b/src/soundio/soundmanager.cpp
+index b679dda..50fca1f 100644
+--- a/src/soundio/soundmanager.cpp
++++ b/src/soundio/soundmanager.cpp
+@@ -331,6 +331,7 @@ SoundDeviceStatus SoundManager::setupDevices() {
+     // sets the control again to the rate it actually got.
+     ControlObject::set(ConfigKey(QStringLiteral("[App]"), QStringLiteral("samplerate")),
+             m_config.getSampleRate().toDouble());
++    m_pEngineMixer->makeScalers();
+ 
+     // load with all configured devices.
+     // all found devices are removed below
+diff --git a/src/test/soundmanager_test.cpp b/src/test/soundmanager_test.cpp
+new file mode 100644
+index 0000000..31dda12
+--- /dev/null
++++ b/src/test/soundmanager_test.cpp
+@@ -0,0 +1,38 @@
++#include "soundio/soundmanager.h"
++
++#include <gtest/gtest.h>
++
++#include "engine/channels/enginedeck.h"
++#include "engine/enginebuffer.h"
++#include "mixer/playermanager.h"
++#include "mixer/sampler.h"
++#include "test/waxmixxxtest.h"
++
++namespace {
++
++class SoundManagerTest : public WaxMixxxTest {
++  protected:
++    SoundManagerTest()
++            : WaxMixxxTest(5) {
++    }
++
++    void listen() override {
++    }
++};
++
++TEST_F(SoundManagerTest, EveryPlayerIsReadyForItsFirstTrackBeforeThereIsAnySound) {
++    // Getting ready takes time, and with its first track others may be playing.
++    const auto ready = [this] {
++        int players = 0;
++        for (int i = 0; i < 5; i++) {
++            EngineDeck* const pPlayer = m_pPlayerManager->getSampler(i)->getEngineDeck();
++            players += pPlayer->getEngineBuffer()->hasScalers() ? 1 : 0;
++        }
++        return players;
++    };
++    EXPECT_EQ(0, ready());
++    m_pSoundManager->setupDevices(); // here there are none
++    EXPECT_EQ(5, ready());
++}
++
++} // namespace
+-- 
+2.50.0
+

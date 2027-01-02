@@ -1,0 +1,355 @@
+From 483d5c0aa39d3f3e707603e8c25e9646da36ecb2 Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Fri, 1 Jan 2027 22:04:59 -0600
+Subject: [PATCH 55/55] Mixxx stays in memory, and what the audio thread runs
+ is there from the beginning
+
+For real-time audio on Linux. The kernel moves pages about to have free memory in large pieces,
+and whoever needs one of them waits: up to 8 ms on a Raspberry Pi 5, where the audio thread has
+4. Locked pages stay where they are if vm.compact_unevictable_allowed is 0, and they are not
+swapped out either. Only what is used is locked. The program and the libraries that the audio
+thread uses are read at the start, for a page that is missing is read from a memory card.
+
+Only for users who may lock as much as they like, which is what the audio group is given on most
+systems. For others nothing changes.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ CMakeLists.txt               |   2 +
+ src/coreservices.cpp         |   3 +
+ src/test/memorylock_test.cpp | 147 +++++++++++++++++++++++++++++++++++
+ src/util/memorylock.cpp      |  99 +++++++++++++++++++++++
+ src/util/memorylock.h        |  18 +++++
+ 5 files changed, 269 insertions(+)
+ create mode 100644 src/test/memorylock_test.cpp
+ create mode 100644 src/util/memorylock.cpp
+ create mode 100644 src/util/memorylock.h
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index fa0f85f..cc2bc80 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1709,6 +1709,7 @@ add_library(
+   src/util/logger.cpp
+   src/util/logging.cpp
+   src/util/mac.cpp
++  src/util/memorylock.cpp
+   src/util/moc_included_test.cpp
+   src/util/movinginterquartilemean.cpp
+   src/util/nmcli.cpp
+@@ -3000,6 +3001,7 @@ if(BUILD_TESTING)
+     src/test/looping_control_test.cpp
+     src/test/main.cpp
+     src/test/mathutiltest.cpp
++    src/test/memorylock_test.cpp
+     src/test/matrixapitest.cpp
+     src/test/metadatatest.cpp
+     #TODO: make this build again
+diff --git a/src/coreservices.cpp b/src/coreservices.cpp
+index b7379b0..d1f68d7 100644
+--- a/src/coreservices.cpp
++++ b/src/coreservices.cpp
+@@ -56,6 +56,7 @@
+ #include "util/db/dbconnectionpooled.h"
+ #include "util/font.h"
+ #include "util/logger.h"
++#include "util/memorylock.h"
+ #include "util/screensavermanager.h"
+ #include "util/statsmanager.h"
+ #include "util/time.h"
+@@ -495,6 +496,8 @@ void CoreServices::initialize(QApplication* pApp) {
+ 
+     VersionStore::logBuildDetails();
+ 
++    mixxx::lockMemory();
++
+ #if defined(Q_OS_LINUX) && QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+     // XESetWireToError will segfault if running as a Wayland client
+     if (pApp->platformName() == QLatin1String("xcb")) {
+diff --git a/src/test/memorylock_test.cpp b/src/test/memorylock_test.cpp
+new file mode 100644
+index 0000000..33d4acf
+--- /dev/null
++++ b/src/test/memorylock_test.cpp
+@@ -0,0 +1,147 @@
++#include "util/memorylock.h"
++
++#include <gtest/gtest.h>
++
++#ifdef __LINUX__
++
++#include <sys/mman.h>
++#include <sys/resource.h>
++
++#include <cstdio>
++#include <cstdlib>
++#include <filesystem>
++#include <fstream>
++#include <sstream>
++#include <string>
++#include <vector>
++
++namespace {
++
++/// In kB, from /proc/self/status.
++long inStatus(const std::string& name) {
++    std::ifstream file("/proc/self/status");
++    for (std::string line; std::getline(file, line);) {
++        if (line.rfind(name + ":", 0) == 0) {
++            return std::atol(line.c_str() + name.size() + 1);
++        }
++    }
++    return -1;
++}
++
++/// How many kB of the program's own file are not in its memory.
++long missingOfProgram() {
++    const std::string program = std::filesystem::read_symlink("/proc/self/exe");
++    std::ifstream file("/proc/self/smaps");
++    long missing = 0;
++    bool isProgram = false;
++    for (std::string line; std::getline(file, line);) {
++        std::istringstream words(line);
++        std::string first;
++        words >> first;
++        if (first.find('-') != std::string::npos) {
++            isProgram = line.find(program) != std::string::npos;
++            continue;
++        }
++        long size = 0;
++        words >> size;
++        if (isProgram && first == "Size:") {
++            missing += size;
++        } else if (isProgram && first == "Rss:") {
++            missing -= size;
++        }
++    }
++    return missing;
++}
++
++/// It may lock so much, in kB. Less is always allowed, more is not.
++bool mayLock(rlim_t limit) {
++    rlimit now{};
++    getrlimit(RLIMIT_MEMLOCK, &now);
++    now.rlim_cur = limit;
++    return setrlimit(RLIMIT_MEMLOCK, &now) == 0;
++}
++
++/// Each of them in a process of its own, for what is locked stays locked.
++class MemoryLockTest : public testing::Test {
++  protected:
++    static void expect(bool is, const char* what) {
++        if (!is) {
++            std::fprintf(stderr, "not so: %s\n", what);
++            std::_Exit(1);
++        }
++    }
++};
++
++TEST_F(MemoryLockTest, WhatIsUsedFromNowOnStaysInMemory) {
++    if (!mayLock(RLIM_INFINITY)) {
++        GTEST_SKIP() << "nobody here may lock memory (ulimit -l)";
++    }
++    EXPECT_EXIT(
++            {
++                expect(mixxx::lockMemory(), "it is locked");
++                const long before = inStatus("VmLck");
++                std::vector<char> more(32 * 1024 * 1024, 1);
++                expect(inStatus("VmLck") - before >= 32 * 1024, "what comes later is, too");
++                expect(inStatus("VmLck") > inStatus("VmRSS") - 1024 && more[5] == 1, "all of it");
++                std::_Exit(0);
++            },
++            testing::ExitedWithCode(0),
++            "");
++}
++
++TEST_F(MemoryLockTest, OnlyWhatIsUsedTakesUpRoom) {
++    if (!mayLock(RLIM_INFINITY)) {
++        GTEST_SKIP() << "nobody here may lock memory (ulimit -l)";
++    }
++    EXPECT_EXIT(
++            {
++                expect(mixxx::lockMemory(), "it is locked");
++                const long before = inStatus("VmRSS");
++                // As the stack of a thread, of which it uses a few pages.
++                void* const pStack = mmap(nullptr,
++                        64 * 1024 * 1024,
++                        PROT_READ | PROT_WRITE,
++                        MAP_PRIVATE | MAP_ANONYMOUS,
++                        -1,
++                        0);
++                expect(pStack != MAP_FAILED, "there is room");
++                expect(inStatus("VmRSS") - before < 1024, "nobody has used it");
++                std::_Exit(0);
++            },
++            testing::ExitedWithCode(0),
++            "");
++}
++
++TEST_F(MemoryLockTest, TheProgramIsReadAtOnce) {
++    if (!mayLock(RLIM_INFINITY)) {
++        GTEST_SKIP() << "nobody here may lock memory (ulimit -l)";
++    }
++    EXPECT_EXIT(
++            {
++                expect(missingOfProgram() > 1024, "some of it has not been used yet");
++                expect(mixxx::lockMemory(), "it is locked");
++                expect(missingOfProgram() < 64, "all of it is there");
++                std::_Exit(0);
++            },
++            testing::ExitedWithCode(0),
++            "");
++}
++
++TEST_F(MemoryLockTest, WhoMayNotLockAllOfItLocksNothing) {
++    EXPECT_EXIT(
++            {
++                // With less than it needs it would not get any memory at all later on.
++                expect(mayLock(8 * 1024 * 1024), "there is a limit");
++                expect(!mixxx::lockMemory(), "it is not locked");
++                expect(inStatus("VmLck") == 0, "nothing is");
++                const std::vector<char> more(32 * 1024 * 1024, 1);
++                expect(more[5] == 1, "there is memory as before");
++                std::_Exit(0);
++            },
++            testing::ExitedWithCode(0),
++            "");
++}
++
++} // namespace
++
++#endif // __LINUX__
+diff --git a/src/util/memorylock.cpp b/src/util/memorylock.cpp
+new file mode 100644
+index 0000000..fc8ed57
+--- /dev/null
++++ b/src/util/memorylock.cpp
+@@ -0,0 +1,99 @@
++#include "util/memorylock.h"
++
++#include <QtDebug>
++
++#ifdef __LINUX__
++#include <link.h>
++#include <sys/mman.h>
++#include <sys/resource.h>
++#include <unistd.h>
++
++#include <algorithm>
++#include <array>
++#include <cerrno>
++#include <cstdint>
++#include <cstring>
++#include <string_view>
++#endif
++
++namespace {
++
++#ifdef __LINUX__
++
++#ifndef MCL_ONFAULT
++#define MCL_ONFAULT 4 // Linux 4.4
++#endif
++
++/// What the audio thread runs, beside Mixxx itself. The others would be a few hundred megabytes.
++constexpr std::array<std::string_view, 12> kLibraries{
++        "libQt6Core.",
++        "libSoundTouch.",
++        "libasound.",
++        "libc.",
++        "libfftw3",
++        "libgcc_s.",
++        "libglib-2.0.", // Qt wakes the main thread with it
++        "libm.",
++        "libportaudio.",
++        "librubberband.",
++        "libsamplerate.",
++        "libstdc++."};
++
++bool isForTheAudioThread(std::string_view path) {
++    const std::string_view name = path.substr(path.rfind('/') + 1);
++    return path.empty() || // Mixxx
++            std::any_of(kLibraries.begin(), kLibraries.end(), [name](std::string_view library) {
++                return name.substr(0, library.size()) == library;
++            });
++}
++
++int readIn(dl_phdr_info* pObject, std::size_t, void*) {
++    if (!isForTheAudioThread(pObject->dlpi_name ? pObject->dlpi_name : "")) {
++        return 0;
++    }
++    const auto page = static_cast<std::uintptr_t>(sysconf(_SC_PAGESIZE));
++    for (int i = 0; i < pObject->dlpi_phnum; i++) {
++        const auto& segment = pObject->dlpi_phdr[i];
++        if (segment.p_type != PT_LOAD || !(segment.p_flags & PF_R)) {
++            continue;
++        }
++        const std::uintptr_t from = pObject->dlpi_addr + segment.p_vaddr;
++        const std::uintptr_t to = from + segment.p_filesz;
++        const std::uintptr_t first = from - from % page;
++        // All of it in one go, and then one page after the other, as if it was used.
++        madvise(reinterpret_cast<void*>(first), to - first, MADV_WILLNEED);
++        for (std::uintptr_t at = first; at < to; at += page) {
++            static_cast<void>(*reinterpret_cast<const volatile char*>(std::max(at, from)));
++        }
++    }
++    return 0;
++}
++
++#endif // __LINUX__
++
++} // namespace
++
++namespace mixxx {
++
++bool lockMemory() {
++#ifdef __LINUX__
++    rlimit limit{};
++    if (getrlimit(RLIMIT_MEMLOCK, &limit) != 0 || limit.rlim_cur != RLIM_INFINITY) {
++        // With a limit there would be no more memory at all once it is reached.
++        qInfo() << "Memory is not locked: that is for users who may lock as much as they like";
++        return false;
++    }
++    // Only what is used: most of a thread's stack, for one, never is.
++    if (mlockall(MCL_CURRENT | MCL_FUTURE | MCL_ONFAULT) != 0) {
++        qWarning() << "Memory cannot be locked:" << std::strerror(errno);
++        return false;
++    }
++    dl_iterate_phdr(readIn, nullptr);
++    qInfo() << "Memory is locked";
++    return true;
++#else
++    return false;
++#endif
++}
++
++} // namespace mixxx
+diff --git a/src/util/memorylock.h b/src/util/memorylock.h
+new file mode 100644
+index 0000000..968f7fa
+--- /dev/null
++++ b/src/util/memorylock.h
+@@ -0,0 +1,18 @@
++#pragma once
++
++namespace mixxx {
++
++/// The audio thread has a few milliseconds for a buffer, and must not spend them waiting for
++/// memory that the kernel has swapped out, or for code that it has not read from the disk yet.
++/// From now on all that Mixxx uses stays in memory, and its code is read at once.
++///
++/// This is for Linux, and for users who may lock as much as they like (`ulimit -l`), as those
++/// often may whose audio threads have real-time priority. For all others it returns false, and
++/// nothing is different.
++///
++/// The kernel also moves pages from one place to another, to have its free memory in one piece,
++/// and whoever needs one meanwhile waits. On a Raspberry Pi 5 that has been up to 8 ms. It only
++/// leaves locked ones where they are if the sysctl vm.compact_unevictable_allowed is 0.
++bool lockMemory();
++
++} // namespace mixxx
+-- 
+2.50.0
+

@@ -147,7 +147,7 @@ pages:
 
   - id: record
     title: With a record on thru
-    note: "Two switches on the screen first: a deck's [thru], and under options → controller → select: hot cues and, [sampler]. On thru none of this touches the track that is still loaded on the deck. Each part of it can be switched off on the options page, under records and controller."
+    note: "Two switches on the screen first: a deck's [thru], and under options → controller → select: hot cues and, [sampler]. None of this touches the track that is still loaded on the deck, and each part of it can be switched off on the options page."
     tables:
       - caption: The record and its loop
         head: ["", Press, "[SHIFT] + press"]
@@ -156,7 +156,9 @@ pages:
           - ["AUTO LOOP", "Loops from here. Again: back to the record at the end of the bar.", "Loops the beats that just played. While it loops: back to the record on the next beat."]
           - ["CUE (beside ▶)", "This beat is the 1. Tapped along from the 1, there is a tempo at the third tap.", "—"]
           - ["Pads, HOT CUE", "This beat is 1, 2, 3, 4: the lamps count along. While a loop plays: held, that beat of the bar repeats.", "Puts the count right. Pad 1: it is half a beat over. Pad 2: it is twice as fast as the record. Pad 3: half as fast."]
-          - ["CUE (TAP)", "Headphones, as ever.", "Listens for the tempo again. CH1 or CH2 MIDI has to be lit."]
+          - ["an empty one, while a loop plays", "Keeps that loop, which plays on.", "Held for 0.8 s: the loop that was in it last is back."]
+          - ["one that has a loop", "It comes in on the next 1, in the place of what is heard. Again: back to the record at the end of the bar.", "Held for 0.8 s: empties it."]
+          - ["CUE (TAP)", "Headphones, as ever.", "Listens for the tempo again (CH1 or CH2 MIDI lit)."]
       - caption: The pads on SAMPLER hold loops of the record
         head: [The pad, Press, "[SHIFT] + press", Lamp]
         rows:
@@ -164,7 +166,7 @@ pages:
           - ["is taking", "That is enough: ends with the nearest of 1, 2 or 4 bars.", "Drops it.", "Blinks fast."]
           - ["is ready", "Starts on the next 1.", "Held for 0.8 s: empties the pad.", "On."]
           - ["is about to start", "Does not start.", "Does not start.", "Blinks fast."]
-          - ["plays", "Stops, at once.", "Stops, at once.", "Off for a moment on every beat."]
+          - ["plays", "Stops, at once.", "Stops, at once.", "Off briefly on every beat."]
       - caption: "The stems of a loop: hold its pad until the screen shows drums, bass, vocals, other"
         head: ["", What it does]
         rows:
@@ -175,7 +177,7 @@ pages:
       - head: While the deck itself loops
         text: "Tap an empty pad and the sampler goes on with the loop, while the record is quiet: lift the needle and the deck is free. Hold it and it gets a copy that nobody hears. AUTO LOOP brings the record back."
       - head: On the screen
-        text: "The strip along the bottom shows the eight pads. A touch on a field is a press on that pad. A light goes round D B V O until the loop's stems are ready, about 13 seconds after it was taken. Then each is lit while that stem is on."
+        text: "The strip along the bottom shows the eight pads. A touch on a field is a press on that pad. A light goes round D B V O until the loop's stems are ready, 15 to 20 seconds after it was taken. Then each is lit while that stem is on."
       - head: To your taste
         text: "Options → controller → sampler pads: whether a loop starts on the 1 or at once, stops at once or with the bar, and whether a stem rings out, fades or is cut. 'Filter knob, in the stems' on loop: while the pads are a loop's stems, that deck's filter knob is for the loop and leaves the record alone."
       - head: How loud

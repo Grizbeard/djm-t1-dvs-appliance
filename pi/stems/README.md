@@ -39,6 +39,9 @@ dropout). A short loop is played to it round and round, a long one in several wi
 | up to 24.9 s | | 39 s |
 | up to 33 s | the longest that Mixxx makes has 27 s | 52 s |
 
+While somebody plays it is a little more: 16 to 17 s for 8 beats, twice on 1 January 2027 with a record
+on thru.
+
 The first loop also has to wait until the model is read from the card. The program needs 1.1 GB of
 memory, 1.3 GB for the longest loops, and 0.6 GB while it waits for more (measured with Debian 13 on
 another ARM computer, not on the box).

@@ -1,0 +1,213 @@
+From 548412e367803a0e85535d7f7d21db783de23039 Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Fri, 1 Jan 2027 23:33:19 -0600
+Subject: [PATCH 60/60] WaxCues: what SHIFT means is settled when the finger
+ comes down
+
+A hot cue button that was to keep the loop which was being made, and was held
+with SHIFT so that it should not, had another meaning if that loop was let go
+of meanwhile: it was empty by then, and so what had been in it was to come
+back. If that was nothing it was full of nothing all the same, and the next
+press of it was the end of Mixxx.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ src/engine/wax/waxcues.cpp | 30 ++++++++++----------
+ src/engine/wax/waxcues.h   | 10 +++++--
+ src/test/waxcues_test.cpp  | 57 ++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 81 insertions(+), 16 deletions(-)
+
+diff --git a/src/engine/wax/waxcues.cpp b/src/engine/wax/waxcues.cpp
+index 8c8d8db..6a8b863 100644
+--- a/src/engine/wax/waxcues.cpp
++++ b/src/engine/wax/waxcues.cpp
+@@ -115,17 +115,18 @@ bool WaxCues::down(int number, const How& how) {
+ bool WaxCues::downWithShift(int number) {
+     lift(number);
+     Pad& pad = m_pads[number - 1];
+-    if (!pad.isThere && pad.wants == 0 && pad.parcel == 0) {
++    const bool isFull = pad.isFull || pad.wants != 0 || pad.parcel != 0;
++    if (!isFull && !pad.isThere) {
+         return false;
+     }
+-    pad.finger.want = Want::Shift;
++    pad.finger.want = isFull ? Want::Empty : Want::Back;
+     pad.finger.since = m_frames;
+     return true;
+ }
+ 
+ bool WaxCues::up(int number, const How& how) {
+     Pad& pad = m_pads[number - 1];
+-    const bool isForOthers = pad.finger.want == Want::Shift;
++    const bool isForOthers = pad.finger.isWithShift();
+     if (!isForOthers && !pad.finger.isHolding) {
+         act(pad, how);
+     }
+@@ -187,15 +188,12 @@ bool WaxCues::forget() {
+     return wasComing;
+ }
+ 
+-void WaxCues::emptyOrBack(Pad& pad) {
+-    if (pad.wants != 0 || pad.parcel != 0) {
+-        pad.wants = pad.parcel = 0;
+-        return;
+-    }
++void WaxCues::empty(Pad& pad) {
+     if (isComingIn(pad)) {
+         forget();
+     }
+-    pad.isFull = !pad.isFull;
++    pad.wants = pad.parcel = 0;
++    pad.isFull = false;
+ }
+ 
+ // While it is heard, what the DJ says is said of it.
+@@ -281,9 +279,13 @@ void WaxCues::goOn(const How& how, int frames) {
+         send(pad);
+         Finger& finger = pad.finger;
+         finger.since += frames;
+-        if (finger.want == Want::Shift) {
++        if (finger.isWithShift()) {
+             if (seconds(finger.since) >= WaxPad::kShiftSeconds) {
+-                emptyOrBack(pad);
++                if (finger.want == Want::Empty) {
++                    empty(pad);
++                } else {
++                    pad.isFull = true;
++                }
+                 finger.want = Want::Nothing;
+             }
+         } else if (finger.want != Want::Nothing && !finger.isHolding &&
+@@ -339,7 +341,7 @@ WaxPad::Slot WaxCues::slotOf(const Pad& pad) const {
+     slot.isWaiting = slot.isPlaying ? m_pLoop->state() == WaxLoop::State::Leaving
+                                     : isComingIn(pad);
+     slot.beatsLeft = slot.isWaiting ? static_cast<int>(std::ceil(m_pLoop->beatsLeft())) : 0;
+-    slot.heldFor = pad.finger.want == Want::Shift ? seconds(pad.finger.since) : 0;
++    slot.heldFor = pad.finger.isWithShift() ? seconds(pad.finger.since) : 0;
+     return slot;
+ }
+ 
+@@ -352,14 +354,14 @@ double WaxCues::bpm(int number) const {
+ bool WaxCues::isLit(int number, int beat) const {
+     const Pad& pad = m_pads[number - 1];
+     const WaxPad::State state = pad.shown.state();
+-    const bool isCounting = pad.finger.want != Want::Shift &&
++    const bool isCounting = !pad.finger.isWithShift() &&
+             (state == WaxPad::State::Empty || state == WaxPad::State::Ready);
+     return pad.shown.isLit() != (isCounting && beat == number);
+ }
+ 
+ double WaxCues::held(int number) const {
+     const Finger& finger = m_pads[number - 1].finger;
+-    return finger.want == Want::Shift ? seconds(finger.since) / WaxPad::kShiftSeconds : 0;
++    return finger.isWithShift() ? seconds(finger.since) / WaxPad::kShiftSeconds : 0;
+ }
+ 
+ bool WaxCues::hasLast(int number) const {
+diff --git a/src/engine/wax/waxcues.h b/src/engine/wax/waxcues.h
+index dae93f3..61241aa 100644
+--- a/src/engine/wax/waxcues.h
++++ b/src/engine/wax/waxcues.h
+@@ -112,13 +112,19 @@ class WaxCues {
+         TakeBack, // what was to come in
+         LetGo,
+         Cut,
+-        Shift, // that it is for somebody else
++        // With SHIFT, and only if it is held for long enough. Else it was for somebody else.
++        Empty, // also what is on its way there
++        Back,  // what was in it last
+     };
+     struct Finger {
+         Want want{Want::Nothing};
+         int number{};     // WaxLoop::number(), when it came down
+         int since{};      // so many frames ago
+         bool isHolding{}; // the button plays its beat
++
++        bool isWithShift() const {
++            return want == Want::Empty || want == Want::Back;
++        }
+     };
+     /// What was kept.
+     struct Loop {
+@@ -162,7 +168,7 @@ class WaxCues {
+     void act(Pad& pad, const How& how);
+     void lift(int pad);
+     void bringIn(const How& how);
+-    void emptyOrBack(Pad& pad);
++    void empty(Pad& pad);
+     void follow(Loop& loop) const;
+     void send(Pad& pad);
+     void arrive();
+diff --git a/src/test/waxcues_test.cpp b/src/test/waxcues_test.cpp
+index ecc19b5..0f8f9f5 100644
+--- a/src/test/waxcues_test.cpp
++++ b/src/test/waxcues_test.cpp
+@@ -219,6 +219,63 @@ TEST_F(WaxCuesTest, NorIfItIsHeldWithShift) {
+     EXPECT_TRUE(made.empty());
+ }
+ 
++// What a finger with SHIFT means is settled when it comes down, whatever happens until it is long enough.
++TEST_F(WaxCuesTest, NorIfThatIsGoneBeforeItWasHeldLongEnough) {
++    to(8.1);
++    ASSERT_TRUE(loop->fromHere(grid, 4));
++    to(9);
++    tap(1);
++    next();
++    ASSERT_EQ(State::Taking, state(1));
++    downWithShift(1);
++    to(now() + 0.4);
++    loop->cut(grid);
++    to(now() + 1.6);
++    up(1);
++    EXPECT_EQ(State::Empty, state(1)) << "nothing was ever in it";
++    EXPECT_FALSE(pCues->hasLast(1));
++    to(now() + 0.5);
++    tap(1);
++    EXPECT_EQ(std::vector<int>{1}, counted);
++    to(now() + 5);
++    EXPECT_EQ(WaxLoop::State::Off, loop->state());
++}
++
++TEST_F(WaxCuesTest, AndWhatWasInItBeforeThatDoesNotComeBackThen) {
++    keepFrom(8, 1);
++    hold(1, 1.7, true);
++    ASSERT_EQ(State::Empty, state(1));
++    to(20.1);
++    ASSERT_TRUE(loop->fromHere(grid, 4));
++    to(21);
++    tap(1);
++    next();
++    ASSERT_EQ(State::Taking, state(1));
++    downWithShift(1);
++    to(now() + 0.4);
++    loop->cut(grid);
++    to(now() + 1.6);
++    up(1);
++    EXPECT_EQ(State::Empty, state(1));
++    EXPECT_TRUE(pCues->hasLast(1)) << "but it can";
++}
++
++TEST_F(WaxCuesTest, IfItIsWholeByThenItIsEmptiedAllTheSame) {
++    to(8.1);
++    ASSERT_TRUE(loop->fromHere(grid, 4));
++    to(11);
++    tap(1);
++    to(11.5);
++    ASSERT_EQ(State::Taking, state(1));
++    downWithShift(1);
++    to(12.9); // it is whole since 12
++    ASSERT_EQ(State::Playing, state(1));
++    to(13.3);
++    up(1);
++    EXPECT_EQ(State::Empty, state(1));
++    EXPECT_TRUE(pCues->hasLast(1));
++}
++
+ TEST_F(WaxCuesTest, WhatIsNeverWholeIsNotKept) {
+     to(8.1);
+     ASSERT_TRUE(loop->fromHere(grid, 4));
+-- 
+2.50.0
+

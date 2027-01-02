@@ -65,6 +65,9 @@ each cost hours the first time.
   paths to `scp.exe` through `cygpath -w`.
 - `~/.mixxx/mixxx.log` is written in bursts and is only complete after Mixxx
   exits. For live state, read controls or take a screenshot instead.
+- Look whether somebody plays before doing anything heavy there. Whatever reads much of the card or fills the
+  memory (a `find /`, a big copy, a build) can interrupt the sound
+  (docs/live-loop-build.md, "What the audio thread must not wait for").
 - The system journal lives in memory until `readonly.sh` has run: after a
   reboot the previous boot's log is gone. Mixxx's own logs (`mixxx.log.1` and
   on, one per session) survive.

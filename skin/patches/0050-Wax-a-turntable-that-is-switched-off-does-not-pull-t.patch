@@ -1,0 +1,247 @@
+From edcc39a2e207e4faf3b348a703ab7b82c90a4504 Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Fri, 1 Jan 2027 22:04:58 -0600
+Subject: [PATCH 50/50] Wax: a turntable that is switched off does not pull the
+ loops of the pads down
+
+A loop that goes along with somebody takes on their tempo, also when a platter runs down with
+its motor off: 3 % in a second, 6 % in four, until nothing was to be heard of them any more.
+WaxSteady knows how fast somebody has been in the last two seconds. Nobody moves a pitch fader
+by more than 6 % in that time, so what changes more than that is not followed, and the loop goes
+on as fast as it was before.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ src/engine/wax/waxpace.cpp | 24 +++++++-----------
+ src/engine/wax/waxpace.h   | 13 ++++------
+ src/engine/wax/waxsteady.h | 52 ++++++++++++++++++++++++++++++++++++++
+ src/test/waxpace_test.cpp  | 40 +++++++++++++++++++++++++++++
+ 4 files changed, 106 insertions(+), 23 deletions(-)
+ create mode 100644 src/engine/wax/waxsteady.h
+
+diff --git a/src/engine/wax/waxpace.cpp b/src/engine/wax/waxpace.cpp
+index 1e37a6c..b87f1e9 100644
+--- a/src/engine/wax/waxpace.cpp
++++ b/src/engine/wax/waxpace.cpp
+@@ -16,7 +16,6 @@ constexpr double kMostBend = 0.02;
+ // The tempo changes by no more than this in a second. Of the other one it is known, and a pitch
+ // fader or a SYNC button is quick.
+ constexpr double kEase = 0.04;
+-constexpr double kRememberSeconds = 0.25;
+ // Nobody has another tempo by accident. And to take over from another one it takes both.
+ constexpr double kSameTempo = 0.01;
+ constexpr double kInTime = 0.05; // beats
+@@ -72,7 +71,8 @@ double WaxPace::begin(double bpm, double part, const Beat& other) {
+     m_tempo = m_speed = tempoWith(bpm, other);
+     m_bend = 0;
+     m_isWithIt = true;
+-    m_before.fill(m_tempo);
++    m_theirs.begin(m_tempo);
++    m_own.begin(m_tempo);
+     return apart(m_beats, part, other.part);
+ }
+ 
+@@ -87,17 +87,19 @@ double WaxPace::fromPlace(const Beat& own, const Beat& other) const {
+ 
+ void WaxPace::join(const Beat& other) {
+     m_beats = beatsTo(m_bpm * m_tempo, other.bpm);
++    m_theirs.begin(m_beats * other.bpm / m_bpm);
+ }
+ 
+ void WaxPace::goOn(double part, const Beat& other, double seconds, bool isExact) {
+     const double off = apart(m_beats, part, other.part);
+     const double tempo = m_beats * other.bpm / m_bpm;
+     m_isWithIt = other.bpm > 0 && std::abs(off) < kWithin &&
+-            (m_isWithIt || std::abs(tempo / m_tempo - 1) < kSameTempo);
++            (m_isWithIt ? m_theirs.allows(tempo) : std::abs(tempo / m_tempo - 1) < kSameTempo);
+     double bend = 0;
+     if (m_isWithIt) {
+         m_tempo += std::clamp(tempo - m_tempo, -kEase * seconds, kEase * seconds);
+-        remember(seconds);
++        m_theirs.next(tempo, seconds);
++        m_own.next(m_tempo, seconds);
+         const double late = off * 60 / (m_bpm * m_tempo);
+         m_catchingUp = std::abs(late) >
+                 (m_catchingUp ? kThere : kCloseEnough) * (isExact ? kExact : 1);
+@@ -105,22 +107,14 @@ void WaxPace::goOn(double part, const Beat& other, double seconds, bool isExact)
+             bend = std::clamp(late / kCatchUpSeconds, -kMostBend, kMostBend);
+         }
+     } else {
+-        m_tempo = m_before[m_oldest];
+-        m_before.fill(m_tempo);
++        m_tempo = m_own.before();
++        m_own.begin(m_tempo);
++        m_theirs.begin(m_tempo);
+     }
+     m_bend += std::clamp(bend - m_bend, -kEase * seconds, kEase * seconds);
+     m_speed = m_tempo * (1 + m_bend);
+ }
+ 
+-void WaxPace::remember(double seconds) {
+-    m_sinceRemembered += seconds;
+-    if (m_sinceRemembered >= kRememberSeconds) {
+-        m_sinceRemembered = 0;
+-        m_before[m_oldest] = m_tempo;
+-        m_oldest = (m_oldest + 1) % m_before.size();
+-    }
+-}
+-
+ // static
+ bool WaxPace::areInTime(const Beat& one, const Beat& other) {
+     if (!(one.bpm > 0) || !(other.bpm > 0)) {
+diff --git a/src/engine/wax/waxpace.h b/src/engine/wax/waxpace.h
+index f457046..9681bcb 100644
+--- a/src/engine/wax/waxpace.h
++++ b/src/engine/wax/waxpace.h
+@@ -1,7 +1,6 @@
+ #pragma once
+ 
+-#include <array>
+-#include <cstddef>
++#include "engine/wax/waxsteady.h"
+ 
+ /// Keeps a loop that a sampler plays in time with something else that plays.
+ ///
+@@ -75,8 +74,6 @@ class WaxPace {
+     static Fit fitOf(const Beat& one, const Beat& other, Fit before, bool isKeptInTime = false);
+ 
+   private:
+-    void remember(double seconds);
+-
+     bool m_isWithIt{};
+     double m_bpm{};    // the loop's own
+     double m_beats{1}; // of the loop's, to one of the other's: 1/2, 1 or 2
+@@ -84,8 +81,8 @@ class WaxPace {
+     double m_bend{};   // and by how much faster, to catch up
+     double m_speed{1};
+     bool m_catchingUp{};
+-    // How fast it has been: a hand takes a moment to stop a platter.
+-    std::array<double, 8> m_before{};
+-    std::size_t m_oldest{};
+-    double m_sinceRemembered{};
++    // A hand takes a moment to stop a platter: how fast they have been, in beats of the loop's, and how
++    // fast it has gone with them.
++    WaxSteady m_theirs;
++    WaxSteady m_own;
+ };
+diff --git a/src/engine/wax/waxsteady.h b/src/engine/wax/waxsteady.h
+new file mode 100644
+index 0000000..d6030a8
+--- /dev/null
++++ b/src/engine/wax/waxsteady.h
+@@ -0,0 +1,52 @@
++#pragma once
++
++#include <array>
++#include <cmath>
++#include <cstddef>
++
++/// The tempo of somebody whom a loop goes along with, as it was lately. In two seconds nobody moves a
++/// pitch fader farther than kMost: that is a hand on their platter, or its motor has been switched off.
++///
++/// For the audio thread.
++class WaxSteady {
++  public:
++    static constexpr double kMost = 0.06;
++
++    WaxSteady() {
++        begin(1);
++    }
++    void begin(double tempo) {
++        m_tempos.fill(tempo);
++        m_since = 0;
++    }
++    /// What it was about two seconds ago, and so before anybody had touched it.
++    double before() const {
++        return m_tempos[m_oldest];
++    }
++    /// Whether this can have come from that.
++    bool allows(double tempo) const {
++        return std::abs(tempo - before()) <= kMost * before();
++    }
++    /// It is this now, so many seconds after the last time.
++    void next(double tempo, double seconds) {
++        m_since += seconds;
++        if (m_since >= kStepSeconds) {
++            m_since = 0;
++            m_tempos[m_oldest] = tempo;
++            m_oldest = (m_oldest + 1) % m_tempos.size();
++        }
++    }
++    /// The same beats are counted so many times as fast from now on.
++    void countedAs(double factor) {
++        for (double& tempo : m_tempos) {
++            tempo *= factor;
++        }
++    }
++
++  private:
++    static constexpr double kStepSeconds = 0.25;
++
++    std::array<double, 8> m_tempos{};
++    std::size_t m_oldest{};
++    double m_since{};
++};
+diff --git a/src/test/waxpace_test.cpp b/src/test/waxpace_test.cpp
+index 967698b..d8c3b5c 100644
+--- a/src/test/waxpace_test.cpp
++++ b/src/test/waxpace_test.cpp
+@@ -171,6 +171,32 @@ TEST_F(WaxPaceTest, AStoppedPlatterDoesNotSlowItDown) {
+     }
+ }
+ 
++// The button of the turntable takes a second or two for that, and if it is switched off, ten.
++TEST_F(WaxPaceTest, NorDoesOneThatTakesItsTime) {
++    for (const double bpm : {90, 126, 174}) {
++        for (const double brake : {0.4, 1.0, 2.0, 4.0, 10.0, 20.0}) {
++            SCOPED_TRACE(testing::Message() << bpm << " bpm, " << brake << " s");
++            pace = WaxPace();
++            start(bpm, 7.4);
++            play(5, bpm);
++            const double before = pace.tempo();
++            measureFromHere();
++            play(brake, [&](double t) { return bpm * std::max(1 - t / brake, 0.0); });
++            playAlone(5);
++            // Half a semitone is 3 %.
++            EXPECT_GT(slowest, before * (brake < 3 ? 0.99 : brake < 15 ? 0.96
++                                                                       : 0.93));
++            EXPECT_NEAR(before, pace.speed(), 0.0005);
++            // And once that one is in time again, it stays with it from the first moment on.
++            other = loop * bpm / (kBpm * before);
++            for (int i = 0; i < 800; i++) {
++                play(0.9 * kBuffer, bpm);
++                ASSERT_TRUE(pace.isWithIt()) << i;
++            }
++        }
++    }
++}
++
+ TEST_F(WaxPaceTest, StartedAgainItKnowsNothingOfTheTimeBefore) {
+     start(126, 7.4);
+     play(5, 126);
+@@ -307,6 +333,20 @@ TEST_F(WaxPaceTest, SomebodyElseTakesOver) {
+     EXPECT_NEAR(1.05, pace.speed(), 0.0005);
+ }
+ 
++// The one that stops had just got faster, and so does the other one now: that is no hand on its platter.
++TEST_F(WaxPaceTest, WhoeverTakesOverHasAFaderOfTheirOwn) {
++    start(120, 7);
++    play(5, 120);
++    play(1.5, [](double t) { return 120 * (1 + 0.05 * std::min(t / 0.3, 1.0)); });
++    other = loop;
++    pace.join({126, part(other)});
++    for (int i = 0; i < 400; i++) {
++        play(0.9 * kBuffer, 126 * 1.03);
++        ASSERT_TRUE(pace.isWithIt()) << i;
++    }
++    EXPECT_NEAR(1.05 * 1.03, pace.tempo(), 0.0005);
++}
++
+ // Two records, and only a hand on the pitch fader of one of them.
+ TEST(WaxPaceFitTest, AsFastOrBeatOnBeat) {
+     using Fit = WaxPace::Fit;
+-- 
+2.50.0
+

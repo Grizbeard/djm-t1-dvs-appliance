@@ -14,7 +14,8 @@ house and drum and bass with it since; each round was the same piece of the reco
 parts and the two ways to cue were built on the 31st. What nobody has tried on the box yet is [below](#not-known-yet). How it is made:
 [live-loop-build.md](live-loop-build.md).
 
-On this page: [playing it](#playing-it) · [slicing it](#slicing-it) · [loops that wait in the pads](#loops-that-wait-in-the-pads) ·
+On this page: [playing it](#playing-it) · [slicing it](#slicing-it) · [loops in the hot cue pads](#loops-in-the-hot-cue-pads) ·
+[loops that wait in the pads](#loops-that-wait-in-the-pads) ·
 [drums, bass, vocals, other](#drums-bass-vocals-other) · [hearing a pad first](#hearing-a-pad-first) · [split cue](#split-cue) · [switching it off](#switching-it-off) ·
 [putting it on the box](#putting-it-on-the-box) · [how well it works](#how-well-it-works) · [not known yet](#not-known-yet)
 
@@ -33,7 +34,8 @@ With thru on and a record playing:
 | SHIFT + push | loop the beats that just played, at once. While it loops: back on the next beat |
 | **CUE** (next to PLAY) | "this beat is the 1". Its light is on at every 1, so you see where the box has it. **Tapped along from the 1**, there is a tempo at the third tap |
 | hot cue 1 to 4 | the same for any of the four beats. Their lights count along |
-| hot cue 1 to 4 while a loop plays | hold one: that beat of the bar plays again and again, in time. Let go, and the loop is where it would have been. [Two other ways](#slicing-it) can be chosen |
+| hot cue 1 to 4 while a loop plays | **tap an empty one: it keeps the loop.** Tap it again some time, and the loop [comes in on the 1](#loops-in-the-hot-cue-pads), in place of the record |
+| | hold one: that beat of the bar plays again and again, in time. Let go, and the loop is where it would have been. [Two other ways](#slicing-it) can be chosen |
 | SHIFT + hot cue 1, 2, 3 | puts the beat *detector* right: it is half a beat over (once more: back again); it counts twice as fast as the record is; half as fast |
 | SHIFT + hot cue 4 | the record without its vocals, and back: [an experiment](live-stems.md), off to begin with. Until it is switched on, this does nothing |
 | SHIFT + AUTO LOOP, turn | the beat 2 ms earlier or later a step (while the pads are sampler pads: [how loud those are](#loops-that-wait-in-the-pads)) |
@@ -151,7 +153,9 @@ choice, options > records > **hot cue pads**, the right one of the two buttons:
 
 - **It stays in time by itself.** The loop goes on underneath, where you cannot hear it. Let go, and you are back in it, on the
   beat, just where it would have been without you. SYNC, the lamp, the glue and the bar numbers go by that one, and do not notice.
-- **When it starts:** at once, or if a beat is less than 0.08 s away, on that beat. So press a little early rather than a little
+- **A tap is for something else:** it [keeps the loop, or brings another one in](#loops-in-the-hot-cue-pads). So a pad is a slice from the moment that it
+  has been down for 0.3 s. Would you rather have that at once, options > sampler pads > **keep loops in them, too**, *off*.
+- **When it starts:** then, or if a beat is less than 0.08 s away, on that beat. So press a little early rather than a little
   late. Late is in time too, because it comes in at the same place *within* the beat, but the very start of that beat was still the
   other one's. Pressed that little before the loop closes, a pad is for the loop's first beat.
 - **When the loop is over,** the pads do nothing for half a second. Else a last tap that comes too late would say where the one is.
@@ -161,9 +165,40 @@ choice, options > records > **hot cue pads**, the right one of the two buttons:
 - **The lights** show which of the four you hear, also when no pad is pressed. On the panel the part that repeats is lit up.
 - **AUTO LOOP is as ever**, with a pad held or not: turn it and the loop gets longer or shorter, push it and the record comes back at
   the end of the bar. A pad that you hold keeps its beat, as long as that is still in the loop.
-- **To say where the one is** while a loop plays, use the buttons on the panel. Those always count.
+- **To say where the one is** while a loop plays, press CUE on it.
 - **Thrown to a sampler** with a pad held, the sampler gets the whole loop, not the slice. In the sampler it is not sliced: the
   hot cue pads are the record's again.
+
+## Loops in the hot cue pads
+
+What a sampler pad plays comes *on top* of the record. A loop in a hot cue pad comes *in its place*, like the deck's own loop: through the same
+channel, with its fader, its EQ, the filter, the effects and the headphone CUE. There is one at a time, and every change comes on a 1.
+
+![From left to right, row by row: a loop has just been kept in 1; the record plays; 1 is about to come in; 1 plays and 2 is next; 2 plays; the record is about to come back](live-loop/cue-pads.png)
+
+| A hot cue pad, with thru on | |
+|---|---|
+| empty, tapped while a loop plays | **keeps that loop**, which plays on |
+| full, tapped | its loop **comes in** on the next 1, in place of the record, or of the loop that plays |
+| tapped while its own loop plays | **the record is back** at the end of the bar. Tapped again, on the next beat |
+| held for 0.3 s while any loop plays | that beat of the bar [again and again](#slicing-it), as before |
+| empty, tapped without a loop | counts: this beat is that number, as before |
+| SHIFT + tap | half a beat, ÷2, ×2, as before |
+| SHIFT, held for 0.8 s | a full one **is emptied**, an empty one gets back **what was in it last** |
+
+- **The lights** go on counting along: an empty pad is lit on its beat, a full one is lit all the time but on its beat. The one whose loop you
+  hear is off for a moment on every beat, and the one that comes in next blinks fast. The buttons on the deck say how many beats are in there.
+- **AUTO LOOP is as ever:** a push is for the record. It brings that back at the end of the bar, also if another loop was about to come in. Turned, it makes the loop shorter, and longer
+  again, up to what was kept.
+- **A little late is in time:** up to a quarter of a beat after the 1 it comes in at once, and in step. What counts is when your finger came down.
+- **Tempo:** it goes as fast as the record does now, and its pitch goes along, as with vinyl. From then on it is glued to the record like
+  any loop, and the lamp says whether the record would come back in time.
+- **Changing the record:** the loop plays on with the needle up. Tapped while there is no record, a pad comes in on the 1 of whatever else
+  plays, as fast as that, or if nothing does, at once. Then it is glued to that: it goes along with their pitch fader, but not with a hand on
+  their platter, a scratch or a jump. After one of those it goes on by itself, as fast as it was, until you let go of it.
+- **They stay** while you change records or switch thru off and on. When the box is switched off they are gone.
+- **With all four full** the count is set with CUE alone, on the 1.
+- **A touch on the panel's 1, 2, 3, 4** is a press on that pad. What is in one is drawn there.
 
 ## Loops that wait in the pads
 
@@ -251,8 +286,8 @@ there. (With options > track overview *in each deck* the strip has a row of its 
 - **If it goes wrong:** the needle goes up while a pad takes, and it keeps 4, 2 or 1 whole bars, whichever there are; less than one is dropped. No room on
   the card or no beat any more: the pad blinks three times, its field says why, and the record plays on.
 - **The files** are in `Music/Mixxx/Loops`, named after the time, 2.5 MB for 16 beats. Nothing deletes them, also when a pad is emptied:
-  the loop stays in the library under *Live loops*. After a restart the pads are as they were when the box was last shut down. If it was
-  only unplugged, they are as they were the time before that, and what came later is in the library.
+  the loop stays in the library under *Live loops*. After a restart the pads are as they were: what is in them, how loud each is and where its 1
+  is gets written down a few seconds after every change, so that also holds if the box was only unplugged.
 
 With options > sampler pads > **take loops from the record** *off* the pads do what they did before: an empty one takes only the loop that the deck is
 playing at that moment, a full one starts and stops at once on the nearest beat, and SHIFT + a pad whose loop plays moves it over by half a beat.
@@ -260,7 +295,7 @@ playing at that moment, a full one starts and stops at once on the nearest beat,
 ## Drums, bass, vocals, other
 
 Every loop in a pad is taken apart by itself, in the background. Its field has four lamps, **D B V O**. While the box works on it a light goes
-round them. Then they are lit: one for each of the four that is on. That takes 13 s on the box (26 s for 16 beats slower than 116 bpm), the newest
+round them. Then they are lit: one for each of the four that is on. That takes about 16 s on the box (twice that for 16 beats slower than 116 bpm), the newest
 loop first. The first one after the box was switched on takes about 8 s more.
 
 **Hold the pad for 0.4 s**, and the four pads of that side are the stems of its loop. The strip says so in large letters. You need not wait for the
@@ -348,7 +383,8 @@ A tap on **split** gives that record both ears (*stereo*), another one brings th
 
 ## Switching it off
 
-Each part has a switch on the options page, and all of them take effect at once:
+Each part has a switch on the options page, and all of them take effect at once. They stay as they are over a restart, also if the box was only
+unplugged:
 
 ![The options page](live-loop/options.png)
 
@@ -367,6 +403,7 @@ Each part has a switch on the options page, and all of them take effect at once:
 | sampler pads > **split loops into stems** | no loop is taken apart |
 | sampler pads > **headphones only, with cue held** | the headphone CUE and the pads [have nothing to do with each other](#hearing-a-pad-first) |
 | sampler pads > **filter knob, in the stems** | *record* to begin with: the filter knob is the record's, always. *loop*: [an experiment](#a-filter-for-one-loop) |
+| sampler pads > **keep loops in them, too** | the hot cue pads [keep no loops](#loops-in-the-hot-cue-pads): they count, and slice the loop that plays, at once |
 | sampler pads > **live stems** | *off* to begin with: [an experiment](live-stems.md), the running record without its vocals or its drums. Not there if its network is not on the box |
 | controller > **split cue, filter** (the left button) | *off* to begin with: every channel has its own stereo, always |
 | controller > **split cue, filter** (the right one) | not a part of this, but a choice as well: what the filter knob sounds like, on records and tracks. *dj*: as on a DJ mixer, 24 dB an octave, 5 dB louder where it cuts, and at the ends the kick or the hats are left. *soft*: Mixxx's own, half as steep, and silent at both ends |
@@ -400,11 +437,12 @@ pc/deploy-extras.sh live-loop           # Mixxx, kiosk, skin, mapping, detector,
 ```
 
 At the end Mixxx starts again, once: 20 seconds of silence, and thru is off. A few seconds before that the mixer's buttons stop doing anything.
-Stop the pads and the decks first: while one plays, Mixxx asks on the panel whether to exit, and if nobody answers for 30 seconds, it is ended
-without saving its settings and what is in the pads.
+Stop the pads and the decks first. This version does not ask whether it may, and saves everything when it ends; one from before 2 January 2027 asks on
+the panel while something plays, and if nobody answers for 30 seconds, it is ended and nothing is saved.
+What is in the pads and what was switched on the options page is safe at any time, three seconds after it was put there, even if somebody pulls the plug.
 
 The first two are needed only after a change to Mixxx: the package that goes with this branch is
-`mixxx-appliance-live_2.7.0~live202701012114+gf9960b11_arm64.deb`.
+`mixxx-appliance-live_2.7.0~live202701020603+g21c08edb_arm64.deb`.
 
 The box needs internet for that. The last command ends with the program that takes loops apart, which fetches 345 MB the first time
 (460 MB on the card); if that fails, the rest is installed all the same. If the kiosk itself has changed, restart the Pi. After that
@@ -433,6 +471,12 @@ begin as loud as it was with the crossfader half way over.
 
   So it does lose a drummer now and then, for a while. On 12 songs made on a machine it was never more than 35 ms off, and within 10 ms for
   99 % of the time (loop of 4; 94 % without the glue).
+- **Key lock.** Every loop that comes back at another tempo needs one of its own. Six can have one at a time. The seventh is in time as well, but a little
+  higher or lower, like a record on the pitch fader. With live loop on *free* a loop comes back at its own tempo and needs none.
+- **Interruptions.** Whatever is done with the pads, the loops and the filters, the box is done with a buffer of sound in 3.1 ms at most, and it has
+  5.3 ([the numbers](live-loop-build.md#what-the-audio-thread-must-not-wait-for)). What did interrupt the sound was the
+  system itself: it moved memory about while Mixxx needed it, mostly after a loop had been taken apart. It happened once in the evening of
+  1 January 2027, and this version forbids it. If there ever is another one, `grep interrupted ~/.mixxx/mixxx.log` on the box says when.
 - **The lamp.** With those drummers, letting go while it was green would have put the record within 6 ms of the loop half of the
   time, within 20 ms nine times out of ten, and more than 30 ms off one time in 20. With the machines, never. On 81 songs it was out
   2.4 s after a push by hand (nine in ten: 5.6 s), 4.6 s if the push was exactly half a beat (11 s), 0.8 s after the record had
@@ -469,7 +513,7 @@ begin as loud as it was with the crossfader half way over.
   84 % of the time, 2 ms for 93 %, 5 ms for 99.6 %; half of the time within 0.4 ms. By the beats alone it would be 1 ms in the median and 3 ms at nine in
   ten. Four of the songs stay looser: there is little in them that comes again exactly. (24 songs were run. In 5 the pad went by a beat that the song
   has elsewhere, a quarter or half a beat away: that is the detector's mistake, and CUE's to put right.)
-- **Its parts,** in the whole program, a house record with a voice: 16 beats took 3.8 s on the Mac; on the Pi 13 s by an earlier test. All four on is the
+- **Its parts,** in the whole program, a house record with a voice: 16 beats took 3.8 s on the Mac, and the loops that the owner took on 1 January 16 to 17 s on the box. All four on is the
   loop; vocals off leaves nothing of the vocal part (less than 0.05 of it) and the others as they were; "only bass" has nothing of the other three. That is
   measured against the parts. How well the parts themselves are separated is for ears: a kick with a long tail leaves some of itself in the bass.
 - **Tapped along,** on 514 tracks played like records: on the ones with a steady beat the tempo was there after 3.1 s in the median with three
@@ -492,22 +536,18 @@ begin as loud as it was with the crossfader half way over.
 ## Not known yet
 
 - **What came after the first evening with the pads.** The owner has played with loops in the pads, their stems and the filter on New Year's Eve. What
-  they missed has been built since, and has only been heard from a Mac: the way out of the stems, the echo of a stem, *at once*, SHIFT that has to
-  be held, the filter *dj*, the filter for one loop, and [live stems](live-stems.md). Slices, split cue and a pad in the headphones have only been measured.
+  they missed has been built since, and has been on the box for an evening: the way out of the stems, the echo of a stem, *at once*, SHIFT that has to
+  be held, the filter *dj*, the filter for one loop, [live stems](live-stems.md), and blue and orange. They have not said yet how it is. Slices, split cue and
+  a pad in the headphones have only been measured, and so has SYNC with a record. Loops in the hot cue pads are newer than that evening.
 - **Whether the mixer says when a headphone CUE is let go of,** and not just after the press. For the effect buttons it says so when the finger
   comes off, and nobody has held one of these two for longer yet. If it does not, holding one cannot be told from pressing it: the pads would never
   say *listen*, a press would be for the room as ever, and hearing it first has to be done another way.
 - **Whether a channel whose fader is at 0 is really silent in the room.** Both ways to cue count on it.
-- **How well the parts are separated,** to the ear, on vinyl; and whether taking a loop apart ever disturbs the sound on the Pi. This morning's test of the
-  same model beside Mixxx had no dropout.
+- **How well the parts are separated,** to the ear, on vinyl.
 - **How loud a loop from a pad begins.** The mixer says where its trim and faders are, not what they do there: in between their ends
   it is a guess. The crossfader is left out, because nobody has measured yet which way it counts. Nor is it known how loud USB 5/6 is
   beside the channels, or whether the faders go on mixing as ever with CH 1 and CH 2 lit. So the first time with the volume low, and
   that has to be measured then.
-- **Whether the Pi has the time for six key locks while everything else goes on.** Every loop that comes back at another tempo needs one of its
-  own. By itself one takes 0.24 ms of a 5.3 ms buffer on the box, and 1 ms when it begins; so no more than two begin with the same buffer, and
-  there are six at most. The seventh is in time as well, but a little higher or lower, like a record on the pitch fader. If it crackles all the same: live
-  loop, *free*. Then a loop comes back at its own tempo and needs no key lock.
 - How smoothly the panel draws the extra lane has not been measured. If it stutters: record waveform > waveform, off.
 - A whole evening of it, with scratching, needle drops and mixing in between.
 - A record changed by hand while a loop plays. In the tests it works: the loop goes on, and letting go leads into the new

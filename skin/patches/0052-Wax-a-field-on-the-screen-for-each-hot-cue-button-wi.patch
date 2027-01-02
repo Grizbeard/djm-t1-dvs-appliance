@@ -1,0 +1,1111 @@
+From 4cd9b8dbf51b816246d926e4feb8ff1b6dfe8949 Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Fri, 1 Jan 2027 22:04:59 -0600
+Subject: [PATCH 52/52] Wax: a field on the screen for each hot cue button,
+ with the loop that it keeps
+
+<WaxCue> in a skin, with <Group> and <Number>. It shows its number, which lights up with the
+count as the lamp of the button does, and a loop that is kept: a picture of it, how long it is,
+how long until it comes in. A touch is a press of the button. The picture is the one of the
+pads' fields, which has a file of its own now.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ CMakeLists.txt                       |   3 +
+ src/skin/legacy/legacyskinparser.cpp |  21 ++
+ src/skin/legacy/legacyskinparser.h   |   1 +
+ src/test/wwaxcue_test.cpp            | 339 +++++++++++++++++++++++++++
+ src/test/wwaxpad_test.cpp            |  10 +
+ src/widget/waxpicture.cpp            |  40 ++++
+ src/widget/waxpicture.h              |  58 +++++
+ src/widget/wwaxcue.cpp               | 198 ++++++++++++++++
+ src/widget/wwaxcue.h                 |  89 +++++++
+ src/widget/wwaxpad.cpp               |  89 +++----
+ src/widget/wwaxpad.h                 |  10 +-
+ 11 files changed, 796 insertions(+), 62 deletions(-)
+ create mode 100644 src/test/wwaxcue_test.cpp
+ create mode 100644 src/widget/waxpicture.cpp
+ create mode 100644 src/widget/waxpicture.h
+ create mode 100644 src/widget/wwaxcue.cpp
+ create mode 100644 src/widget/wwaxcue.h
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index bd7f061..6820f9c 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1863,6 +1863,8 @@ add_library(
+   src/widget/wwidget.cpp
+   src/widget/wwidgetgroup.cpp
+   src/widget/wwidgetstack.cpp
++  src/widget/waxpicture.cpp
++  src/widget/wwaxcue.cpp
+   src/widget/wwaxpad.cpp
+   src/widget/wwifisettings.cpp
+   src/controllers/scripting/javascriptplayerproxy.cpp
+@@ -3087,6 +3089,7 @@ if(BUILD_TESTING)
+     src/test/uuid_test.cpp
+     src/test/wbatterytest.cpp
+     src/test/wonscreenkeyboard_test.cpp
++    src/test/wwaxcue_test.cpp
+     src/test/wwaxpad_test.cpp
+     src/test/nmcli_test.cpp
+     src/test/wpushbutton_test.cpp
+diff --git a/src/skin/legacy/legacyskinparser.cpp b/src/skin/legacy/legacyskinparser.cpp
+index 71e67f2..391066a 100644
+--- a/src/skin/legacy/legacyskinparser.cpp
++++ b/src/skin/legacy/legacyskinparser.cpp
+@@ -15,6 +15,7 @@
+ #include "controllers/controllerlearningeventfilter.h"
+ #include "controllers/controllermanager.h"
+ #include "controllers/keyboard/keyboardeventfilter.h"
++#include "engine/wax/waxcues.h"
+ #include "library/basetracktablemodel.h"
+ #include "library/library.h"
+ #include "library/library_prefs.h"
+@@ -91,6 +92,7 @@
+ #include "widget/wvumeterglsl.h"
+ #include "widget/wvumeterlegacy.h"
+ #include "widget/wwaveformviewer.h"
++#include "widget/wwaxcue.h"
+ #include "widget/wwaxpad.h"
+ #include "widget/wwidget.h"
+ #include "widget/wwidgetgroup.h"
+@@ -611,6 +613,8 @@ QList<QWidget*> LegacySkinParser::parseNode(const QDomElement& node) {
+         result = wrapWidget(parseOnScreenKeyboard(node));
+     } else if (nodeName == "WifiSettings") {
+         result = wrapWidget(parseWifiSettings(node));
++    } else if (nodeName == "WaxCue") {
++        result = wrapWidget(parseWaxCue(node));
+     } else if (nodeName == "WaxPad") {
+         result = wrapWidget(parseWaxPad(node));
+     } else if (nodeName == "WidgetGroup") {
+@@ -1597,6 +1601,23 @@ QWidget* LegacySkinParser::parseWifiSettings(const QDomElement& node) {
+     return pWifiSettings;
+ }
+ 
++QWidget* LegacySkinParser::parseWaxCue(const QDomElement& node) {
++#ifdef MIXXX_USE_QML
++    if (CmdlineArgs::Instance().isQml()) {
++        return nullptr;
++    }
++#endif
++    const int number = m_pContext->selectInt(node, QStringLiteral("Number"));
++    if (number < 1 || number > WaxCues::kPads) {
++        SKIN_WARNING(node, *m_pContext, QStringLiteral("There is no such button: %1").arg(number));
++        return nullptr;
++    }
++    WWaxCue* const pCue = new WWaxCue(
++            m_pContext->selectString(node, QStringLiteral("Group")), number, m_pParent);
++    commonWidgetSetup(node, pCue);
++    return pCue;
++}
++
+ QWidget* LegacySkinParser::parseWaxPad(const QDomElement& node) {
+ #ifdef MIXXX_USE_QML
+     if (CmdlineArgs::Instance().isQml()) {
+diff --git a/src/skin/legacy/legacyskinparser.h b/src/skin/legacy/legacyskinparser.h
+index 55a222f..c6e791a 100644
+--- a/src/skin/legacy/legacyskinparser.h
++++ b/src/skin/legacy/legacyskinparser.h
+@@ -126,6 +126,7 @@ class LegacySkinParser : public QObject, public SkinParser {
+     QWidget* parseSearchBox(const QDomElement& node);
+     QWidget* parseOnScreenKeyboard(const QDomElement& node);
+     QWidget* parseWifiSettings(const QDomElement& node);
++    QWidget* parseWaxCue(const QDomElement& node);
+     QWidget* parseWaxPad(const QDomElement& node);
+     QWidget* parseLibrary(const QDomElement& node);
+     QWidget* parseLibrarySidebar(const QDomElement& node);
+diff --git a/src/test/wwaxcue_test.cpp b/src/test/wwaxcue_test.cpp
+new file mode 100644
+index 0000000..6ce9d84
+--- /dev/null
++++ b/src/test/wwaxcue_test.cpp
+@@ -0,0 +1,339 @@
++#include "widget/wwaxcue.h"
++
++#include <gtest/gtest.h>
++
++#include <QImage>
++#include <QTest>
++#include <QTestEventList>
++#include <map>
++#include <memory>
++#include <vector>
++
++#include "control/controlobject.h"
++#include "control/controlpushbutton.h"
++#include "engine/wax/waxlane.h"
++#include "engine/wax/waxpad.h"
++#include "engine/wax/waxround.h"
++#include "test/mixxxtest.h"
++
++namespace {
++
++using State = WaxPad::State;
++
++const QString kDeck = QStringLiteral("[Channel1]");
++constexpr int kNumber = 2;
++const QColor kGround(10, 10, 10);
++const QColor kBeat(0, 200, 0);
++const QColor kReady(200, 200, 200);
++const QColor kTaking(200, 200, 0);
++const QColor kPlaying(0, 0, 200);
++const QString kColors = QStringLiteral(
++        "WWaxCue { font-size: 24px; qproperty-groundColor: #0a0a0a; qproperty-dimColor: #282828; "
++        "qproperty-beatColor: #00c800; qproperty-onBeatColor: #000000; "
++        "qproperty-readyColor: #c8c8c8; qproperty-takingColor: #c8c800; "
++        "qproperty-playingColor: #0000c8; }");
++constexpr int kLoop = 96000;
++
++class WWaxCueTest : public MixxxTest {
++  protected:
++    WWaxCueTest() {
++        for (const QString& name : {QStringLiteral("wax_can_cue"),
++                     QStringLiteral("wax_can_slice"),
++                     QStringLiteral("wax_slice"),
++                     QStringLiteral("wax_count"),
++                     QStringLiteral("wax_cue_2_state"),
++                     QStringLiteral("wax_cue_2_beats"),
++                     QStringLiteral("wax_cue_2_in"),
++                     QStringLiteral("wax_cue_2_lamp"),
++                     QStringLiteral("wax_cue_2_held")}) {
++            m_controls[name] = std::make_unique<ControlObject>(ConfigKey(kDeck, name));
++        }
++        for (const QString& name : {QStringLiteral("wax_cue_2"),
++                     QStringLiteral("wax_cue_shift_2"),
++                     QStringLiteral("wax_count_set_2")}) {
++            m_controls[name] = std::make_unique<ControlPushButton>(ConfigKey(kDeck, name));
++        }
++        m_pShift = std::make_unique<ControlObject>(
++                ConfigKey(QStringLiteral("[Wax]"), QStringLiteral("shift")));
++        m_pLane = WaxLane::forGroup(kDeck);
++        m_pWidget = new WWaxCue(kDeck, kNumber, &m_window);
++        m_pWidget->setStyleSheet(kColors);
++        m_pWidget->resize(130, 42);
++        m_window.show();
++        set(QStringLiteral("wax_can_cue"), 1);
++    }
++
++    void set(const QString& name, double value) {
++        m_controls.at(name)->set(value);
++    }
++    void setState(State state) {
++        set(QStringLiteral("wax_cue_2_state"), static_cast<int>(state));
++    }
++    /// This is the beat of the bar that is heard.
++    void setBeat(int beat) {
++        set(QStringLiteral("wax_count"), beat);
++    }
++
++    void touch(Qt::MouseButton button = Qt::LeftButton) {
++        QTestEventList touch;
++        touch.addMousePress(button, Qt::NoModifier, QPoint(60, 20));
++        touch.simulate(m_pWidget);
++    }
++    void letGo(Qt::MouseButton button = Qt::LeftButton) {
++        QTestEventList letGo;
++        letGo.addMouseRelease(button);
++        letGo.simulate(m_pWidget);
++    }
++    /// Those of the buttons that are down.
++    QString down() const {
++        QString all;
++        for (const char* pName : {"wax_cue_2", "wax_cue_shift_2", "wax_count_set_2"}) {
++            if (m_controls.at(pName)->toBool()) {
++                all += QString(pName) + ' ';
++            }
++        }
++        return all.trimmed();
++    }
++
++    QImage picture() {
++        return m_pWidget->grab().toImage().convertToFormat(QImage::Format_RGB32);
++    }
++    /// So much of this part of it has that colour, 0 to 1.
++    static double share(const QImage& image, const QColor& color, const QRect& part) {
++        int found = 0;
++        for (int y = part.top(); y <= part.bottom(); y++) {
++            for (int x = part.left(); x <= part.right(); x++) {
++                found += image.pixelColor(x, y) == color ? 1 : 0;
++            }
++        }
++        return static_cast<double>(found) / (part.width() * part.height());
++    }
++
++    /// A loop that is loud in its second half.
++    static WaxRound makeRound() {
++        std::vector<CSAMPLE> frames(2 * (WaxRound::kBefore + kLoop));
++        for (int i = 0; i < WaxRound::kBefore + kLoop; i++) {
++            const int at = (i - WaxRound::kBefore + kLoop) % kLoop;
++            const float loud = at < kLoop / 2 ? 0.1f : 0.8f;
++            frames[2 * i] = frames[2 * i + 1] = i / 50 % 2 ? loud : -loud;
++        }
++        WaxLoop::Sound sound;
++        sound.pFrames = frames.data();
++        sound.before = WaxRound::kBefore;
++        sound.length = kLoop;
++        sound.beats = 4;
++        return WaxRound(sound, 48000);
++    }
++
++    // The number, if there is a loop beside it, and what is under the words, within a frame.
++    const QRect m_number{3, 3, 24, 36};
++    const QRect m_left{40, 24, 40, 14};
++    const QRect m_right{84, 24, 40, 14};
++
++    std::map<QString, std::unique_ptr<ControlObject>> m_controls;
++    std::unique_ptr<ControlObject> m_pShift;
++    std::shared_ptr<WaxLane> m_pLane;
++    QWidget m_window;
++    WWaxCue* m_pWidget;
++};
++
++TEST_F(WWaxCueTest, EmptyItIsOneOfTheBeats) {
++    setBeat(1);
++    EXPECT_LT(0.8, share(picture(), kGround, m_pWidget->rect()));
++    EXPECT_QSTRING_EQ("", m_pWidget->words());
++    setBeat(2);
++    EXPECT_LT(0.8, share(picture(), kBeat, m_pWidget->rect()));
++    setBeat(3);
++    EXPECT_EQ(0, share(picture(), kBeat, m_pWidget->rect()));
++}
++
++// As the buttons' own lights: while a loop plays, and one of them is held.
++TEST_F(WWaxCueTest, WhileABeatIsPlayedAgainAndAgainItIsThat) {
++    setBeat(4);
++    set(QStringLiteral("wax_slice"), 2);
++    EXPECT_EQ(0, share(picture(), kBeat, m_pWidget->rect()));
++    set(QStringLiteral("wax_can_slice"), 1);
++    EXPECT_LT(0.8, share(picture(), kBeat, m_pWidget->rect()));
++    setBeat(2);
++    set(QStringLiteral("wax_slice"), 3);
++    EXPECT_EQ(0, share(picture(), kBeat, m_pWidget->rect()));
++}
++
++TEST_F(WWaxCueTest, ATouchPressesTheButton) {
++    touch();
++    EXPECT_QSTRING_EQ("wax_cue_2", down());
++    letGo();
++    EXPECT_QSTRING_EQ("", down());
++    touch(Qt::RightButton);
++    EXPECT_QSTRING_EQ("wax_cue_shift_2", down());
++    letGo(Qt::RightButton);
++    EXPECT_QSTRING_EQ("", down());
++    // With the mixer's SHIFT, and that is let go of first.
++    m_pShift->set(1);
++    touch();
++    EXPECT_QSTRING_EQ("wax_cue_shift_2", down());
++    m_pShift->set(0);
++    letGo();
++    EXPECT_QSTRING_EQ("", down());
++}
++
++TEST_F(WWaxCueTest, WhereTheyKeepNoLoopsATouchSaysWhichBeatThisIs) {
++    set(QStringLiteral("wax_can_cue"), 0);
++    setBeat(2);
++    EXPECT_LT(0.8, share(picture(), kBeat, m_pWidget->rect()));
++    for (const int shift : {0, 1}) {
++        m_pShift->set(shift);
++        touch();
++        EXPECT_QSTRING_EQ("wax_count_set_2", down());
++        // That is switched on while somebody touches it.
++        set(QStringLiteral("wax_can_cue"), 1);
++        letGo();
++        EXPECT_QSTRING_EQ("", down());
++        set(QStringLiteral("wax_can_cue"), 0);
++    }
++}
++
++TEST_F(WWaxCueTest, SaysWhatIsInItAndWhatWillHappenToThat) {
++    set(QStringLiteral("wax_cue_2_beats"), 8);
++    set(QStringLiteral("wax_cue_2_in"), 3);
++    const std::vector<std::pair<State, QString>> words{{State::Empty, ""},
++            {State::Taking, "2 bars"},
++            {State::Ready, "2 bars"},
++            {State::Starting, "in 3"},
++            {State::Playing, "2 bars"},
++            {State::Stopping, "ends 3"}};
++    for (const auto& [state, expected] : words) {
++        setState(state);
++        EXPECT_QSTRING_EQ(expected, m_pWidget->words());
++    }
++    setState(State::Ready);
++    const std::vector<std::pair<int, QString>> lengths{
++            {1, "1 beat"}, {2, "2 beats"}, {4, "1 bar"}, {16, "4 bars"}};
++    for (const auto& [beats, expected] : lengths) {
++        set(QStringLiteral("wax_cue_2_beats"), beats);
++        EXPECT_QSTRING_EQ(expected, m_pWidget->words());
++    }
++}
++
++TEST_F(WWaxCueTest, WithALoopOnlyItsNumberIsLit) {
++    set(QStringLiteral("wax_cue_2_beats"), 4);
++    setState(State::Ready);
++    setBeat(2);
++    EXPECT_LT(0.6, share(picture(), kBeat, m_number));
++    EXPECT_EQ(0, share(picture(), kBeat, m_left.united(m_right)));
++    setBeat(3);
++    EXPECT_EQ(0, share(picture(), kBeat, m_pWidget->rect()));
++}
++
++TEST_F(WWaxCueTest, ShowsWhatItsLoopLooksLike) {
++    m_pLane->pictures[kNumber - 1].take(7, makeRound());
++    EXPECT_EQ(0, share(picture(), kReady, m_left.united(m_right))) << "there is nothing in it";
++    set(QStringLiteral("wax_cue_2_beats"), 4);
++    setState(State::Ready);
++    const QImage ready = picture();
++    EXPECT_LT(0.4, share(ready, kReady, m_right));
++    EXPECT_GT(0.25, share(ready, kReady, m_left));
++    EXPECT_LT(0.02, share(ready, kReady, m_left));
++    setState(State::Playing);
++    EXPECT_LT(0.4, share(picture(), kPlaying, m_right));
++    EXPECT_EQ(0, share(picture(), kReady, m_right));
++    // It is emptied, and keeps another one.
++    setState(State::Empty);
++    EXPECT_EQ(0, share(picture(), kPlaying, m_right));
++    std::vector<CSAMPLE> quiet(2 * (WaxRound::kBefore + kLoop), 0);
++    WaxLoop::Sound sound;
++    sound.pFrames = quiet.data();
++    sound.before = WaxRound::kBefore;
++    sound.length = kLoop;
++    sound.beats = 4;
++    m_pLane->pictures[kNumber - 1].take(8, WaxRound(sound, 48000));
++    setState(State::Ready);
++    EXPECT_EQ(0, share(picture(), kReady, m_right));
++}
++
++// That of the one that comes in blinks as the button does.
++TEST_F(WWaxCueTest, WhatIsHeardHasAFrame) {
++    const QRect top(60, 0, 60, 1);
++    set(QStringLiteral("wax_cue_2_beats"), 4);
++    set(QStringLiteral("wax_cue_2_lamp"), 1);
++    setState(State::Ready);
++    EXPECT_EQ(0, share(picture(), kPlaying, top));
++    setState(State::Playing);
++    EXPECT_EQ(1, share(picture(), kPlaying, top));
++    set(QStringLiteral("wax_cue_2_lamp"), 0); // for a moment on every beat
++    EXPECT_EQ(1, share(picture(), kPlaying, top));
++    for (const State state : {State::Starting, State::Stopping}) {
++        setState(state);
++        set(QStringLiteral("wax_cue_2_lamp"), 0);
++        EXPECT_EQ(0, share(picture(), kPlaying, top));
++        set(QStringLiteral("wax_cue_2_lamp"), 1);
++        EXPECT_EQ(1, share(picture(), kPlaying, top));
++    }
++}
++
++TEST_F(WWaxCueTest, HeldWithShiftABarGrows) {
++    const QRect bottom(0, 40, 130, 1);
++    EXPECT_EQ(0, share(picture(), kTaking, bottom));
++    set(QStringLiteral("wax_cue_2_held"), 0.5);
++    EXPECT_NEAR(0.5, share(picture(), kTaking, bottom), 0.02);
++    EXPECT_QSTRING_EQ("back", m_pWidget->words());
++    set(QStringLiteral("wax_cue_2_beats"), 4);
++    setState(State::Ready);
++    set(QStringLiteral("wax_cue_2_held"), 0.8);
++    EXPECT_NEAR(0.8, share(picture(), kTaking, bottom), 0.02);
++    EXPECT_QSTRING_EQ("emptying", m_pWidget->words());
++    set(QStringLiteral("wax_cue_2_held"), 0);
++    EXPECT_EQ(0, share(picture(), kTaking, bottom));
++    EXPECT_QSTRING_EQ("1 bar", m_pWidget->words());
++}
++
++// Thru goes off, or another page is opened, with a finger on it. Nobody says then that it is gone, and
++// the next press would be none: the button would be down already.
++TEST_F(WWaxCueTest, HiddenItIsLetGoOf) {
++    touch();
++    EXPECT_QSTRING_EQ("wax_cue_2", down());
++    m_window.hide();
++    EXPECT_QSTRING_EQ("", down());
++    m_window.show();
++    touch();
++    EXPECT_QSTRING_EQ("wax_cue_2", down());
++    letGo();
++    EXPECT_QSTRING_EQ("", down());
++}
++
++// Every beat of every record on the Pi's own screen: that is four widgets on each deck.
++TEST_F(WWaxCueTest, ItIsOnlyPaintedWhenItChanges) {
++    class Paints : public QObject {
++      public:
++        bool eventFilter(QObject* pObject, QEvent* pEvent) override {
++            count += pEvent->type() == QEvent::Paint ? 1 : 0;
++            return QObject::eventFilter(pObject, pEvent);
++        }
++        int count{};
++    } paints;
++    ASSERT_TRUE(QTest::qWaitForWindowExposed(&m_window));
++    setBeat(4);
++    QCoreApplication::processEvents();
++    m_pWidget->installEventFilter(&paints);
++    const auto painted = [&paints] {
++        QCoreApplication::processEvents();
++        return std::exchange(paints.count, 0);
++    };
++    setBeat(1);
++    EXPECT_EQ(0, painted());
++    setBeat(2);
++    EXPECT_EQ(1, painted());
++    setBeat(3);
++    EXPECT_EQ(1, painted());
++    setBeat(4);
++    EXPECT_EQ(0, painted());
++    // The light of a button that only counts is that of the beat.
++    set(QStringLiteral("wax_cue_2_lamp"), 1);
++    EXPECT_EQ(0, painted());
++    setState(State::Playing);
++    EXPECT_EQ(1, painted());
++    set(QStringLiteral("wax_cue_2_lamp"), 0);
++    EXPECT_EQ(0, painted()) << "it has its frame all the time";
++}
++
++} // namespace
+diff --git a/src/test/wwaxpad_test.cpp b/src/test/wwaxpad_test.cpp
+index 14bcd29..1b1a24a 100644
+--- a/src/test/wwaxpad_test.cpp
++++ b/src/test/wwaxpad_test.cpp
+@@ -418,6 +418,16 @@ TEST_F(WWaxPadTest, WithShiftATouchIsAPressWithThat) {
+ }
+ 
+ // It does what it says.
++// The deck goes off thru, or another page is opened, with a finger on it. Nobody says then that it is
++// gone, and the next press would be none: the button would be down already.
++TEST_F(WWaxPadTest, HiddenItIsLetGoOf) {
++    touch(QPoint(100, 40));
++    EXPECT_EQ(1, m_pad.get());
++    m_pCanTake->set(0); // and there is nothing in it
++    EXPECT_FALSE(m_pWidget->isVisible());
++    EXPECT_EQ(0, m_pad.get());
++}
++
+ TEST_F(WWaxPadTest, WhileTheMixersShiftIsOnATouchIsAPressWithThat) {
+     const ConfigKey shift(QStringLiteral("[Wax]"), QStringLiteral("shift"));
+     ControlObject::set(shift, 1);
+diff --git a/src/widget/waxpicture.cpp b/src/widget/waxpicture.cpp
+new file mode 100644
+index 0000000..c5d48c5
+--- /dev/null
++++ b/src/widget/waxpicture.cpp
+@@ -0,0 +1,40 @@
++#include "widget/waxpicture.h"
++
++#include <QPainter>
++
++namespace {
++
++constexpr int kColumnPitch = 3;
++
++} // namespace
++
++// static
++QString WaxPicture::lengthOf(int beats) {
++    if (beats <= 0) {
++        return {};
++    }
++    if (beats % 4 != 0) {
++        return beats == 1 ? tr("1 beat") : tr("%1 beats").arg(beats);
++    }
++    return beats == 4 ? tr("1 bar") : tr("%1 bars").arg(beats / 4);
++}
++
++void WaxPicture::draw(QPainter* pPainter,
++        const QRect& room,
++        const QColor& color,
++        const QColor& nothing) const {
++    const float full = *std::max_element(m_loudness.begin(), m_loudness.end());
++    const int columns = (room.width() + kColumnPitch - kColumnWidth) / kColumnPitch;
++    const int middle = room.center().y();
++    for (int i = 0; i < columns; i++) {
++        const float loudness = loudest(static_cast<double>(i) * kColumns / columns,
++                static_cast<double>(i + 1) * kColumns / columns,
++                [this](std::int64_t at) { return m_loudness[at]; });
++        const int half = full > 0 ? static_cast<int>(loudness / full * room.height() / 2) : 0;
++        pPainter->fillRect(room.left() + i * kColumnPitch,
++                middle - half,
++                kColumnWidth,
++                2 * half + 1,
++                loudness > 0 ? color : nothing);
++    }
++}
+diff --git a/src/widget/waxpicture.h b/src/widget/waxpicture.h
+new file mode 100644
+index 0000000..8422e33
+--- /dev/null
++++ b/src/widget/waxpicture.h
+@@ -0,0 +1,58 @@
++#pragma once
++
++#include <QColor>
++#include <QCoreApplication>
++#include <QRect>
++#include <QString>
++#include <algorithm>
++#include <array>
++#include <cmath>
++#include <cstdint>
++
++class QPainter;
++
++/// What a loop looks like on one of the buttons: how loud it is, from its start to its end.
++class WaxPicture {
++    Q_DECLARE_TR_FUNCTIONS(WaxPicture)
++  public:
++    /// More columns than there is room for.
++    static constexpr int kColumns = 256;
++    static constexpr int kColumnWidth = 2;
++
++    /// From there on, so much of it in every column, and only so many of them: the rest is still to
++    /// come. `loudnessAt` knows how loud it is at a whole number.
++    template<typename LoudnessAt>
++    void take(double from, double perColumn, LoudnessAt loudnessAt, int columns = kColumns) {
++        for (int i = 0; i < kColumns; i++) {
++            m_loudness[i] = i < columns
++                    ? loudest(from + i * perColumn, from + (i + 1) * perColumn, loudnessAt)
++                    : 0;
++        }
++    }
++    void clear() {
++        m_loudness = {};
++    }
++
++    /// How long it is, in words.
++    static QString lengthOf(int beats);
++
++    /// As high as the room where it is loudest. Where there is nothing, there is a line.
++    void draw(QPainter* pPainter,
++            const QRect& room,
++            const QColor& color,
++            const QColor& nothing) const;
++
++  private:
++    /// Of those from there to there, and at least of one.
++    template<typename LoudnessAt>
++    static float loudest(double from, double to, LoudnessAt loudnessAt) {
++        auto at = static_cast<std::int64_t>(std::floor(from));
++        float loudest = loudnessAt(at);
++        for (at++; at < to; at++) {
++            loudest = std::max(loudest, static_cast<float>(loudnessAt(at)));
++        }
++        return loudest;
++    }
++
++    std::array<float, kColumns> m_loudness{};
++};
+diff --git a/src/widget/wwaxcue.cpp b/src/widget/wwaxcue.cpp
+new file mode 100644
+index 0000000..b240257
+--- /dev/null
++++ b/src/widget/wwaxcue.cpp
+@@ -0,0 +1,198 @@
++#include "widget/wwaxcue.h"
++
++#include <QFontInfo>
++#include <QFontMetrics>
++#include <QMouseEvent>
++#include <QPainter>
++#include <algorithm>
++#include <utility>
++
++#include "control/controlproxy.h"
++#include "engine/wax/waxlane.h"
++#include "moc_wwaxcue.cpp"
++
++namespace {
++
++using State = WaxPad::State;
++
++constexpr int kMargin = 4;
++constexpr int kFrame = 2;
++constexpr int kHeldHeight = 6;
++
++} // namespace
++
++WWaxCue::WWaxCue(const QString& group, int number, QWidget* pParent)
++        : WWidget(pParent),
++          m_number(number),
++          m_pLane(WaxLane::forGroup(group)),
++          m_pCanCue(follow(group, QStringLiteral("wax_can_cue"), &WWaxCue::changed)),
++          m_pCanSlice(follow(group, QStringLiteral("wax_can_slice"), &WWaxCue::beatChanged)),
++          m_pSlice(follow(group, QStringLiteral("wax_slice"), &WWaxCue::beatChanged)),
++          m_pCount(follow(group, QStringLiteral("wax_count"), &WWaxCue::beatChanged)),
++          m_pShift(follow(QStringLiteral("[Wax]"), QStringLiteral("shift"), nullptr)) {
++    const auto ofButton = [&](const QString& name, void (WWaxCue::*pChanged)() = nullptr) {
++        return follow(group, name.arg(number), pChanged);
++    };
++    m_pState = ofButton(QStringLiteral("wax_cue_%1_state"), &WWaxCue::stateChanged);
++    m_pBeats = ofButton(QStringLiteral("wax_cue_%1_beats"), &WWaxCue::changed);
++    m_pIn = ofButton(QStringLiteral("wax_cue_%1_in"), &WWaxCue::changed);
++    m_pLamp = ofButton(QStringLiteral("wax_cue_%1_lamp"), &WWaxCue::lampChanged);
++    m_pHeld = ofButton(QStringLiteral("wax_cue_%1_held"), &WWaxCue::changed);
++    m_pPress = ofButton(QStringLiteral("wax_cue_%1"));
++    m_pPressWithShift = ofButton(QStringLiteral("wax_cue_shift_%1"));
++    m_pThisBeat = ofButton(QStringLiteral("wax_count_set_%1"));
++    stateChanged();
++}
++
++WWaxCue::~WWaxCue() = default;
++
++// A skin can also be for a Mixxx without them.
++std::unique_ptr<ControlProxy> WWaxCue::follow(
++        const QString& group, const QString& name, void (WWaxCue::*pChanged)()) {
++    auto pControl = std::make_unique<ControlProxy>(
++            group, name, this, ControlFlag::AllowMissingOrInvalid);
++    if (pChanged) {
++        pControl->connectValueChanged(this, pChanged);
++    }
++    return pControl;
++}
++
++State WWaxCue::state() const {
++    return static_cast<State>(static_cast<int>(m_pState->get()));
++}
++
++bool WWaxCue::isHeard() const {
++    return state() == State::Playing || state() == State::Stopping;
++}
++
++bool WWaxCue::isWaiting() const {
++    return state() == State::Starting || state() == State::Stopping;
++}
++
++bool WWaxCue::isOnBeat() const {
++    return static_cast<int>((m_pCanSlice->toBool() ? m_pSlice : m_pCount)->get()) == m_number;
++}
++
++QColor WWaxCue::color() const {
++    if (state() == State::Taking) {
++        return m_takingColor;
++    }
++    return isHeard() || isWaiting() ? m_playingColor : m_readyColor;
++}
++
++QString WWaxCue::words() const {
++    if (m_pHeld->toBool()) {
++        return state() == State::Empty ? tr("back", "then it has again what was in it")
++                                       : tr("emptying");
++    }
++    if (state() == State::Empty) {
++        return {};
++    }
++    const int in = static_cast<int>(m_pIn->get());
++    if (isWaiting()) {
++        return state() == State::Starting ? tr("in %1", "so many beats").arg(in)
++                                          : tr("ends %1", "in so many beats").arg(in);
++    }
++    return WaxPicture::lengthOf(static_cast<int>(m_pBeats->get()));
++}
++
++void WWaxCue::changed() {
++    update();
++}
++
++void WWaxCue::stateChanged() {
++    m_picture.clear();
++    if (state() != State::Empty && state() != State::Taking) {
++        const WaxLane::Picture& picture = m_pLane->pictures[m_number - 1];
++        m_picture.take(0,
++                static_cast<double>(picture.size()) / WaxPicture::kColumns,
++                [&picture](std::int64_t at) { return picture.at(at).all; });
++    }
++    update();
++}
++
++void WWaxCue::beatChanged() {
++    if (isOnBeat() != m_wasOnBeat) {
++        update();
++    }
++}
++
++void WWaxCue::lampChanged() {
++    if (isWaiting()) {
++        update();
++    }
++}
++
++void WWaxCue::paintEvent(QPaintEvent* pEvent) {
++    Q_UNUSED(pEvent);
++    QPainter painter(this);
++    const QString number = QString::number(m_number);
++    const QString words = this->words();
++    const QRect tag = words.isEmpty()
++            ? rect()
++            : QRect(0, 0, fontMetrics().horizontalAdvance(number) + 4 * kMargin, height());
++    painter.fillRect(rect(), m_groundColor);
++    m_wasOnBeat = isOnBeat();
++    if (m_wasOnBeat) {
++        painter.fillRect(tag, m_beatColor);
++    }
++    painter.setPen(m_wasOnBeat                ? m_onBeatColor
++                    : state() == State::Empty ? m_dimColor
++                                              : m_readyColor);
++    painter.drawText(tag, Qt::AlignCenter, number);
++
++    if (!words.isEmpty()) {
++        const QRect rest = rect().adjusted(tag.width() + kMargin, kFrame, -kMargin, -kMargin);
++        QFont font = painter.font();
++        font.setBold(false);
++        font.setPixelSize(QFontInfo(font).pixelSize() * 2 / 3);
++        painter.setFont(font);
++        painter.setPen(isWaiting() ? m_playingColor : m_readyColor);
++        painter.drawText(rest, Qt::AlignLeft | Qt::AlignTop, words);
++        if (state() != State::Empty) {
++            m_picture.draw(&painter,
++                    rest.adjusted(0, QFontMetrics(font).height(), 0, 0),
++                    color(),
++                    m_dimColor);
++        }
++    }
++    if (const double held = m_pHeld->get(); held > 0) {
++        painter.fillRect(0,
++                height() - kHeldHeight,
++                static_cast<int>(held * width()),
++                kHeldHeight,
++                m_takingColor);
++    }
++    if (state() == State::Playing || (isWaiting() && m_pLamp->toBool())) {
++        painter.setPen(QPen(m_playingColor, kFrame));
++        painter.drawRect(rect().adjusted(1, 1, -1, -1));
++    }
++}
++
++void WWaxCue::mousePressEvent(QMouseEvent* pEvent) {
++    letGo();
++    if (!m_pCanCue->toBool()) {
++        m_pPressed = m_pThisBeat.get();
++    } else {
++        const bool isWithShift = pEvent->button() == Qt::RightButton || m_pShift->toBool();
++        m_pPressed = isWithShift ? m_pPressWithShift.get() : m_pPress.get();
++    }
++    m_pPressed->set(1);
++}
++
++void WWaxCue::mouseReleaseEvent(QMouseEvent* pEvent) {
++    Q_UNUSED(pEvent);
++    letGo();
++}
++
++// Nobody will say so then that the finger is gone.
++void WWaxCue::hideEvent(QHideEvent* pEvent) {
++    letGo();
++    WWidget::hideEvent(pEvent);
++}
++
++void WWaxCue::letGo() {
++    if (m_pPressed) {
++        std::exchange(m_pPressed, nullptr)->set(0);
++    }
++}
+diff --git a/src/widget/wwaxcue.h b/src/widget/wwaxcue.h
+new file mode 100644
+index 0000000..0a826f3
+--- /dev/null
++++ b/src/widget/wwaxcue.h
+@@ -0,0 +1,89 @@
++#pragma once
++
++#include <QColor>
++#include <QString>
++#include <memory>
++
++#include "engine/wax/waxpad.h"
++#include "widget/waxpicture.h"
++#include "widget/wwidget.h"
++
++class ControlProxy;
++class WaxLane;
++
++/// One of the four hot cue buttons of a deck on passthrough (docs/live-loop.md). To touch it is to press
++/// the button.
++///
++/// It is lit while the beat of the bar that it stands for is heard. If there is a loop in it, its number
++/// is at the left, and beside that it says how long the loop is, or in how many beats it comes in or
++/// goes, and shows what it looks like. The loop that is heard has a frame.
++///
++/// Where the buttons keep no loops, a touch says that this beat is the one it stands for, and that is
++/// all.
++class WWaxCue : public WWidget {
++    Q_OBJECT
++  public:
++    /// It is this one of the deck's buttons, 1 to 4.
++    WWaxCue(const QString& group, int number, QWidget* pParent = nullptr);
++    ~WWaxCue() override;
++
++    Q_PROPERTY(QColor groundColor MEMBER m_groundColor)
++    Q_PROPERTY(QColor dimColor MEMBER m_dimColor)
++    Q_PROPERTY(QColor beatColor MEMBER m_beatColor)
++    Q_PROPERTY(QColor onBeatColor MEMBER m_onBeatColor)
++    Q_PROPERTY(QColor readyColor MEMBER m_readyColor)
++    Q_PROPERTY(QColor takingColor MEMBER m_takingColor)
++    Q_PROPERTY(QColor playingColor MEMBER m_playingColor)
++
++    /// Beside its number.
++    QString words() const;
++
++  protected:
++    void paintEvent(QPaintEvent* pEvent) override;
++    void mousePressEvent(QMouseEvent* pEvent) override;
++    void mouseReleaseEvent(QMouseEvent* pEvent) override;
++    void hideEvent(QHideEvent* pEvent) override;
++
++  private:
++    std::unique_ptr<ControlProxy> follow(
++            const QString& group, const QString& name, void (WWaxCue::*pChanged)());
++    void changed();
++    void stateChanged();
++    void beatChanged();
++    void lampChanged();
++    WaxPad::State state() const;
++    bool isHeard() const;
++    /// Something will happen to it in so many beats.
++    bool isWaiting() const;
++    bool isOnBeat() const;
++    QColor color() const;
++    void letGo();
++
++    const int m_number;
++    const std::shared_ptr<WaxLane> m_pLane;
++    WaxPicture m_picture;
++    bool m_wasOnBeat{}; // as it was painted
++
++    std::unique_ptr<ControlProxy> m_pCanCue;
++    std::unique_ptr<ControlProxy> m_pCanSlice;
++    std::unique_ptr<ControlProxy> m_pSlice;
++    std::unique_ptr<ControlProxy> m_pCount;
++    std::unique_ptr<ControlProxy> m_pState;
++    std::unique_ptr<ControlProxy> m_pBeats;
++    std::unique_ptr<ControlProxy> m_pIn;
++    std::unique_ptr<ControlProxy> m_pLamp;
++    std::unique_ptr<ControlProxy> m_pHeld;
++    std::unique_ptr<ControlProxy> m_pPress;
++    std::unique_ptr<ControlProxy> m_pPressWithShift;
++    std::unique_ptr<ControlProxy> m_pThisBeat;
++    std::unique_ptr<ControlProxy> m_pShift;
++    ControlProxy* m_pPressed{};
++
++    QColor m_groundColor{Qt::black};
++    QColor m_dimColor{Qt::darkGray};
++    QColor m_beatColor{Qt::green};
++    QColor m_onBeatColor{Qt::black};
++    QColor m_readyColor{Qt::white};
++    QColor m_takingColor{Qt::yellow};
++    QColor m_playingColor{Qt::green};
++};
+diff --git a/src/widget/wwaxpad.cpp b/src/widget/wwaxpad.cpp
+index 820d07c..8a9e41e 100644
+--- a/src/widget/wwaxpad.cpp
++++ b/src/widget/wwaxpad.cpp
+@@ -27,8 +27,6 @@ using State = WaxPad::State;
+ using Why = WaxTake::Why;
+ 
+ constexpr int kMargin = 4;
+-constexpr int kColumnWidth = 2;
+-constexpr int kColumnPitch = 3;
+ constexpr int kUsualWidth = 168;
+ constexpr int kLeastWidth = 96;
+ constexpr int kLeastHeight = 20;
+@@ -59,17 +57,6 @@ QString nameOfSampler(int number) {
+             QString::number((number - 1) % WaxParts::kParts + 1);
+ }
+ 
+-/// Of those from there to there, and at least of one.
+-template<typename LoudnessAt>
+-float loudest(double from, double to, LoudnessAt loudnessAt) {
+-    auto at = static_cast<std::int64_t>(std::floor(from));
+-    float loudest = loudnessAt(at);
+-    for (at++; at < to; at++) {
+-        loudest = std::max(loudest, static_cast<float>(loudnessAt(at)));
+-    }
+-    return loudest;
+-}
+-
+ } // namespace
+ 
+ WWaxPad::WWaxPad(const QString& group,
+@@ -423,15 +410,11 @@ QString WWaxPad::shorter(const QString& about) {
+ }
+ 
+ QString WWaxPad::length() const {
+-    const int beats = static_cast<int>(m_pBeats->get());
+-    if (beats <= 0 || state() == State::Empty || state() == State::Refused ||
+-            state() == State::Sample || isPart()) {
++    if (state() == State::Empty || state() == State::Refused || state() == State::Sample ||
++            isPart()) {
+         return {};
+     }
+-    if (beats % 4 != 0) {
+-        return beats == 1 ? tr("1 beat") : tr("%1 beats").arg(beats);
+-    }
+-    return beats == 4 ? tr("1 bar") : tr("%1 bars").arg(beats / 4);
++    return WaxPicture::lengthOf(static_cast<int>(m_pBeats->get()));
+ }
+ 
+ int WWaxPad::before() const {
+@@ -497,14 +480,15 @@ void WWaxPad::filterChanged() {
+ // The record as it comes in.
+ void WWaxPad::takingChanged() {
+     const double from = m_pFrom->get() / WaxPeaks::kFramesPerPeak;
+-    const double perColumn = m_pLength->get() / WaxPeaks::kFramesPerPeak / kColumns;
++    const double perColumn = m_pLength->get() / WaxPeaks::kFramesPerPeak / WaxPicture::kColumns;
+     if (perColumn <= 0) {
+         return; // it has got all of it, and shows that until its track has been looked at
+     }
+-    const int taken = static_cast<int>(m_pFill->get() * kColumns);
+-    for (int i = 0; i < kColumns; i++) {
+-        m_picture[i] = i < taken ? loudest(from + i * perColumn, from + (i + 1) * perColumn, [this](std::int64_t at) { return m_pLane->peaks.at(at).all; }) : 0;
+-    }
++    m_picture.take(
++            from,
++            perColumn,
++            [this](std::int64_t at) { return m_pLane->peaks.at(at).all; },
++            static_cast<int>(m_pFill->get() * WaxPicture::kColumns));
+     update();
+ }
+ 
+@@ -516,7 +500,7 @@ void WWaxPad::slotLoadingTrack(TrackPointer pNewTrack, TrackPointer pOldTrack) {
+         m_pTrack.reset();
+     }
+     if (state() != State::Taking) {
+-        m_picture = {};
++        m_picture.clear();
+     }
+     update();
+ }
+@@ -538,17 +522,13 @@ void WWaxPad::trackChanged() {
+     if (pWaveform && pWaveform->getDataSize() > 0 &&
+             pWaveform->getCompletion() == pWaveform->getDataSize() && frames() > before()) {
+         const double ratio = pWaveform->getAudioVisualRatio();
+-        const double from = before() / ratio;
+-        const double perColumn = (frames() - before()) / ratio / kColumns;
+         const int size = pWaveform->getDataSize() / 2;
+-        for (int i = 0; i < kColumns; i++) {
+-            m_picture[i] = loudest(from + i * perColumn,
+-                    from + (i + 1) * perColumn,
+-                    [&pWaveform, size](std::int64_t at) {
+-                        const int left = 2 * static_cast<int>(std::clamp<std::int64_t>(at, 0, size - 1));
+-                        return std::max(pWaveform->getAll(left), pWaveform->getAll(left + 1));
+-                    });
+-        }
++        m_picture.take(before() / ratio,
++                (frames() - before()) / ratio / WaxPicture::kColumns,
++                [&pWaveform, size](std::int64_t at) {
++                    const int left = 2 * static_cast<int>(std::clamp<std::int64_t>(at, 0, size - 1));
++                    return std::max(pWaveform->getAll(left), pWaveform->getAll(left + 1));
++                });
+     }
+     update();
+ }
+@@ -600,24 +580,7 @@ std::optional<int> WWaxPad::line(const QRect& room) const {
+     if (!isPlaying() || frames() <= before() || place < 0 || place > 1) {
+         return std::nullopt;
+     }
+-    return room.left() + static_cast<int>(place * (room.width() - kColumnWidth));
+-}
+-
+-void WWaxPad::drawPicture(QPainter* pPainter, const QRect& room, const QColor& color) const {
+-    const float full = *std::max_element(m_picture.begin(), m_picture.end());
+-    const int columns = (room.width() + kColumnPitch - kColumnWidth) / kColumnPitch;
+-    const int middle = room.center().y();
+-    for (int i = 0; i < columns; i++) {
+-        const float loudness = loudest(static_cast<double>(i) * kColumns / columns,
+-                static_cast<double>(i + 1) * kColumns / columns,
+-                [this](std::int64_t at) { return m_picture[at]; });
+-        const int half = full > 0 ? static_cast<int>(loudness / full * room.height() / 2) : 0;
+-        pPainter->fillRect(room.left() + i * kColumnPitch,
+-                middle - half,
+-                kColumnWidth,
+-                2 * half + 1,
+-                loudness > 0 ? color : m_dimColor);
+-    }
++    return room.left() + static_cast<int>(place * (room.width() - WaxPicture::kColumnWidth));
+ }
+ 
+ void WWaxPad::drawFilter(QPainter* pPainter, const QRect& place, double filter) const {
+@@ -716,9 +679,12 @@ void WWaxPad::paintEvent(QPaintEvent* pEvent) {
+     const QRect room = this->room();
+     m_line = line(room);
+     if (state() != State::Empty) {
+-        drawPicture(&painter, room, room.top() < header.bottom() ? color.darker(kDarker) : color);
++        m_picture.draw(&painter,
++                room,
++                room.top() < header.bottom() ? color.darker(kDarker) : color,
++                m_dimColor);
+         if (m_line) {
+-            painter.fillRect(*m_line, room.top(), kColumnWidth, room.height(), m_readyColor);
++            painter.fillRect(*m_line, room.top(), WaxPicture::kColumnWidth, room.height(), m_readyColor);
+         }
+         if (hasLamps()) {
+             drawLamps(&painter);
+@@ -768,6 +734,7 @@ void WWaxPad::mousePressEvent(QMouseEvent* pEvent) {
+         m_pPartsOf->set(0);
+         return;
+     }
++    letGo();
+     const bool isWithShift = pEvent->button() == Qt::RightButton || m_pShift->toBool();
+     m_pPressed = isWithShift ? m_pPadShift.get() : m_pPad.get();
+     m_pPressed->set(1);
+@@ -775,6 +742,16 @@ void WWaxPad::mousePressEvent(QMouseEvent* pEvent) {
+ 
+ void WWaxPad::mouseReleaseEvent(QMouseEvent* pEvent) {
+     Q_UNUSED(pEvent);
++    letGo();
++}
++
++// Nobody will say so then that the finger is gone.
++void WWaxPad::hideEvent(QHideEvent* pEvent) {
++    letGo();
++    WWidget::hideEvent(pEvent);
++}
++
++void WWaxPad::letGo() {
+     if (m_pPressed) {
+         std::exchange(m_pPressed, nullptr)->set(0);
+     }
+diff --git a/src/widget/wwaxpad.h b/src/widget/wwaxpad.h
+index a9cf912..a566f29 100644
+--- a/src/widget/wwaxpad.h
++++ b/src/widget/wwaxpad.h
+@@ -12,6 +12,7 @@
+ #include "engine/wax/waxparts.h"
+ #include "engine/wax/waxtake.h"
+ #include "track/track_decl.h"
++#include "widget/waxpicture.h"
+ #include "widget/wwidget.h"
+ 
+ class ControlProxy;
+@@ -78,12 +79,9 @@ class WWaxPad : public WWidget {
+     void paintEvent(QPaintEvent* pEvent) override;
+     void mousePressEvent(QMouseEvent* pEvent) override;
+     void mouseReleaseEvent(QMouseEvent* pEvent) override;
++    void hideEvent(QHideEvent* pEvent) override;
+ 
+   private:
+-    // How loud it is, from its start to its end. More of them than there is room for.
+-    static constexpr int kColumns = 256;
+-    using Picture = std::array<float, kColumns>;
+-
+     std::unique_ptr<ControlProxy> follow(
+             const QString& group, const QString& name, void (WWaxPad::*pChanged)());
+     void changed();
+@@ -127,7 +125,7 @@ class WWaxPad : public WWidget {
+     double filterOf(int index) const;
+     /// Of the first one, while they stand for parts.
+     QRect wayBack() const;
+-    void drawPicture(QPainter* pPainter, const QRect& room, const QColor& color) const;
++    void letGo();
+     void drawLamps(QPainter* pPainter) const;
+     void drawPart(QPainter* pPainter) const;
+     void drawFilter(QPainter* pPainter, const QRect& place, double filter) const;
+@@ -143,7 +141,7 @@ class WWaxPad : public WWidget {
+     QTimer m_goesRound;
+     int m_isRound{}; // at this one of the lamps
+     TrackPointer m_pTrack;
+-    Picture m_picture{};
++    WaxPicture m_picture;
+     // As it was painted.
+     std::optional<int> m_line;
+ 
+-- 
+2.50.0
+

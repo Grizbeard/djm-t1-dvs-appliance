@@ -41,7 +41,9 @@ in_docker() {
         -e HASH="$(git -C "$MIXXX" rev-parse --short=8 HEAD)$([ -z "$(git -C "$MIXXX" status --porcelain)" ] || echo .changed)" \
         "$IMAGE" bash -c "$1"
 }
-sync='mkdir -p /work/src /work/build && rsync -a --delete --exclude /.git --exclude /build /host/mixxx/ /work/src/ && cd /work'
+# What is different is compiled again, whatever its date says: a file that was edited during the last
+# build is older than what came out of that.
+sync='mkdir -p /work/src /work/build && rsync -rlpD --checksum --delete --exclude /.git --exclude /build /host/mixxx/ /work/src/ && cd /work'
 # The feature set of build-mixxx.sh, without debug information: the package is stripped anyway,
 # and with it the compiler needs twice the memory.
 configure='[ -f build/CMakeCache.txt ] || cmake -S src -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \

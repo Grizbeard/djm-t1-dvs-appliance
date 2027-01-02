@@ -1,0 +1,74 @@
+From f71dfb1080a87bfdd34a69db37379eeae9b652cd Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Fri, 1 Jan 2027 23:36:06 -0600
+Subject: [PATCH 63/63] WaxLoop: nothing ticks in the echo of a loop that makes
+ room for the next
+
+If a loop was asked for just after a one, while the last one rang out on that,
+it came in at once, and what was left of the last one was over in 5 ms. The
+echo had been fed with that until the very end, and so three quarters of a beat
+later there was a tick in it.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ src/engine/wax/waxloop.cpp  |  4 +++-
+ src/test/waxrecall_test.cpp | 19 ++++++++++++++++++-
+ 2 files changed, 21 insertions(+), 2 deletions(-)
+
+diff --git a/src/engine/wax/waxloop.cpp b/src/engine/wax/waxloop.cpp
+index c566ca3..82cf0ea 100644
+--- a/src/engine/wax/waxloop.cpp
++++ b/src/engine/wax/waxloop.cpp
+@@ -965,7 +965,9 @@ void WaxLoop::due(std::int64_t now) {
+     const Entry next = isComing() ? entry(now) : Entry{};
+     if (m_change.isOn()) {
+         if (isComing() && isGoing() && next.in <= kHair) {
+-            m_change.hurry(frames(kStopFade)); // it is in its way
++            // That is in its way. And no more of it goes into the echo then.
++            m_change.hurry(frames(WaxEcho::kEdge));
++            m_echoUntil = std::min(m_echoUntil, now + m_change.left());
+         }
+         return;
+     }
+diff --git a/src/test/waxrecall_test.cpp b/src/test/waxrecall_test.cpp
+index d9354a7..cd538c3 100644
+--- a/src/test/waxrecall_test.cpp
++++ b/src/test/waxrecall_test.cpp
+@@ -476,6 +476,23 @@ TEST_F(WaxRecallTest, NobodyHearsItComeIn) {
+     }
+ }
+ 
++// The record is back on 20, and the last loop rings out. A little late for that one the next is asked for.
++TEST_F(WaxRecallTest, NorWhatTheEchoOfTheLastOneMakesOfThat) {
++    keep(hum(40), 4, 61);
++    const std::vector<CSAMPLE> sound = hum(22, 0.4, 41.3);
++    for (const auto exit : {WaxLoop::Exit::Cut, WaxLoop::Exit::Fade, WaxLoop::Exit::Echo}) {
++        for (const double at : {20.01, 20.05, 20.1, 20.2, 20.24}) {
++            SCOPED_TRACE(static_cast<int>(exit));
++            SCOPED_TRACE(at);
++            fresh();
++            beats();
++            play(sound, seconds(36), kBlock, {loopFrom(8, 8), {beat(17.3), [&] { loop->letGo(grid, exit); }}, {beat(at), press()}});
++            ASSERT_EQ(WaxLoop::State::Looping, loop->state());
++            EXPECT_LT(treble(out, beat(1), history->end()), kNoTick);
++        }
++    }
++}
++
+ TEST_F(WaxRecallTest, ItIsInBeforeTheHitAndNotAfterIt) {
+     // The first hit of the one comes early, and that of the other one late.
+     for (const int late : {-1000, 1000}) {
+@@ -700,7 +717,7 @@ TEST_F(WaxRecallTest, OneThatIsJustGoingIsOutOfItsWay) {
+                                                         }},
+                                               {beat(20.2), press()}});
+     EXPECT_EQ(WaxLoop::State::Looping, loop->state());
+-    expectIt(onBeat(20), beat(20.2) + kBlock + kJump + 240);
++    expectIt(onBeat(20), beat(20.2) + kBlock + kJump + 480);
+ }
+ 
+ TEST_F(WaxRecallTest, LetGoOfTheLoopItIsTheRecordThatComesBack) {
+-- 
+2.50.0
+

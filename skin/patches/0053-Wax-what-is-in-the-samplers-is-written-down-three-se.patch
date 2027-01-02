@@ -1,0 +1,316 @@
+From fd25dc1900343d3f8cbfae66446b09624ae90126 Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Fri, 1 Jan 2027 22:04:59 -0600
+Subject: [PATCH 53/53] Wax: what is in the samplers is written down three
+ seconds after it has changed
+
+Until now that was done when Mixxx ends, and somebody may pull the plug, or Mixxx may be ended
+because nobody answered whether it should. The file is replaced in one step, so that there is
+always a whole one. How loud each loop is goes into its track, as before.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ src/mixer/playermanager.cpp     |  6 +++
+ src/mixer/samplerbank.cpp       | 10 +++-
+ src/mixer/waxlooploader.cpp     | 36 ++++++++++++++
+ src/mixer/waxlooploader.h       | 15 ++++++
+ src/test/waxlooploader_test.cpp | 84 +++++++++++++++++++++++++++++++++
+ 5 files changed, 149 insertions(+), 2 deletions(-)
+
+diff --git a/src/mixer/playermanager.cpp b/src/mixer/playermanager.cpp
+index 0314ce6..0e73348 100644
+--- a/src/mixer/playermanager.cpp
++++ b/src/mixer/playermanager.cpp
+@@ -212,6 +212,9 @@ void PlayerManager::bindToLibrary(Library* pLibrary) {
+     for (Sampler* pSampler : std::as_const(m_samplers)) {
+         m_pWaxLoopLoader->addSampler(pSampler);
+     }
++    connect(m_pWaxLoopLoader.get(), &WaxLoopLoader::isToBeWrittenDown, this, [this] {
++        m_pSamplerBank->saveSamplerBankToPath(getDefaultSamplerPath(m_pConfig));
++    });
+ }
+ 
+ QStringList PlayerManager::getVisualPlayerGroups() {
+@@ -418,6 +421,9 @@ void PlayerManager::addDeckInner() {
+ 
+ void PlayerManager::loadSamplers() {
+     m_pSamplerBank->loadSamplerBankFromPath(getDefaultSamplerPath(m_pConfig));
++    if (m_pWaxLoopLoader) {
++        m_pWaxLoopLoader->samplersAreLoaded();
++    }
+ }
+ 
+ void PlayerManager::addSampler() {
+diff --git a/src/mixer/samplerbank.cpp b/src/mixer/samplerbank.cpp
+index 7fbef47..694cbc9 100644
+--- a/src/mixer/samplerbank.cpp
++++ b/src/mixer/samplerbank.cpp
+@@ -2,6 +2,7 @@
+ 
+ #include <QFileDialog>
+ #include <QMessageBox>
++#include <QSaveFile>
+ #include <QStandardPaths>
+ 
+ #include "control/controlpushbutton.h"
+@@ -95,7 +96,8 @@ bool SamplerBank::saveSamplerBankToPath(const QString& samplerBankPath) {
+         return false;
+     }
+ 
+-    QFile file(samplerBankPath);
++    // Until all of it is written the file stays as it was: somebody may pull the plug.
++    QSaveFile file(samplerBankPath);
+     if (!file.open(QIODevice::WriteOnly)) {
+         qWarning() << "Error saving sampler bank: Could not write to file"
+                    << samplerBankPath;
+@@ -127,7 +129,11 @@ bool SamplerBank::saveSamplerBankToPath(const QString& samplerBankPath) {
+     QString docStr = doc.toString();
+ 
+     file.write(docStr.toUtf8().constData());
+-    file.close();
++    if (!file.commit()) {
++        qWarning() << "Error saving sampler bank: Could not write to file"
++                   << samplerBankPath;
++        return false;
++    }
+ 
+     return true;
+ }
+diff --git a/src/mixer/waxlooploader.cpp b/src/mixer/waxlooploader.cpp
+index 4ea6d62..ef8caa1 100644
+--- a/src/mixer/waxlooploader.cpp
++++ b/src/mixer/waxlooploader.cpp
+@@ -7,6 +7,7 @@
+ #include <QMetaObject>
+ #include <QRegularExpression>
+ #include <QStandardPaths>
++#include <chrono>
+ #include <cmath>
+ #include <utility>
+ 
+@@ -66,6 +67,9 @@ QString folderFor(const UserSettingsPointer& pConfig) {
+     return QDir(recordings).absoluteFilePath(QStringLiteral("../Loops"));
+ }
+ 
++// After so long what is in the samplers is written down, if that has changed.
++constexpr std::chrono::seconds kWriteDownAfter{3};
++
+ // How loud a loop was in a sampler the last time: in its track's comment, for it has nothing else to
+ // say, and there everybody can read it.
+ const QString kLevelComment = QStringLiteral("level %1");
+@@ -121,6 +125,7 @@ WaxLoopLoader::WaxLoopLoader(
+         : m_pTrackCollectionManager(pTrackCollectionManager),
+           m_pShelf(std::make_shared<WaxShelf>(folderFor(pConfig))),
+           m_parts(folderFor(pConfig)) {
++    connect(&m_toWriteDown, &QTimer::timeout, this, &WaxLoopLoader::writeDown);
+ }
+ 
+ WaxLoopLoader::~WaxLoopLoader() {
+@@ -201,6 +206,37 @@ void WaxLoopLoader::addSampler(Sampler* pSampler) {
+     link();
+ }
+ 
++void WaxLoopLoader::samplersAreLoaded() {
++    m_writtenDown = held();
++    m_toWriteDown.start(kWriteDownAfter);
++}
++
++// What each of the samplers holds, or nothing.
++QStringList WaxLoopLoader::held() const {
++    QStringList paths;
++    for (const Slot& slot : m_slots) {
++        const TrackPointer pTrack = slot.pSampler->getLoadedTrack();
++        paths.append(pTrack ? pTrack->getLocation() : QString());
++    }
++    return paths;
++}
++
++void WaxLoopLoader::writeDown() {
++    for (const Slot& slot : m_slots) {
++        // Else only Mixxx would know that it is a loop, until it is closed or that is no longer used.
++        const TrackPointer pTrack = slot.pSampler->getLoadedTrack();
++        keepLevel(slot, pTrack.get());
++        if (slot.before && pTrack && pTrack->isDirty()) {
++            m_pTrackCollectionManager->saveTrack(pTrack);
++        }
++    }
++    const QStringList held = this->held();
++    if (held != m_writtenDown) {
++        m_writtenDown = held;
++        emit isToBeWrittenDown();
++    }
++}
++
+ void WaxLoopLoader::link() {
+     for (std::size_t i = 0; i < m_slots.size(); i++) {
+         const std::size_t deck = i / WaxDeck::kPads;
+diff --git a/src/mixer/waxlooploader.h b/src/mixer/waxlooploader.h
+index fb356b8..c6f7555 100644
+--- a/src/mixer/waxlooploader.h
++++ b/src/mixer/waxlooploader.h
+@@ -2,6 +2,8 @@
+ 
+ #include <QObject>
+ #include <QString>
++#include <QStringList>
++#include <QTimer>
+ #include <memory>
+ #include <optional>
+ #include <vector>
+@@ -26,6 +28,9 @@ struct WaxStoredLoop;
+ ///
+ /// The first four samplers belong to the first deck, with their buttons, the next four to the
+ /// second, and so on.
++///
++/// What is in the samplers is written down soon, and not when Mixxx is closed: somebody may pull the
++/// plug.
+ class WaxLoopLoader : public QObject {
+     Q_OBJECT
+   public:
+@@ -35,6 +40,12 @@ class WaxLoopLoader : public QObject {
+     void addDeck(Deck* pDeck);
+     /// In the order of their numbers.
+     void addSampler(Sampler* pSampler);
++    /// They have back what they had the last time. Before that there is nothing to be written down.
++    void samplersAreLoaded();
++
++  signals:
++    /// They hold something else than what is written down.
++    void isToBeWrittenDown();
+ 
+   private:
+     struct Source {
+@@ -80,10 +91,14 @@ class WaxLoopLoader : public QObject {
+     static void loadInto(Slot* pSlot, const TrackPointer& pTrack);
+     static void moveOne(Slot* pSlot);
+     WaxEncore::Loop loopIn(const Track& track, const QString& group) const;
++    void writeDown();
++    QStringList held() const;
+ 
+     TrackCollectionManager* const m_pTrackCollectionManager;
+     const std::shared_ptr<const WaxShelf> m_pShelf;
+     WaxPartsLoader m_parts;
+     std::vector<std::unique_ptr<Source>> m_sources;
+     std::vector<Slot> m_slots;
++    QTimer m_toWriteDown;
++    QStringList m_writtenDown;
+ };
+diff --git a/src/test/waxlooploader_test.cpp b/src/test/waxlooploader_test.cpp
+index 8f97cdb..97d1bf8 100644
+--- a/src/test/waxlooploader_test.cpp
++++ b/src/test/waxlooploader_test.cpp
+@@ -3,11 +3,16 @@
+ #include <gtest/gtest.h>
+ #include <sndfile.h>
+ 
++#include <QCoreApplication>
+ #include <QDir>
++#include <QDomDocument>
++#include <QElapsedTimer>
+ #include <QFile>
++#include <QSqlQuery>
+ #include <QThread>
+ #include <algorithm>
+ #include <cmath>
++#include <functional>
+ #include <memory>
+ #include <vector>
+ 
+@@ -102,6 +107,40 @@ class WaxLoopLoaderTest : public WaxMixxxTest {
+         }
+         return most;
+     }
++    QString bank() {
++        return config()->getSettingsPath() + QStringLiteral("/samplers.xml");
++    }
++    /// What each of the samplers holds, as far as that is written down.
++    QStringList writtenDown() {
++        QFile file(bank());
++        QDomDocument samplers;
++        if (!file.open(QIODevice::ReadOnly) || !samplers.setContent(file.readAll())) {
++            return {};
++        }
++        QStringList paths;
++        for (QDomElement sampler = samplers.documentElement().firstChildElement();
++                !sampler.isNull();
++                sampler = sampler.nextSiblingElement()) {
++            paths.append(sampler.attribute(QStringLiteral("location")));
++        }
++        return paths;
++    }
++    /// What is written down of a track in the library.
++    QString inLibrary(const TrackPointer& pTrack, const QString& what) {
++        QSqlQuery query(dbConnection());
++        query.prepare(QStringLiteral("SELECT %1 FROM library WHERE id=:id").arg(what));
++        query.bindValue(QStringLiteral(":id"), pTrack->getId().toVariant());
++        return query.exec() && query.next() ? query.value(0).toString() : QString();
++    }
++    /// While nothing plays.
++    static bool waitUntil(const std::function<bool()>& isSo, int seconds = 10) {
++        QElapsedTimer timer;
++        for (timer.start(); !isSo() && timer.elapsed() < 1000 * seconds;) {
++            QCoreApplication::processEvents();
++            QThread::msleep(10);
++        }
++        return isSo();
++    }
+     void send(const WaxStoredLoop& loop, int deck = 0) {
+         emit m_pPlayerManager->getDeck(deck)->getEngineDeck()->waxDeck()->loopStored(loop);
+     }
+@@ -411,6 +450,51 @@ TEST_F(WaxLoopLoaderTest, WhenMixxxIsClosedHowLoudItIsStaysWithTheLoopToo) {
+ }
+ 
+ // A loop goes as fast as those that it is played with, and it needs its beats to itself.
++// Somebody may pull the plug, and then nobody closes anything.
++TEST_F(WaxLoopLoaderTest, WhatIsInASamplerIsWrittenDownSoon) {
++    m_pPlayerManager->loadSamplers();
++    throwTo(2, 0.5);
++    const TrackPointer pLoop = m_pPlayerManager->getSampler(1)->getLoadedTrack();
++    ASSERT_TRUE(pLoop);
++    EXPECT_TRUE(waitUntil([&] {
++        return writtenDown() == QStringList({QString(), pLoop->getLocation(), QString()});
++    }));
++    // And the library knows that it is a loop, and how loud.
++    EXPECT_EQ(pLoop->getTitle(), inLibrary(pLoop, QStringLiteral("title")));
++    EXPECT_NEAR(pLoop->getBpm(), inLibrary(pLoop, QStringLiteral("bpm")).toDouble(), 0.01);
++    EXPECT_FALSE(inLibrary(pLoop, QStringLiteral("beats")).isEmpty());
++    EXPECT_EQ(QStringLiteral("level 0.500"), inLibrary(pLoop, QStringLiteral("comment")));
++    set(kSampler, "pregain", 0.6);
++    EXPECT_TRUE(waitUntil([&] {
++        return inLibrary(pLoop, QStringLiteral("comment")) == QStringLiteral("level 0.600");
++    }));
++    EXPECT_EQ(0.6, get(kSampler, "pregain"));
++    EXPECT_EQ(1, get(kSampler, "play"));
++
++    takeOut(kSampler);
++    EXPECT_TRUE(waitUntil([&] {
++        return writtenDown() == QStringList({QString(), QString(), QString()});
++    }));
++}
++
++// It takes a while until Mixxx has started.
++TEST_F(WaxLoopLoaderTest, WhatWasInASamplerIsNotForgottenBeforeItIsThereAgain) {
++    const QString path = store(4).path;
++    const QByteArray before = QStringLiteral(
++            "<samplerbank><sampler group=\"[Sampler1]\"/>"
++            "<sampler group=\"[Sampler2]\" location=\"%1\"/></samplerbank>")
++                                      .arg(path)
++                                      .toUtf8();
++    QFile file(bank());
++    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
++    ASSERT_EQ(before.size(), file.write(before));
++    file.close();
++    EXPECT_FALSE(waitUntil([&] { return writtenDown() != QStringList({QString(), path}); }, 5));
++    m_pPlayerManager->loadSamplers();
++    ASSERT_TRUE(playUntil([] { return get(kSampler, "track_loaded") > 0; }, 5));
++    EXPECT_FALSE(waitUntil([&] { return writtenDown().value(1) != path; }, 5));
++}
++
+ TEST_F(WaxLoopLoaderTest, AfterALoopTheSamplerIsAsItWas) {
+     const auto expectAsItWas = [] {
+         EXPECT_NEAR(1.03, get(kSampler, "rate_ratio"), 1e-9);
+-- 
+2.50.0
+

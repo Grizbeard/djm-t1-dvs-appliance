@@ -195,16 +195,24 @@
 
           <!-- Track title. No artist row: at this size the title is what
                identifies the track across the booth, and the row it cost was
-               better spent on the title being bigger. -->
+               better spent on the title being bigger.
+               As on the time below, an empty group is stacked on top to take
+               the press. For Mixxx two taps on a title are "edit it" or "its
+               properties", a window in front of the tabs, and a swipe from it
+               is the track on its way to the other deck. -->
           <WidgetGroup>
             <ObjectName>DeckTextBox</ObjectName>
-            <Layout>vertical</Layout>
+            <Layout>stacked</Layout>
             <Size>0me,48f</Size>
             <Children>
+              <WidgetGroup>
+                <Tooltip>Title of the track</Tooltip>
+                <Size>0me,0me</Size>
+              </WidgetGroup>
               <TrackProperty>
                 <ObjectName>DeckTitle</ObjectName>
                 <TooltipId>track_title</TooltipId>
-                <Size>0me,46f</Size>
+                <Size>0me,0me</Size>
                 <Property>title</Property>
                 <Channel><Variable name="ChanNum"/></Channel>
                 <Elide>right</Elide>
@@ -697,82 +705,34 @@
                 <Layout>horizontal</Layout>
                 <Size>0me,44me</Size>
                 <Children>
-                  <PushButton>
-                    <ObjectName>WaxCount</ObjectName>
-                    <Tooltip>The beats of the record. Press one to say that this beat is that number.</Tooltip>
+                  <WaxCue>
+                    <Group><Variable name="Group"/></Group>
+                    <Number>1</Number>
+                    <Tooltip>The beats of the record. Press one to say that this beat is that number. While a loop plays, press an empty one to keep the loop there, and a full one to bring its loop in.</Tooltip>
                     <SizePolicy>me,me</SizePolicy>
                     <Size>0me,38me</Size>
-                    <NumberStates>2</NumberStates>
-                    <State><Number>0</Number><Text>1</Text></State>
-                    <State><Number>1</Number><Text>1</Text></State>
-                    <Connection>
-                      <ConfigKey><Variable name="Group"/>,wax_count_set_1</ConfigKey>
-                      <ButtonState>LeftButton</ButtonState>
-                      <ConnectValueToWidget>false</ConnectValueToWidget>
-                    </Connection>
-                    <Connection>
-                      <ConfigKey><Variable name="Group"/>,wax_count</ConfigKey>
-                      <Transform><IsEqual>1</IsEqual></Transform>
-                      <ConnectValueFromWidget>false</ConnectValueFromWidget>
-                    </Connection>
-                  </PushButton>
-                  <PushButton>
-                    <ObjectName>WaxCount</ObjectName>
-                    <Tooltip>The beats of the record. Press one to say that this beat is that number.</Tooltip>
+                  </WaxCue>
+                  <WaxCue>
+                    <Group><Variable name="Group"/></Group>
+                    <Number>2</Number>
+                    <Tooltip>The beats of the record. Press one to say that this beat is that number. While a loop plays, press an empty one to keep the loop there, and a full one to bring its loop in.</Tooltip>
                     <SizePolicy>me,me</SizePolicy>
                     <Size>0me,38me</Size>
-                    <NumberStates>2</NumberStates>
-                    <State><Number>0</Number><Text>2</Text></State>
-                    <State><Number>1</Number><Text>2</Text></State>
-                    <Connection>
-                      <ConfigKey><Variable name="Group"/>,wax_count_set_2</ConfigKey>
-                      <ButtonState>LeftButton</ButtonState>
-                      <ConnectValueToWidget>false</ConnectValueToWidget>
-                    </Connection>
-                    <Connection>
-                      <ConfigKey><Variable name="Group"/>,wax_count</ConfigKey>
-                      <Transform><IsEqual>2</IsEqual></Transform>
-                      <ConnectValueFromWidget>false</ConnectValueFromWidget>
-                    </Connection>
-                  </PushButton>
-                  <PushButton>
-                    <ObjectName>WaxCount</ObjectName>
-                    <Tooltip>The beats of the record. Press one to say that this beat is that number.</Tooltip>
+                  </WaxCue>
+                  <WaxCue>
+                    <Group><Variable name="Group"/></Group>
+                    <Number>3</Number>
+                    <Tooltip>The beats of the record. Press one to say that this beat is that number. While a loop plays, press an empty one to keep the loop there, and a full one to bring its loop in.</Tooltip>
                     <SizePolicy>me,me</SizePolicy>
                     <Size>0me,38me</Size>
-                    <NumberStates>2</NumberStates>
-                    <State><Number>0</Number><Text>3</Text></State>
-                    <State><Number>1</Number><Text>3</Text></State>
-                    <Connection>
-                      <ConfigKey><Variable name="Group"/>,wax_count_set_3</ConfigKey>
-                      <ButtonState>LeftButton</ButtonState>
-                      <ConnectValueToWidget>false</ConnectValueToWidget>
-                    </Connection>
-                    <Connection>
-                      <ConfigKey><Variable name="Group"/>,wax_count</ConfigKey>
-                      <Transform><IsEqual>3</IsEqual></Transform>
-                      <ConnectValueFromWidget>false</ConnectValueFromWidget>
-                    </Connection>
-                  </PushButton>
-                  <PushButton>
-                    <ObjectName>WaxCount</ObjectName>
-                    <Tooltip>The beats of the record. Press one to say that this beat is that number.</Tooltip>
+                  </WaxCue>
+                  <WaxCue>
+                    <Group><Variable name="Group"/></Group>
+                    <Number>4</Number>
+                    <Tooltip>The beats of the record. Press one to say that this beat is that number. While a loop plays, press an empty one to keep the loop there, and a full one to bring its loop in.</Tooltip>
                     <SizePolicy>me,me</SizePolicy>
                     <Size>0me,38me</Size>
-                    <NumberStates>2</NumberStates>
-                    <State><Number>0</Number><Text>4</Text></State>
-                    <State><Number>1</Number><Text>4</Text></State>
-                    <Connection>
-                      <ConfigKey><Variable name="Group"/>,wax_count_set_4</ConfigKey>
-                      <ButtonState>LeftButton</ButtonState>
-                      <ConnectValueToWidget>false</ConnectValueToWidget>
-                    </Connection>
-                    <Connection>
-                      <ConfigKey><Variable name="Group"/>,wax_count</ConfigKey>
-                      <Transform><IsEqual>4</IsEqual></Transform>
-                      <ConnectValueFromWidget>false</ConnectValueFromWidget>
-                    </Connection>
-                  </PushButton>
+                  </WaxCue>
                 </Children>
               </WidgetGroup>
             </Children>

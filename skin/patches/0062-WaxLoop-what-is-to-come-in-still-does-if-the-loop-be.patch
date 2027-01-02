@@ -1,0 +1,331 @@
+From 00e33637bd9bda92f5606d3613f02a76a247eea7 Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Fri, 1 Jan 2027 23:35:25 -0600
+Subject: [PATCH 62/62] WaxLoop: what is to come in still does if the loop
+ before it is stopped
+
+A sampler had the loop of the deck, and the button of another one had been
+tapped, which was to come in with the next bar. If the needle was lifted before
+that, for the next record, or that sampler was stopped, the deck was done with
+its loop, and with that one too: it never came. Now it does. With the needle up
+nothing changes until then, and if the sampler is stopped the record is heard,
+and it comes in on the next one of that. So it does if the loop that is heard
+turns out to have the lift of the needle in it.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ src/engine/wax/waxdeck.cpp    |  2 +-
+ src/engine/wax/waxloop.cpp    | 30 +++++++++++-----
+ src/engine/wax/waxloop.h      | 11 ++++--
+ src/engine/wax/waxthrow.cpp   |  2 +-
+ src/test/waxdeckcues_test.cpp | 63 ++++++++++++++++++++++++++++++++++
+ src/test/waxrecall_test.cpp   | 64 +++++++++++++++++++++++++++++++++++
+ 6 files changed, 160 insertions(+), 12 deletions(-)
+
+diff --git a/src/engine/wax/waxdeck.cpp b/src/engine/wax/waxdeck.cpp
+index 6710f6f..291ea4b 100644
+--- a/src/engine/wax/waxdeck.cpp
++++ b/src/engine/wax/waxdeck.cpp
+@@ -1053,7 +1053,7 @@ void WaxDeck::process(CSAMPLE* pBuffer,
+         // first, as fast as it can.
+         m_loop.stop();
+     }
+-    if (m_loop.isSilent() && isNeedleUp()) {
++    if (m_loop.isSilent() && isNeedleUp() && !m_loop.coming()) {
+         // The sampler has it, and the deck is free for the next record.
+         m_loop.stop();
+     }
+diff --git a/src/engine/wax/waxloop.cpp b/src/engine/wax/waxloop.cpp
+index fb7aec1..c566ca3 100644
+--- a/src/engine/wax/waxloop.cpp
++++ b/src/engine/wax/waxloop.cpp
+@@ -219,12 +219,12 @@ int WaxLoop::lengthAt(const WaxRound& round, double framesPerBeat) {
+             : static_cast<int>(std::lround(round.beats() * beat));
+ }
+ 
+-// Where the loop that is to come begins, if it is the record that is heard. That gets surer until
++// Where the loop that is to come begins, if it does in place of the record. That gets surer until
+ // it does; and if the beat is lost meanwhile, it stays as it is. On which beat is settled: a finger
+ // that came down just too late for the last one would be in time a little later, if the beats turn out
+ // to be a few milliseconds from where they were.
+ void WaxLoop::plan(const WaxGrid& grid) {
+-    if (!isComing() || hasTaken()) {
++    if (!isComing() || !isForTheRecord()) {
+         return;
+     }
+     Coming& next = m_coming;
+@@ -263,7 +263,7 @@ void WaxLoop::wait() {
+ 
+ WaxLoop::Entry WaxLoop::entry(std::int64_t now) const {
+     const Coming& next = m_coming;
+-    if (!hasTaken()) {
++    if (isForTheRecord()) {
+         const double start = static_cast<double>(m_coming.start - now);
+         const int fade = std::min(m_coming.fade, m_coming.length / 4);
+         return {start - fade, fade, -start, m_coming.length};
+@@ -347,7 +347,7 @@ bool WaxLoop::recordEnds(std::int64_t at) {
+         m_wantBeats /= 2;
+     }
+     if (!isWhole(m_wantBeats)) {
+-        stop();
++        stopThis();
+         return true;
+     }
+     return next;
+@@ -597,7 +597,7 @@ double WaxLoop::beatsPlayed() const {
+ 
+ double WaxLoop::beatsLeft() const {
+     if (isComing()) {
+-        return -entry(m_now).at / (hasTaken() ? framesPerBeat() : m_coming.perBeat);
++        return -entry(m_now).at / (isForTheRecord() ? m_coming.perBeat : framesPerBeat());
+     }
+     if (m_state == State::Leaving && hasTaken()) {
+         return static_cast<double>(m_release - m_now) / beatOfRecord();
+@@ -905,11 +905,24 @@ void WaxLoop::cut(const WaxGrid& grid) {
+ }
+ 
+ void WaxLoop::stop() {
++    m_coming = {};
++    stopThis();
++}
++
++void WaxLoop::stopThis() {
++    if (isComing() && !isForTheRecord()) {
++        // As if it had been asked for now. This is when it would have come in, and how fast:
++        const double left = -entry(m_now).at / m_speed;
++        m_coming.pressed = m_now;
++        m_coming.start = m_now + std::llround(left);
++        m_coming.perBeat = framesPerBeat() / m_speed;
++        m_coming.length = lengthAt(*m_coming.pRound, m_coming.perBeat);
++        m_coming.planned = true;
++    }
+     quietEcho();
+     m_nextBeats = 0;
+-    m_coming = {};
+     if (m_voice.live && !m_change.isOn()) {
+-        m_state = State::Off;
++        m_state = isComing() ? State::Waiting : State::Off;
+         return;
+     }
+     const int fade = frames(kStopFade);
+@@ -1195,7 +1208,8 @@ int WaxLoop::untilNext(std::int64_t now) const {
+         before(m_change.left());
+     }
+     if (isComing()) {
+-        before(static_cast<std::int64_t>(std::ceil((entry(now).in - kHair) / m_speed)));
++        const double speed = isForTheRecord() ? 1 : m_speed;
++        before(static_cast<std::int64_t>(std::ceil((entry(now).in - kHair) / speed)));
+     } else if (m_state == State::Waiting) {
+         before(static_cast<std::int64_t>(std::ceil(m_beat)) - now);
+     }
+diff --git a/src/engine/wax/waxloop.h b/src/engine/wax/waxloop.h
+index 2554a43..2a90010 100644
+--- a/src/engine/wax/waxloop.h
++++ b/src/engine/wax/waxloop.h
+@@ -155,6 +155,9 @@ class WaxLoop {
+     /// Back to the record in 5 ms, also if it is on its way already. Told so again and again
+     /// it is no slower.
+     void stop();
++    /// The same, but one that is to come in still does: on the next one of the record's, or if that
++    /// has no beat, when it would have.
++    void stopThis();
+     /// Forget everything: the deck is not on thru any more.
+     void reset();
+ 
+@@ -320,9 +323,9 @@ class WaxLoop {
+         std::int64_t pressed{}; // It was asked for at this frame,
+         int beats{};            // is to be that long,
+         int fade{};             // and takes so long to come in, if there is time.
+-        // The one that it comes in on is this beat or a later one: of the loop's that is heard,
++        // The one that it comes in on is this beat or a later one: of the loop's in whose place,
+         std::int64_t notBefore{};
+-        // or while none is, of these beats.
++        // or if that is the record's, of these beats.
+         const WaxGrid* pGrid{};
+         int epoch{};
+         // And then:
+@@ -360,6 +363,10 @@ class WaxLoop {
+     bool isComing() const {
+         return m_coming.pRound != nullptr;
+     }
++    /// Whether that comes in in place of the record, which is heard or will be in a moment.
++    bool isForTheRecord() const {
++        return !hasTaken() || m_state == State::Leaving;
++    }
+     static int lengthAt(const WaxRound& round, double framesPerBeat);
+     void plan(const WaxGrid& grid);
+     void wait();
+diff --git a/src/engine/wax/waxthrow.cpp b/src/engine/wax/waxthrow.cpp
+index 6808faf..4b614f8 100644
+--- a/src/engine/wax/waxthrow.cpp
++++ b/src/engine/wax/waxthrow.cpp
+@@ -155,7 +155,7 @@ void WaxThrow::follow(int frames) {
+     if (!m_pCatcher->isPlaying() ||
+             (!m_isHandedOver && !m_arrival.getValue().pCatcher)) {
+         m_step = Step::None;
+-        m_pLoop->stop();
++        m_pLoop->stopThis();
+         return;
+     }
+     m_sinceSpeed += frames;
+diff --git a/src/test/waxdeckcues_test.cpp b/src/test/waxdeckcues_test.cpp
+index a9a0a63..d580dcd 100644
+--- a/src/test/waxdeckcues_test.cpp
++++ b/src/test/waxdeckcues_test.cpp
+@@ -627,6 +627,69 @@ TEST_F(WaxDeckCuesTest, OneThatOnlyWaitsDoesNotGoToASampler) {
+     EXPECT_EQ(1, heardAgain(20.1, 21.9, -12));
+ }
+ 
++// A sampler has the loop of the deck, which is quiet. Another one is to come in there, and until then the
++// needle goes up, for the next record.
++TEST_F(WaxDeckCuesTest, TheNeedleGoesUpWhileItWaitsInPlaceOfALoopThatASamplerHas) {
++    const TestRecord record(24000, 40);
++    std::vector<CSAMPLE> sound = record.sound;
++    std::fill(sound.begin() + 2 * static_cast<std::ptrdiff_t>(24.5 * 48000), sound.end(), 0.0f);
++    keepOne(sound, 2);
++    throwOne(sound, 20.05);
++    play(sound, 24.3);
++    ASSERT_EQ(5, get("wax_loop_state"));
++    tap(2); // the next one is at 26 s
++    play(sound, 24.4);
++    ASSERT_EQ(State::Starting, state(2));
++    EXPECT_EQ(4, cue(2, "in"));
++    play(sound, 25.6);
++    EXPECT_EQ(State::Starting, state(2));
++    EXPECT_EQ(1, cue(2, "in"));
++    play(sound, 29);
++    EXPECT_EQ(State::Playing, state(2));
++    EXPECT_EQ(1, heardAgain(26.1, 27.9, -28));
++}
++
++// Or that sampler is stopped: then it is the record that is heard until it comes in.
++TEST_F(WaxDeckCuesTest, TheSamplerIsStoppedWhileItWaitsInPlaceOfTheLoopThatItHas) {
++    const TestRecord record(24000, 40);
++    keepOne(record.sound, 2);
++    throwOne(record.sound, 20.05);
++    play(record.sound, 24.3);
++    ASSERT_EQ(5, get("wax_loop_state"));
++    tap(2);
++    play(record.sound, 24.4);
++    ASSERT_EQ(State::Starting, state(2));
++    sampler.playing = false;
++    play(record.sound, 24.6);
++    EXPECT_EQ(State::Starting, state(2));
++    EXPECT_EQ(3, cue(2, "in"));
++    play(record.sound, 29);
++    EXPECT_EQ(State::Playing, state(2));
++    EXPECT_TRUE(isTheRecord(record.sound, 24.45, 25.95));
++    EXPECT_EQ(1, heardAgain(26.1, 27.9, -28));
++}
++
++// Once thru is off nothing comes in any more.
++TEST_F(WaxDeckCuesTest, ThruIsSwitchedOffWhileItWaitsInPlaceOfALoop) {
++    const TestRecord record(24000, 40);
++    keepOne(record.sound, 2);
++    play(record.sound, 20.05);
++    press("wax_loop_last");
++    play(record.sound, 22.7);
++    ASSERT_EQ(2, get("wax_loop_state"));
++    tap(2);
++    play(record.sound, 23.2);
++    ASSERT_EQ(State::Starting, state(2));
++    const double off = now();
++    set(kWax, "enabled", 0);
++    play(record.sound, 29);
++    EXPECT_TRUE(isTheRecord(record.sound, off + 0.03, 29));
++    set(kWax, "enabled", 1);
++    play(record.sound, 34);
++    EXPECT_EQ(State::Ready, state(2));
++    EXPECT_TRUE(isTheRecord(record.sound, 29, 34));
++}
++
+ /// The next record, and the needle is on that from there on: a second before, it went up.
+ std::vector<CSAMPLE> with(const TestRecord& record, const TestRecord& next, int seconds) {
+     std::vector<CSAMPLE> sound = record.sound;
+diff --git a/src/test/waxrecall_test.cpp b/src/test/waxrecall_test.cpp
+index abb666c..d9354a7 100644
+--- a/src/test/waxrecall_test.cpp
++++ b/src/test/waxrecall_test.cpp
+@@ -544,6 +544,19 @@ TEST_F(WaxRecallTest, WhatItWaitsForIsSettled) {
+     }
+ }
+ 
++// Meanwhile the DJ says that they are twice as fast. Then it waits for the next one of those.
++TEST_F(WaxRecallTest, UnlessTheBeatsAreOthersByThen) {
++    keep(4);
++    beats();
++    play(record, seconds(25), kBlock, {{beat(24.5), press()}});
++    ASSERT_EQ(WaxLoop::State::Waiting, loop->state());
++    grid.doubleTempo();
++    play(record, seconds(25.9), kBlock);
++    ASSERT_EQ(WaxLoop::State::Waiting, loop->state());
++    play(record, seconds(31), kBlock);
++    EXPECT_NEAR(static_cast<double>(from + beat(0.5)) + round->beat(), heardAt(beat(26.5)), 5);
++}
++
+ TEST_F(WaxRecallTest, AlsoInPlaceOfALoopThatGetsFasterMeanwhile) {
+     keep(4);
+     const WaxRound other(*round);
+@@ -578,6 +591,57 @@ TEST_F(WaxRecallTest, IfTheLoopWasThrownItComesInOutOfSilence) {
+     EXPECT_FALSE(loop->isMuted());
+ }
+ 
++// Somebody has stopped it there, and so the record is back at once. What was to come in still is.
++TEST_F(WaxRecallTest, StoppedByItselfTheNextOneIsStillToCome) {
++    keep(4);
++    struct Case {
++        const char* what;
++        std::function<void()> then;
++        double in;
++    };
++    for (const Case& c : std::initializer_list<Case>{
++                 {"they count alike", [] {}, 20},
++                 {"the record has its one elsewhere", [this] { grid.setCount(18, 1); }, 22},
++                 {"the record has no beat", [this] { grid.reset(); }, 20}}) {
++        SCOPED_TRACE(c.what);
++        fresh();
++        beats();
++        play(record,
++                seconds(18.6),
++                kBlock,
++                {loopFrom(8, 8), {beat(17.05), [&] { loop->mute(); }}, {beat(17.3), press()}});
++        ASSERT_TRUE(loop->isSilent());
++        const double left = 20 - static_cast<double>(history->end()) / kBeat;
++        ASSERT_NEAR(left, loop->beatsLeft(), 0.02);
++        c.then();
++        loop->stopThis();
++        EXPECT_NEAR(left, loop->beatsLeft(), 0.02);
++        EXPECT_EQ(&*round, loop->coming());
++        play(record, seconds(18.8), kBlock);
++        loop->stopThis(); // there is none any more
++        EXPECT_EQ(WaxLoop::State::Waiting, loop->state());
++        EXPECT_FALSE(loop->hasTaken());
++        EXPECT_NEAR(c.in - 18.8, loop->beatsLeft(), 0.03);
++        play(record, seconds(34), kBlock);
++        const double in = onBeat(c.in);
++        expectTheRecord(beat(18.6) + 240, in - kJoin);
++        expectIt(in);
++    }
++}
++
++// Nor is that lost with a loop which has the lift of the needle in it.
++TEST_F(WaxRecallTest, TheRecordEndsInTheLoopAndTheNextOneIsStillToCome) {
++    keep(4);
++    beats();
++    play(record, seconds(34), kBlock, {loopFrom(8, 4), {beat(12.5), press()}, {beat(12.7), [&] {
++                                                                                   grid.reset();
++                                                                                   EXPECT_TRUE(loop->recordEnds(beat(8.5)));
++                                                                               }}});
++    const double in = onBeat(16);
++    expectTheRecord(beat(12.7) + kBlock + 240, in - kJoin);
++    expectIt(in);
++}
++
+ TEST_F(WaxRecallTest, ThrownInTheVeryLastMomentNobodyHearsThatEither) {
+     keep(hum(40), 4, 61);
+     const std::vector<CSAMPLE> sound = hum(22, 0.4, 41.3);
+-- 
+2.50.0
+

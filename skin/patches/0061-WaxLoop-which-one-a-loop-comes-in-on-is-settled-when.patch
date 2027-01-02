@@ -1,0 +1,247 @@
+From a6af1199fc7d13f910521420a3324adf181787b8 Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Fri, 1 Jan 2027 23:33:19 -0600
+Subject: [PATCH 61/61] WaxLoop: which one a loop comes in on is settled when
+ it is asked for
+
+That was worked out anew with every buffer, from where the finger had come
+down and from where the beats are now. Pressed a little more than a quarter of
+a beat after a one, a loop was to come in on the next: but if the beats turned
+out to be five milliseconds from there, or the pitch fader was moved, it was in
+at once, in the middle of a bar.
+
+If nobody had pressed CUE, the next beat was the one, although a loop had said
+before which that is, and the lights counted on from there. They jumped, and
+the loop came in where nobody expected it. It waits for their one now.
+
+And a loop of one beat or two began to count with 2 or 3, so that the record
+was back before the bar was over.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ src/engine/wax/waxgrid.h    |  4 ++
+ src/engine/wax/waxloop.cpp  | 30 ++++++++++-----
+ src/engine/wax/waxloop.h    | 13 +++++--
+ src/test/waxrecall_test.cpp | 73 +++++++++++++++++++++++++++++++++++++
+ 4 files changed, 107 insertions(+), 13 deletions(-)
+
+diff --git a/src/engine/wax/waxgrid.h b/src/engine/wax/waxgrid.h
+index 3dbf2e8..98cdc67 100644
+--- a/src/engine/wax/waxgrid.h
++++ b/src/engine/wax/waxgrid.h
+@@ -110,6 +110,10 @@ class WaxGrid {
+     bool isCounted() const {
+         return m_counted;
+     }
++    /// Or somebody else has supposed so.
++    bool isSupposed() const {
++        return m_supposed;
++    }
+ 
+     void setCount(std::int64_t index, int count);
+     /// Somebody else thinks so: it holds until the DJ says anything. The bars keep their
+diff --git a/src/engine/wax/waxloop.cpp b/src/engine/wax/waxloop.cpp
+index d6129b4..fb7aec1 100644
+--- a/src/engine/wax/waxloop.cpp
++++ b/src/engine/wax/waxloop.cpp
+@@ -63,6 +63,11 @@ double wrapHalf(double x) {
+     return x - std::round(x);
+ }
+ 
++// Who presses there means this beat or a later one.
++std::int64_t firstFor(double pressed) {
++    return static_cast<std::int64_t>(std::ceil(pressed - kStillThat));
++}
++
+ } // namespace
+ 
+ WaxLoop::WaxLoop(const WaxHistory* pHistory)
+@@ -178,11 +183,11 @@ void WaxLoop::recall(WaxGrid& grid, const Kept& loop, int ago) {
+             quietEcho();
+             m_state = State::Looping;
+         }
++        m_coming.notBefore = firstFor(beatsPlayed() - ago * m_speed / framesPerBeat());
+         return;
+     }
+-    if (grid.isValid()) {
+-        const double pressed = grid.indexAt(static_cast<double>(m_coming.pressed));
+-        grid.suppose(static_cast<std::int64_t>(std::ceil(pressed - kStillThat)), 1);
++    if (grid.isValid() && !grid.isSupposed()) {
++        grid.suppose(firstFor(grid.indexAt(static_cast<double>(m_coming.pressed))), 1);
+     }
+     plan(grid);
+     if (!isGoing()) {
+@@ -215,7 +220,9 @@ int WaxLoop::lengthAt(const WaxRound& round, double framesPerBeat) {
+ }
+ 
+ // Where the loop that is to come begins, if it is the record that is heard. That gets surer until
+-// it does; and if the beat is lost meanwhile, it stays as it is.
++// it does; and if the beat is lost meanwhile, it stays as it is. On which beat is settled: a finger
++// that came down just too late for the last one would be in time a little later, if the beats turn out
++// to be a few milliseconds from where they were.
+ void WaxLoop::plan(const WaxGrid& grid) {
+     if (!isComing() || hasTaken()) {
+         return;
+@@ -223,8 +230,12 @@ void WaxLoop::plan(const WaxGrid& grid) {
+     Coming& next = m_coming;
+     const WaxRound& round = *next.pRound;
+     if (grid.isValid()) {
+-        const double pressed = grid.indexAt(static_cast<double>(next.pressed));
+-        auto one = static_cast<std::int64_t>(std::ceil(pressed - kStillThat));
++        if (next.pGrid != &grid || next.epoch != grid.epoch()) {
++            next.pGrid = &grid;
++            next.epoch = grid.epoch();
++            next.notBefore = firstFor(grid.indexAt(static_cast<double>(next.pressed)));
++        }
++        std::int64_t one = next.notBefore;
+         while (grid.count(one) != 1) {
+             one++;
+         }
+@@ -260,8 +271,7 @@ WaxLoop::Entry WaxLoop::entry(std::int64_t now) const {
+     // On the next one of the loop that is heard, as it counts.
+     const double perBeat = framesPerBeat();
+     const double played = beatsPlayed();
+-    const double pressed = played - static_cast<double>(now - m_coming.pressed) * m_speed / perBeat;
+-    auto one = static_cast<std::int64_t>(std::ceil(pressed - kStillThat));
++    std::int64_t one = next.notBefore;
+     while (WaxGrid::countOf(m_fromOne + one) != 1) {
+         one++;
+     }
+@@ -306,7 +316,9 @@ void WaxLoop::become(const Entry& entry, std::int64_t now) {
+     m_settled = true;
+     m_fade = m_early = 0; // it goes into itself as it is
+     m_endKnown = false;
+-    m_playedBefore = m_closedAfter = m_beats;
++    // And as often as that makes whole bars, for it comes in on a one.
++    const int bars = (m_beats + WaxGrid::kBeatsPerBar - 1) / WaxGrid::kBeatsPerBar;
++    m_playedBefore = m_closedAfter = bars * WaxGrid::kBeatsPerBar;
+     m_closed = now; // no other loop has closed there
+     m_doubted = false;
+     m_from = now;
+diff --git a/src/engine/wax/waxloop.h b/src/engine/wax/waxloop.h
+index d86bf60..2554a43 100644
+--- a/src/engine/wax/waxloop.h
++++ b/src/engine/wax/waxloop.h
+@@ -128,9 +128,9 @@ class WaxLoop {
+     bool from(const WaxGrid& grid, std::int64_t firstBeat, int beats);
+     static bool canHold(int beats, double framesPerBeat);
+     /// This one comes in on the next one of the record's, and then it is as fast as that. If nobody
+-    /// has said which beat is the one, it is the next. Without a beat it is in at once, as fast as
+-    /// it was. That was asked for so many frames ago: until a quarter of a beat after a one it is
+-    /// that one still, and then it comes in late, but where it would be.
++    /// has said or supposed which beat is the one, it is the next. Without a beat it is in at once, as
++    /// fast as it was. That was asked for so many frames ago: until a quarter of a beat after a one it
++    /// is that one still, and then it comes in late, but where it would be.
+     void recall(WaxGrid& grid, const Kept& loop, int ago = 0);
+     /// That one is not to come in any more. What is heard goes on.
+     void takeBack();
+@@ -320,7 +320,12 @@ class WaxLoop {
+         std::int64_t pressed{}; // It was asked for at this frame,
+         int beats{};            // is to be that long,
+         int fade{};             // and takes so long to come in, if there is time.
+-        // While no other one is heard:
++        // The one that it comes in on is this beat or a later one: of the loop's that is heard,
++        std::int64_t notBefore{};
++        // or while none is, of these beats.
++        const WaxGrid* pGrid{};
++        int epoch{};
++        // And then:
+         bool planned{};
+         std::int64_t start{}; // it begins there,
+         int length{};         // and a round of it takes so many frames,
+diff --git a/src/test/waxrecall_test.cpp b/src/test/waxrecall_test.cpp
+index e56c680..abb666c 100644
+--- a/src/test/waxrecall_test.cpp
++++ b/src/test/waxrecall_test.cpp
+@@ -210,6 +210,36 @@ TEST_F(WaxRecallTest, IfNobodyHasCountedItIsTheNextBeat) {
+     EXPECT_EQ(1, grid.count(22));
+ }
+ 
++TEST_F(WaxRecallTest, UnlessALoopHasSaidSoAlready) {
++    // That began with a one, and since then everybody can see the count go on from there.
++    keep(4);
++    grid.update(WaxBeats{true, true, kBeat, 0}, 0);
++    play(record,
++            seconds(34),
++            kBlock,
++            {loopFrom(9, 4), {beat(14.2), [&] { loop->cut(grid); }}, {beat(18.3), press()}});
++    const double in = onBeat(21);
++    expectTheRecord(beat(15), in - kJoin);
++    expectIt(in);
++    EXPECT_EQ(1, grid.count(21));
++}
++
++TEST_F(WaxRecallTest, HoweverShortItCountsAsTheRecordDoes) {
++    for (const int beats : {1, 2, 4, 8, 16}) {
++        SCOPED_TRACE(beats);
++        keep(beats);
++        WaxLoopTest::beats();
++        play(record, seconds(25.5), kBlock, {{beat(21.3), press()}});
++        ASSERT_EQ(WaxLoop::State::Looping, loop->state()); // since 24, and that is a one
++        EXPECT_NEAR(1.5, std::fmod(loop->beatFromOne(), 4), 0.02) << "this is the second beat";
++        // And so the record is back with the bar.
++        loop->letGo(grid, WaxLoop::Exit::Cut);
++        play(record, seconds(30), kBlock);
++        EXPECT_NE(static_cast<double>(beat(27.4)), heardAt(beat(27.4)));
++        expectTheRecord(beat(28), static_cast<double>(history->end()));
++    }
++}
++
+ TEST_F(WaxRecallTest, IfTheDjSaysThatThisIsTheOneItIsInAtOnce) {
+     keep(4);
+     beats();
+@@ -490,6 +520,49 @@ TEST_F(WaxRecallTest, TheOldOneDoesNotGoRoundOnceMoreJustBeforeIt) {
+     expectIt(onBeat(20), static_cast<double>(last + kJoin)); // one fade, and it is there
+ }
+ 
++// Which one it comes in on is settled when it is asked for: a little more than a quarter of a beat after
++// one, that is the next. What anybody finds out later about where the beats are does not change that.
++TEST_F(WaxRecallTest, WhatItWaitsForIsSettled) {
++    keep(4);
++    for (const int later : {-480, -120, 0, 120, 480}) { // frames: up to 10 ms
++        SCOPED_TRACE(later);
++        fresh();
++        beats();
++        play(record, seconds(26), kBlock, {{beat(24.255), press()}});
++        ASSERT_EQ(WaxLoop::State::Waiting, loop->state());
++        EXPECT_NEAR(28 - 26, loop->beatsLeft(), 0.05);
++        for (int i = 0; i < 20; i++) {
++            grid.update(WaxBeats{true, true, kBeat, static_cast<double>(later)},
++                    static_cast<double>(history->end()));
++        }
++        play(record, seconds(27.9), kBlock);
++        ASSERT_EQ(WaxLoop::State::Waiting, loop->state()) << "it is in, in the middle of the bar";
++        play(record, seconds(34), kBlock);
++        EXPECT_NEAR(static_cast<double>(from + beat(0.5)) + round->beat() - later,
++                heardAt(beat(28.5)),
++                5);
++    }
++}
++
++TEST_F(WaxRecallTest, AlsoInPlaceOfALoopThatGetsFasterMeanwhile) {
++    keep(4);
++    const WaxRound other(*round);
++    beats();
++    loop->setFollowing(true);
++    play(record, seconds(25.5), kBlock, {{beat(17.3), press()}, {beat(24.255), [&] {
++                                                                     loop->recall(grid, {&other, other.one() + other.beat()});
++                                                                 }}});
++    // The pitch fader goes up, and the loop goes along.
++    for (double now = 25.5; now < 27.5; now += 0.25) {
++        grid.glide(-0.015 * 0.25 * kBeat, static_cast<double>(history->end()));
++        play(record, seconds(now + 0.25), kBlock);
++        ASSERT_EQ(&other, loop->coming()) << "it is in, in the middle of the bar: " << now;
++    }
++    EXPECT_GT(loop->view().speed, 1.005);
++    play(record, seconds(28.5), kBlock);
++    EXPECT_EQ(&other, loop->kept());
++}
++
+ TEST_F(WaxRecallTest, IfTheLoopWasThrownItComesInOutOfSilence) {
+     keep(4);
+     beats();
+-- 
+2.50.0
+

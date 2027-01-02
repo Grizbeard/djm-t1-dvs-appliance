@@ -1,0 +1,470 @@
+From ef9b2a826053f6e4567298ecaf997e054359089d Mon Sep 17 00:00:00 2001
+From: Blaine Booher <bgbooher@gmail.com>
+Date: Fri, 1 Jan 2027 22:20:42 -0600
+Subject: [PATCH 57/57] Settings: a switch stays where it was put even if
+ somebody pulls the plug
+
+Controls that persist wrote themselves into the settings when they were destroyed, and these
+were saved when Mixxx ended, and only then. SettingsKeeper does that whenever one of them has
+changed, at most every three seconds, and has another thread wait for the disk. The file is
+replaced in one step now. Before, there was none at all for a moment each time.
+
+This text was written autonomously by an AI agent (Claude).
+
+Claude-Session: https://claude.ai/code/session_012aRjmbrFwrPqfinwtd5U6R
+---
+ CMakeLists.txt                      |   2 +
+ src/control/control.cpp             |  35 +++++++++
+ src/control/control.h               |   2 +
+ src/preferences/configobject.cpp    |  85 +++++++--------------
+ src/preferences/settingskeeper.cpp  |  25 ++++++
+ src/preferences/settingskeeper.h    |  29 +++++++
+ src/preferences/settingsmanager.cpp |   1 +
+ src/preferences/settingsmanager.h   |   5 ++
+ src/test/settingskeeper_test.cpp    | 113 ++++++++++++++++++++++++++++
+ 9 files changed, 238 insertions(+), 59 deletions(-)
+ create mode 100644 src/preferences/settingskeeper.cpp
+ create mode 100644 src/preferences/settingskeeper.h
+ create mode 100644 src/test/settingskeeper_test.cpp
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index cc2bc80..c65d22f 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1604,6 +1604,7 @@ add_library(
+   src/preferences/effectchainpresetlistmodel.cpp
+   src/preferences/effectmanifesttablemodel.cpp
+   src/preferences/replaygainsettings.cpp
++  src/preferences/settingskeeper.cpp
+   src/preferences/settingsmanager.cpp
+   src/preferences/upgrade.cpp
+   src/recording/recordingmanager.cpp
+@@ -3036,6 +3037,7 @@ if(BUILD_TESTING)
+     src/test/seratobeatgridtest.cpp
+     src/test/seratomarkerstest.cpp
+     src/test/seratomarkers2test.cpp
++    src/test/settingskeeper_test.cpp
+     src/test/seratotagstest.cpp
+     src/test/seratotracklengthtest.cpp
+     src/test/signalpathtest.cpp
+diff --git a/src/control/control.cpp b/src/control/control.cpp
+index c0980b0..36f180d 100644
+--- a/src/control/control.cpp
++++ b/src/control/control.cpp
+@@ -37,6 +37,10 @@ QHash<ConfigKey, QWeakPointer<ControlDoublePrivate>> s_qCOHash
+ QHash<ConfigKey, ConfigKey> s_qCOAliasHash
+         GUARDED_BY(s_qCOHashMutex);
+ 
++/// Those that persist in the user configuration.
++QList<QWeakPointer<ControlDoublePrivate>> s_persistentCOs
++        GUARDED_BY(s_qCOHashMutex);
++
+ /// is used instead of a nullptr, helps to omit null checks everywhere
+ QWeakPointer<ControlDoublePrivate> s_pDefaultCO;
+ } // namespace
+@@ -100,6 +104,34 @@ void ControlDoublePrivate::setUserConfig(const UserSettingsPointer& pConfig) {
+     s_pUserConfig = pConfig;
+ }
+ 
++//static
++bool ControlDoublePrivate::persistAll() {
++    const UserSettingsPointer pConfig = s_pUserConfig;
++    if (!pConfig) {
++        return false;
++    }
++    QList<QSharedPointer<ControlDoublePrivate>> controls;
++    {
++        const MMutexLocker locker(&s_qCOHashMutex);
++        s_persistentCOs.removeIf([](const auto& pControl) { return pControl.isNull(); });
++        controls.reserve(s_persistentCOs.size());
++        for (const auto& pWeak : std::as_const(s_persistentCOs)) {
++            if (auto pControl = pWeak.lock()) {
++                controls.append(std::move(pControl));
++            }
++        }
++    }
++    bool isAnyNew = false;
++    for (const auto& pControl : std::as_const(controls)) {
++        const QString value = QString::number(pControl->get());
++        if (pConfig->getValueString(pControl->getKey()) != value) {
++            pConfig->set(pControl->getKey(), value);
++            isAnyNew = true;
++        }
++    }
++    return isAnyNew;
++}
++
+ // static
+ void ControlDoublePrivate::insertAlias(const ConfigKey& alias, const ConfigKey& key) {
+     MMutexLocker locker(&s_qCOHashMutex);
+@@ -187,6 +219,9 @@ QSharedPointer<ControlDoublePrivate> ControlDoublePrivate::getControl(
+         const MMutexLocker locker(&s_qCOHashMutex);
+         //qDebug() << "ControlDoublePrivate::s_qCOHash.insert(" << key.group << "," << key.item << ")";
+         s_qCOHash.insert(key, pControl);
++        if (bPersist) {
++            s_persistentCOs.append(pControl);
++        }
+         return pControl;
+     }
+ 
+diff --git a/src/control/control.h b/src/control/control.h
+index e856dc8..f85bf78 100644
+--- a/src/control/control.h
++++ b/src/control/control.h
+@@ -40,6 +40,8 @@ class ControlDoublePrivate : public QObject {
+     // "persist in user config" get and set their value on creation/deletion
+     // using this UserSettings.
+     static void setUserConfig(const UserSettingsPointer& pConfig);
++    // Has all of them set their value now. False if they all have it there already.
++    static bool persistAll();
+ 
+     // Adds a ConfigKey for 'alias' to the control for 'key'. Can be used for
+     // supporting a legacy / deprecated control. The 'key' control must exist
+diff --git a/src/preferences/configobject.cpp b/src/preferences/configobject.cpp
+index e0665db..a51b62e 100644
+--- a/src/preferences/configobject.cpp
++++ b/src/preferences/configobject.cpp
+@@ -3,6 +3,7 @@
+ #include <QApplication>
+ #include <QDir>
+ #include <QIODevice>
++#include <QSaveFile>
+ #include <QTextStream>
+ #include <QtDebug>
+ 
+@@ -13,7 +14,6 @@
+ 
+ // TODO(rryan): Move to a utility file.
+ namespace {
+-const QString kTempFilenameExtension = QStringLiteral(".tmp");
+ const QString kCMakeCacheFile = QStringLiteral("CMakeCache.txt");
+ const QLatin1String kSourceDirLine = QLatin1String("mixxx_SOURCE_DIR:STATIC=");
+ 
+@@ -249,72 +249,39 @@ void ConfigObject<ValueType>::reopen(const QString& file) {
+ /// Returns true on success
+ template<class ValueType>
+ bool ConfigObject<ValueType>::save() {
+-    QReadLocker lock(&m_valuesLock); // we only read the m_values here.
+-    QFile tmpFile(m_filename + kTempFilenameExtension);
+-    if (!QDir(QFileInfo(tmpFile).absolutePath()).exists()) {
+-        QDir().mkpath(QFileInfo(tmpFile).absolutePath());
+-    }
+-    if (!tmpFile.open(QIODevice::WriteOnly | QIODevice::Text)) {
+-        qWarning() << "Could not write config file: " << tmpFile.fileName();
+-        return false;
+-    }
+-    QTextStream stream(&tmpFile);
+-    // UTF-8 is the default in Qt6.
+-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+-    DEBUG_ASSERT(stream.encoding() == QStringConverter::Utf8);
+-#else
+-    stream.setCodec("UTF-8");
+-#endif
+-
+-    QString group = "";
+-
+-    // Since it is legit to have a ConfigObject with 0 values, checking
+-    // the stream.pos alone will yield wrong warnings. We therefore estimate
+-    // a minimum length as an additional safety check.
+-    qint64 minLength = 0;
+-    for (auto i = m_values.constBegin(); i != m_values.constEnd(); ++i) {
+-        // qDebug() << "group:" << it.key().group << "item" << it.key().item <<
+-        // "val" << it.value()->value;
+-        if (i.key().group != group) {
+-            group = i.key().group;
+-            stream << "\n"
+-                   << group << "\n";
+-            minLength += i.key().group.length() + 2;
++    QString text;
++    {
++        QReadLocker lock(&m_valuesLock); // we only read the m_values here.
++        QTextStream stream(&text);
++        QString group = "";
++        for (auto i = m_values.constBegin(); i != m_values.constEnd(); ++i) {
++            // qDebug() << "group:" << it.key().group << "item" << it.key().item <<
++            // "val" << it.value()->value;
++            if (i.key().group != group) {
++                group = i.key().group;
++                stream << "\n"
++                       << group << "\n";
++            }
++            stream << i.key().item << " " << i.value().value << "\n";
+         }
+-        stream << i.key().item << " " << i.value().value << "\n";
+-        minLength += i.key().item.length() + i.value().value.length() + 1;
+     }
+ 
+-    stream.flush();
+-    // the stream is usually longer, depending on the amount of encoded data.
+-    if (stream.pos() < minLength || QFileInfo(tmpFile).size() != stream.pos()) {
+-        qWarning().nospace() << "Error while writing configuration file: " << tmpFile.fileName();
+-        return false;
++    const QDir directory = QFileInfo(m_filename).absoluteDir();
++    if (!directory.exists()) {
++        QDir().mkpath(directory.absolutePath());
+     }
+-
+-    tmpFile.close();
+-    if (tmpFile.error() !=
+-            QFile::NoError) { // could be better... should actually say what the error was..
+-        qWarning().nospace() << "Error while writing configuration file: "
+-                             << tmpFile.fileName() << ": " << tmpFile.errorString();
++    // The old one is there until the new one is whole and on the disk: somebody may pull the plug.
++    QSaveFile file(m_filename);
++    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
++        qWarning() << "Could not write config file: " << file.fileName();
+         return false;
+     }
+-
+-    QFile oldConfig(m_filename);
+-    // Trying to remove a file that does not exist would fail
+-    if (oldConfig.exists()) {
+-        if (!oldConfig.remove()) {
+-            qWarning().nospace() << "Could not remove old config file: "
+-                                 << oldConfig.fileName() << ": " << oldConfig.errorString();
+-            return false;
+-        }
+-    }
+-    if (!tmpFile.rename(m_filename)) {
+-        qWarning().nospace() << "Could not rename tmp file to config file: "
+-                             << tmpFile.fileName() << ": " << tmpFile.errorString();
++    const QByteArray bytes = text.toUtf8();
++    if (file.write(bytes) != bytes.size() || !file.commit()) {
++        qWarning().nospace() << "Error while writing configuration file: "
++                             << file.fileName() << ": " << file.errorString();
+         return false;
+     }
+-
+     return true;
+ }
+ 
+diff --git a/src/preferences/settingskeeper.cpp b/src/preferences/settingskeeper.cpp
+new file mode 100644
+index 0000000..72e2016
+--- /dev/null
++++ b/src/preferences/settingskeeper.cpp
+@@ -0,0 +1,25 @@
++#include "preferences/settingskeeper.h"
++
++#include <QtConcurrentRun>
++
++#include "control/control.h"
++
++SettingsKeeper::SettingsKeeper(UserSettingsPointer pSettings)
++        : m_pSettings(std::move(pSettings)) {
++    m_timer.callOnTimeout([this] { saveWhatHasChanged(); });
++    m_timer.start(kEvery);
++}
++
++SettingsKeeper::~SettingsKeeper() {
++    wait();
++}
++
++void SettingsKeeper::wait() {
++    m_saving.waitForFinished();
++}
++
++void SettingsKeeper::saveWhatHasChanged() {
++    if (!m_saving.isRunning() && ControlDoublePrivate::persistAll()) {
++        m_saving = QtConcurrent::run([pSettings = m_pSettings] { pSettings->save(); });
++    }
++}
+diff --git a/src/preferences/settingskeeper.h b/src/preferences/settingskeeper.h
+new file mode 100644
+index 0000000..477c9b7
+--- /dev/null
++++ b/src/preferences/settingskeeper.h
+@@ -0,0 +1,29 @@
++#pragma once
++
++#include <QFuture>
++#include <QTimer>
++#include <chrono>
++
++#include "preferences/usersettings.h"
++
++/// A control that is to be the same after a restart writes itself into the settings when it is
++/// destroyed, and the settings are saved when Mixxx ends. This does both as soon as one of them has
++/// changed, so that a switch is where it was put even if somebody pulls the plug.
++class SettingsKeeper {
++  public:
++    static constexpr std::chrono::seconds kEvery{3};
++
++    explicit SettingsKeeper(UserSettingsPointer pSettings);
++    ~SettingsKeeper();
++
++    /// Until what is being saved is saved.
++    void wait();
++
++  private:
++    void saveWhatHasChanged();
++
++    const UserSettingsPointer m_pSettings;
++    QTimer m_timer;
++    /// Not by the main thread: it would wait for the disk, and the screen with it.
++    QFuture<void> m_saving;
++};
+diff --git a/src/preferences/settingsmanager.cpp b/src/preferences/settingsmanager.cpp
+index 48c377c..dd41e24 100644
+--- a/src/preferences/settingsmanager.cpp
++++ b/src/preferences/settingsmanager.cpp
+@@ -24,6 +24,7 @@ SettingsManager::SettingsManager(const QString& settingsPath)
+     m_bShouldRescanLibrary = upgrader.rescanLibrary();
+ 
+     ControlDoublePrivate::setUserConfig(m_pSettings);
++    m_pKeeper = std::make_unique<SettingsKeeper>(m_pSettings);
+ 
+ #ifdef __BROADCAST__
+     m_pBroadcastSettings = BroadcastSettingsPointer(
+diff --git a/src/preferences/settingsmanager.h b/src/preferences/settingsmanager.h
+index a97e009..600c5ab 100644
+--- a/src/preferences/settingsmanager.h
++++ b/src/preferences/settingsmanager.h
+@@ -3,6 +3,9 @@
+ #ifdef __BROADCAST__
+ #include "preferences/broadcastsettings.h"
+ #endif
++#include <memory>
++
++#include "preferences/settingskeeper.h"
+ #include "preferences/usersettings.h"
+ 
+ class SettingsManager {
+@@ -21,6 +24,7 @@ class SettingsManager {
+ #endif
+ 
+     void save() {
++        m_pKeeper->wait(); // or its settings, which are older, might come last
+         m_pSettings->save();
+     }
+ 
+@@ -30,6 +34,7 @@ class SettingsManager {
+ 
+   private:
+     UserSettingsPointer m_pSettings;
++    std::unique_ptr<SettingsKeeper> m_pKeeper;
+     bool m_bShouldRescanLibrary;
+ #ifdef __BROADCAST__
+     BroadcastSettingsPointer m_pBroadcastSettings;
+diff --git a/src/test/settingskeeper_test.cpp b/src/test/settingskeeper_test.cpp
+new file mode 100644
+index 0000000..aa9237b
+--- /dev/null
++++ b/src/test/settingskeeper_test.cpp
+@@ -0,0 +1,113 @@
++#include "preferences/settingskeeper.h"
++
++#include <gtest/gtest.h>
++
++#include <QElapsedTimer>
++#include <QFile>
++#include <QThread>
++#include <atomic>
++#include <thread>
++
++#include "control/controlobject.h"
++#include "control/controlpushbutton.h"
++#include "test/mixxxtest.h"
++
++namespace {
++
++class SettingsKeeperTest : public MixxxTest {
++  protected:
++    QString path() const {
++        return getTestDataDir().filePath(QStringLiteral("test.cfg"));
++    }
++
++    QString saved() const {
++        QFile file(path());
++        return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
++    }
++
++    static void wait(std::chrono::milliseconds time) {
++        QElapsedTimer timer;
++        timer.start();
++        while (!timer.hasExpired(time.count())) {
++            application()->processEvents();
++            QThread::msleep(5);
++        }
++    }
++
++    bool isSavedSoon(const QString& line) const {
++        QElapsedTimer timer;
++        timer.start();
++        while (!saved().contains(line)) {
++            if (timer.hasExpired(2 * 1000 * SettingsKeeper::kEvery.count())) {
++                return false;
++            }
++            wait(std::chrono::milliseconds(20));
++        }
++        return true;
++    }
++};
++
++TEST_F(SettingsKeeperTest, ASwitchIsSavedSoonAfterItHasChanged) {
++    ControlPushButton kept(ConfigKey("[Test]", "kept"), true);
++    kept.setButtonMode(mixxx::control::ButtonMode::Toggle);
++    ControlObject other(ConfigKey("[Test]", "other"));
++    SettingsKeeper keeper(m_pConfig);
++    kept.set(1);
++    other.set(1);
++    EXPECT_TRUE(isSavedSoon("kept 1"));
++    EXPECT_FALSE(saved().contains("other"));
++    kept.set(0);
++    EXPECT_TRUE(isSavedSoon("kept 0"));
++}
++
++TEST_F(SettingsKeeperTest, OneThatIsGoneIsNotAskedAnyMore) {
++    SettingsKeeper keeper(m_pConfig);
++    {
++        ControlPushButton gone(ConfigKey("[Test]", "gone"), true);
++        gone.set(1);
++    }
++    ControlPushButton kept(ConfigKey("[Test]", "kept"), true);
++    kept.set(1);
++    EXPECT_TRUE(isSavedSoon("kept 1"));
++    EXPECT_TRUE(saved().contains("gone 1")); // it said so when it went
++}
++
++TEST_F(SettingsKeeperTest, WhileNothingChangesNothingIsWritten) {
++    ControlPushButton kept(ConfigKey("[Test]", "kept"), true);
++    SettingsKeeper keeper(m_pConfig);
++    kept.set(1);
++    ASSERT_TRUE(isSavedSoon("kept 1"));
++    keeper.wait();
++    QFile file(path());
++    ASSERT_TRUE(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
++    file.write("as it is");
++    file.close();
++    wait(2 * SettingsKeeper::kEvery + std::chrono::milliseconds(500));
++    EXPECT_EQ("as it is", saved().toStdString());
++}
++
++// Somebody may pull the plug just then.
++TEST_F(SettingsKeeperTest, ThereAreSettingsAtEveryMoment) {
++    const QByteArray name = QFile::encodeName(path());
++    ASSERT_TRUE(m_pConfig->save());
++    std::atomic<bool> isOver{false};
++    int times = 0;
++    int missing = 0;
++    std::thread watcher([&] {
++        while (!isOver) {
++            times++;
++            missing += QFile::exists(path()) ? 0 : 1;
++        }
++    });
++    for (int i = 0; i < 1000; i++) {
++        m_pConfig->setValue(ConfigKey("[Test]", "count"), i);
++        EXPECT_TRUE(m_pConfig->save());
++    }
++    isOver = true;
++    watcher.join();
++    EXPECT_LT(100, times);
++    EXPECT_EQ(0, missing) << "of " << times;
++    EXPECT_TRUE(saved().contains("count 999"));
++}
++
++} // namespace
+-- 
+2.50.0
+
