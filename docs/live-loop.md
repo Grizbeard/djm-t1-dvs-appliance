@@ -618,4 +618,16 @@ For both there is a page to try a few ways of doing each on loops of the owner's
 should do is for hands and ears to decide. So is which of the three ways of slicing stays: they are all there to be tried on the mixer.
 And whether a pad should be a beat of the bar, as now, or a quarter of the whole loop, also when that is 8 or 16 beats long.
 
+**Two layers, a proposal of 2 January 2027.** The sampler with its stems is a layer on top of the records. Three rules for the controls of a side:
+
+- SELECT says whose section it is: green for the record and its loops, orange for the sampler.
+- ACTIVE says whether the pads are whole loops or the stems of one. On thru it does nothing now. On the sampler it makes a pad play only while it is held, and
+  that would go to SHIFT + ACTIVE. With a track on the deck it stays the second set of cue points.
+- The four knobs, and the buttons beside them, belong to what the pads show. The record: as now. The sampler: filter (bass out), echo (throw), stutter (hold it), level
+  (all out, and back on the 1), for the four loops of that side. Stems: the level of each (only this one).
+
+So the stems of the **deck's own loop** are behind ACTIVE. What mutes the stems of a loop in a sampler (`WaxParts`) takes any stretch of a loop, so it can sit on the deck's as
+well. The loop has to be written to a file for [pi/stems](../pi/stems/README.md), as those in the pads are. With one record running, one hand could stay on the record and the other
+on the sampler, if an empty pad took its loop from whichever deck plays. The owner has a page to try it on, and decides.
+
 Also: a way to loop without a tempo, once for in, once for out, and take the tempo from that.

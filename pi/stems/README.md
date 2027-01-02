@@ -97,3 +97,25 @@ So the model is not in this repository. Look at this again before a card with th
 to somebody else, or anything with it is sold.
 
 It runs in [ONNX Runtime](https://onnxruntime.ai) 1.32.0 (MIT licence), with numpy 2.6.0 (BSD).
+
+## Other splitters, measured
+
+On 2 January 2027, over the 50 clips of 7 seconds in the test half of [MUSDB18-7](https://zenodo.org/records/3270814), whose true
+stems are known: the median of 10 log10(stem² / (stem - found)²), in dB. 3 dB more is half the error. The computing is processor time for one
+clip on a Mac (M5, no graphics chip), the memory the most that the process had.
+
+| | vocals | drums | bass | other | computing | memory |
+|---|---|---|---|---|---|---|
+| **this one**, `htdemucs`, as `djm-stems.py` runs it | 8.8 | 9.9 | 9.2 | 5.2 | 1 (4.9 s) | 2.0 GB there, half of one on the box |
+| `htdemucs_ft`, four of them, one for each stem | 8.5 | 9.9 | 9.2 | 5.3 | 9, at least 4 | 2.3 GB |
+| `BS-Roformer-SW`, with guitar and piano counted as other | 11.6 | 11.1 | 8.5 | 7.8 | 5.3 | 2.1 GB |
+| [Stem Fission](https://github.com/facebookresearch/stem-fission) v1-Small, by Meta, December 2026, MIT | 12.3 | 12.7 | 11.0 | 8.8 | 14 | 9.4 GB |
+
+- The second and third ran in [audio-separator](https://github.com/nomadkaraoke/python-audio-separator) 0.49.2. What a model has learned
+  from is not always published: the last two may know some of these songs.
+- `htdemucs_ft` is not worth its time. Stem Fission is the best at everything, and too big for the box. On the Mac's graphics chip it
+  needs about 6 s for a clip, so the Mac could send better stems after the box has made its own.
+- On a loop of the owner's the last two found 3 dB more bass than this one, which leaves it in *other*.
+- **Drums further apart** (kick, snare, toms, hi-hat, ride, crash): `MDX23C-DrumSep` by aufr33 and jarredou does it in the same program, for
+  about 4.6 times the computing. A model as big as this one is [drumsep by inagoy](https://huggingface.co/splitzo/drumsep/blob/main/README.md),
+  as an ONNX file; not tried.
