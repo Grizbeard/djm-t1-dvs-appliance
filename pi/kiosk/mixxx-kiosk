@@ -27,9 +27,10 @@
 # plugged in late, or unplugged and replugged. The bridge's sequencer client
 # gets a new pid every time it re-arms the mixer, which is how that is detected.
 #
-# Restarts close Mixxx's window through the compositor rather than signalling
-# it. Mixxx has no SIGTERM handler, so a signal would kill it without saving
-# its settings or its window geometry.
+# A Mixxx that catches SIGTERM (patch 0058) is told to stop: it saves everything
+# and asks nothing. Without the patch a signal kills it and nothing is saved, so
+# its window is closed through the compositor instead. While a track plays it
+# then asks whether it may, which only takes time: it is stopped all the same.
 #
 # Never power off while the system itself is shutting down: a reboot started
 # over SSH closes Mixxx too, and must stay a reboot.
@@ -44,6 +45,7 @@ STOCK=${STOCK:-/opt/mixxx/bin/mixxx}
 [ -x "$STOCK" ] || STOCK="$HOME/mixxx/build/mixxx"
 # Another one beside it, with the same settings, and which of the two is wanted.
 LIVE=${LIVE:-/opt/mixxx-live/bin/mixxx}
+PROC=${PROC:-/proc}
 CHOICE="$HOME/.config/mixxx-kiosk.use"
 APP_ID="org.mixxx.Mixxx"
 TAG=mixxx-kiosk
@@ -70,7 +72,7 @@ choose() { mkdir -p "${CHOICE%/*}"; printf '%s\n%s: %s\n' "$1" "$(date '+%F %R')
 keep_sound_config() {
     if grep -q '<SoundDevice' "$SOUND" 2>/dev/null; then
         cmp -s "$SOUND" "$SOUND_KEEP" || cp -f "$SOUND" "$SOUND_KEEP"
-    elif [ -e /proc/asound/DJMT1Audio ] && [ -s "$SOUND_KEEP" ]; then
+    elif [ -e "$PROC/asound/DJMT1Audio" ] && [ -s "$SOUND_KEEP" ]; then
         cp -f "$SOUND_KEEP" "$SOUND"
         log "Mixxx had dropped the sound card from its settings; put the saved setup back"
     fi
@@ -80,14 +82,22 @@ bridge_pid() {
     aconnect -l 2>/dev/null |
         sed -n "s/^client [0-9]*: 'Pioneer DJM-T1' \[type=user,pid=\([0-9]*\)\].*/\1/p"
 }
-ready() { [ -e /proc/asound/DJMT1Audio ] && [ -n "$(bridge_pid)" ]; }
+ready() { [ -e "$PROC/asound/DJMT1Audio" ] && [ -n "$(bridge_pid)" ]; }
 
-# Ask Mixxx to quit the way the window's close button would. Falls back to
-# SIGTERM if it has not gone after $2 seconds (default 30), e.g. because a
-# modal dialog is up: a close request does not get past one.
+# Whether it catches SIGTERM. It does from when its window is up.
+heeds_sigterm() {
+    local caught
+    caught=$(sed -n 's/^SigCgt:[[:space:]]*//p' "$PROC/$1/status" 2>/dev/null)
+    [ -n "$caught" ] && [ $((0x$caught & 0x4000)) -ne 0 ]
+}
+
+# End Mixxx so that it saves everything. Falls back to killing it if it has not
+# gone after $2 seconds (default 30), e.g. because a modal dialog is up: a close
+# request does not get past one.
 close_mixxx() {
     local pid=$1 grace=${2:-30}
-    wlrctl toplevel close "app_id:$APP_ID" 2>/dev/null
+    if heeds_sigterm "$pid"; then kill -TERM "$pid" 2>/dev/null
+    else wlrctl toplevel close "app_id:$APP_ID" 2>/dev/null; fi
     for _ in $(seq 1 "$grace"); do kill -0 "$pid" 2>/dev/null || return 0; sleep 1; done
     log "Mixxx did not close within $grace s; sending SIGTERM"
     kill -TERM "$pid" 2>/dev/null
@@ -182,7 +192,7 @@ while :; do
     rm -f "$RESTART_FLAG"
     show_splash
     started_with=$(bridge_pid)
-    [ -e /proc/asound/DJMT1Audio ] || started_with=""
+    [ -e "$PROC/asound/DJMT1Audio" ] || started_with=""
     keep_sound_config
     pick_mixxx
     "$MIXXX" --full-screen &

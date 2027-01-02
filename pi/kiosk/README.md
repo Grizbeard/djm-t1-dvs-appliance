@@ -77,11 +77,13 @@ which is why a replug means a restart. The supervisor spots one because the
 mixer. Before the first start it also waits for the card and the bridge port,
 because at login it otherwise races the bridge and comes up with deaf controls.
 
-Restarts close Mixxx's window through the compositor (`wlrctl`), so Mixxx
-saves its settings as usual. It has no SIGTERM handler, so a signal would kill
-it without saving. A modal dialog blocks a close request, so after a grace
-period (30 s, or 5 s if Mixxx started without the mixer and is sitting in its
-"No Output Devices" dialog) it falls back to SIGTERM.
+Restarts send a Mixxx with patch 0058 a SIGTERM: it saves everything, asks
+nothing, and is gone in about a second. Any other Mixxx would be killed by that
+without saving, so for it the script closes the window through the compositor
+(`wlrctl`). While a track plays Mixxx then asks whether it may, and a modal
+dialog blocks a close request, so after a grace period (30 s, or 5 s if Mixxx
+started without the mixer and is sitting in its "No Output Devices" dialog)
+it falls back to SIGTERM.
 
 Logs: `journalctl -b -t mixxx-kiosk`. Its test needs no Pi: `python3 test_kiosk.py`.
 

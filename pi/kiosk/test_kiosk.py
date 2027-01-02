@@ -16,15 +16,20 @@ MIXXX = """#!/bin/bash
 name=$(basename "$(dirname "$(dirname "$0")")")
 echo "$name $*" >>"$T/starts"
 echo $$ >"$T/pid"
+mkdir -p "$T/proc/$$"
 [ -e "$T/$name.crashes" ] && exit 139
-trap 'exit 0' USR1
+trap 'echo closed >>"$T/ended"; exit 0' USR1
+caught=0000000180010000
+[ -e "$T/$name.heeds" ] && trap 'echo told >>"$T/ended"; exit 143' TERM && caught=0000000180014000
+printf 'Name:\tmixxx\nSigCgt:\t%s\n' "$caught" >"$T/proc/$$/status"
 while :; do /bin/sleep 0.05; done
 """
 STUBS = {
     "logger": 'shift 3; echo "$*" >>"$T/log"',
-    "aconnect": ":",
+    "aconnect": """p=$(cat "$T/bridge" 2>/dev/null) && echo "client 20: 'Pioneer DJM-T1' [type=user,pid=$p]\"""",
     "wlr-randr": "echo '  Transform: 90'",
-    "wlrctl": '[ "$2" = close ] && kill -USR1 "$(cat "$T/pid")"',
+    # A window that asks something lets no other one of Mixxx's be closed.
+    "wlrctl": '[ "$2" = close ] && [ ! -e "$T/asks" ] && kill -USR1 "$(cat "$T/pid")"',
     "systemctl": 'case "$*" in is-system-running) echo running ;; *poweroff) echo off >>"$T/off" ;; esac',
     "pgrep": 'p=$(cat "$T/pid" 2>/dev/null) && kill -0 "$p" 2>/dev/null && echo "$p"',
     "pkill": ":",
@@ -44,6 +49,7 @@ class Kiosk(unittest.TestCase):
         os.mkdir(os.path.join(self.t, "home"))
         self.env = dict(os.environ, T=self.t, HOME=os.path.join(self.t, "home"), XDG_RUNTIME_DIR=self.t,
                         PATH=os.path.join(self.t, "bin") + ":" + os.environ["PATH"], READY_TIMEOUT="1",
+                        PROC=os.path.join(self.t, "proc"),
                         STOCK=os.path.join(self.t, "stock/bin/mixxx"), LIVE=os.path.join(self.t, "live/bin/mixxx"))
         self.env.pop("LABWC_PID", None)
         self.sup = None
@@ -67,6 +73,16 @@ class Kiosk(unittest.TestCase):
             except ProcessLookupError:
                 pass
             self.sup.wait()
+
+    def put(self, name, text=""):
+        path = os.path.join(self.t, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write(text)
+
+    def mixer(self, bridge):
+        self.put("bridge", bridge)
+        self.put("proc/asound/DJMT1Audio/stats")
 
     def read(self, name):
         try:
@@ -174,6 +190,52 @@ class Kiosk(unittest.TestCase):
         self.start()
         self.sup.wait(20)
         self.assertEqual(self.starts(), ["stock"] * 3)
+        self.assertEqual(self.read("off"), [])
+
+
+    def test_the_mixer_is_back_and_mixxx_starts_again(self):
+        self.mixer("1001")
+        self.start()
+        self.wait(lambda: self.starts() == ["stock"])
+        self.mixer("2002")
+        self.wait(lambda: self.starts() == ["stock"] * 2)
+        self.assertEqual((self.read("ended"), self.read("off")), (["closed"], []))
+        time.sleep(0.5)
+        self.assertEqual(len(self.starts()), 2)
+
+    def test_one_that_saves_when_it_is_told_to_stop_is_not_asked(self):
+        # A track plays, so it would ask: nobody answers, and after 30 s it was killed.
+        self.use("live")
+        self.put("live.heeds")
+        self.put("asks")
+        self.mixer("1001")
+        self.start()
+        self.wait(lambda: self.starts() == ["live"])
+        self.mixer("2002")
+        self.wait(lambda: self.starts() == ["live"] * 2)
+        self.assertEqual((self.read("ended"), self.read("off")), (["told"], []))
+        self.assertNotIn("did not close", " ".join(self.read("log")))
+        subprocess.run([KIOSK, "restart"], env=self.env, timeout=30)
+        self.wait(lambda: self.starts() == ["live"] * 3)
+        self.assertEqual((self.read("ended"), self.read("off")), (["told"] * 2, []))
+
+    def test_one_that_would_lose_everything_is_asked_first(self):
+        self.put("asks")
+        self.start()
+        self.wait(lambda: self.starts() == ["stock"])
+        subprocess.run([KIOSK, "restart"], env=self.env, timeout=30)
+        self.wait(lambda: self.starts() == ["stock"] * 2)
+        self.assertEqual(self.read("ended"), [])
+        self.assertIn("did not close within 30 s", " ".join(self.read("log")))
+
+    def test_told_to_stop_by_somebody_else_it_starts_again(self):
+        self.use("live")
+        self.put("live.heeds")
+        self.start()
+        self.wait(lambda: self.starts() == ["live"])
+        time.sleep(0.2)
+        os.kill(int(self.read("pid")[0]), signal.SIGTERM)
+        self.wait(lambda: self.starts() == ["live"] * 2)
         self.assertEqual(self.read("off"), [])
 
 
