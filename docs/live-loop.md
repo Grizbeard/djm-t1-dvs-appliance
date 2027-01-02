@@ -442,7 +442,7 @@ the panel while something plays, and if nobody answers for 30 seconds, it is end
 What is in the pads and what was switched on the options page is safe at any time, three seconds after it was put there, even if somebody pulls the plug.
 
 The first two are needed only after a change to Mixxx: the package that goes with this branch is
-`mixxx-appliance-live_2.7.0~live202701020603+g21c08edb_arm64.deb`.
+`mixxx-appliance-live_2.7.0~live202701021541+g364778fa_arm64.deb`.
 
 The box needs internet for that. The last command ends with the program that takes loops apart, which fetches 345 MB the first time
 (460 MB on the card); if that fails, the rest is installed all the same. If the kiosk itself has changed, restart the Pi. After that
@@ -637,5 +637,18 @@ And whether a pad should be a beat of the bar, as now, or a quarter of the whole
 So the stems of the **deck's own loop** are behind ACTIVE. What mutes the stems of a loop in a sampler (`WaxParts`) takes any stretch of a loop, so it can sit on the deck's as
 well. The loop has to be written to a file for [pi/stems](../pi/stems/README.md), as those in the pads are. With one record running, one hand could stay on the record and the other
 on the sampler, if an empty pad took its loop from whichever deck plays. The owner has a page to try it on, and decides.
+
+**The same beat tracker for tracks, an idea of 2 January 2027.** A track would go by it instead of by its saved grid, and one tap switches between the two. The saved
+one is never written to. Tried on 116 of the owner's songs, with the beat finder beat_this as the third opinion. A beat counts as hit if a line is within 30 ms of it,
+after taking out up to 40 ms that are the same all over the song:
+
+| | songs | saved grid | the tracker, once through as on a record | for each song the one with more kicks and claps on its lines |
+|---|---|---|---|---|
+| no single tempo fits: a drummer | 20 | 33 % | 80 % | 80 % |
+| steady | 96 | 79 % | 85 % | 92 % |
+| mostly off, of all 116 | | 33 songs | 8 | 5 |
+
+Mixxx can hold such a grid already (`mixxx::Beats` with markers), and its loops, beat jumps and sync go by it. A track can be read ahead, so the grid would be there from
+the first beat, and the half beats that the tracker is over on some songs could be found by looking at the whole song. The owner has a page to hear it on, and decides.
 
 Also: a way to loop without a tempo, once for in, once for out, and take the tempo from that.
